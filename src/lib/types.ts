@@ -1,0 +1,10 @@
+export type Avatar = 'fox' | 'bear';
+export type ReadingState = 'reading' | 'resting' | 'prompt';
+export type Room = { id: string; name: string; capacity: number; visibility: 'public' | 'invite' | 'private'; ownerId: string | null; occupied: number };
+export type Seat = { seatNo: number; userId: string; nickname: string; avatar: Avatar; state: ReadingState; leaseUntil: string };
+export type Visit = { id: string; epoch: string; seq: number; seatNo: number; state: ReadingState; lastActivityAt: string; idlePromptAt: string | null; seconds: number };
+export type Snapshot = { room: Room; seats: Seat[]; visit: Visit | null; serverNow: string; visitSeconds: number };
+export type Profile = { id: string; nickname: string; avatar: Avatar; totalSeconds: number };
+export type Summary = { totalSeconds: number; todaySeconds: number; days: {day: string; seconds: number}[] };
+export type Bootstrap = {profile: Profile; soloRoomId: string};
+export type ReadingAction = 'heartbeat' | 'rest' | 'resume' | 'confirm' | 'move' | 'leave';
