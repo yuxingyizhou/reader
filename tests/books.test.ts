@@ -5,10 +5,12 @@ const migration='supabase/migrations/202609290002_books_notes.sql';
 const optionalNotesMigration='supabase/migrations/202609290003_optional_reading_notes.sql';
 const anonymousMigration='supabase/migrations/202609290004_unique_anonymous_identities.sql';
 const writingMigration='supabase/migrations/202609290005_one_lines_and_discussion_excerpts.sql';
+const reusableQuotaMigration='supabase/migrations/202609290006_reusable_discussion_quota.sql';
+const paginationMigration='supabase/migrations/202609290007_five_record_pages.sql';
 describe('real books, private journals, amber and anonymous discussion',()=>{
  const h=new DatabaseHarness();
- beforeAll(async()=>{await h.start();if(existsSync(migration))await h.db.exec(readFileSync(migration,'utf8'));await h.db.exec(readFileSync(optionalNotesMigration,'utf8'));await h.db.exec(readFileSync(anonymousMigration,'utf8'));if(existsSync(writingMigration))await h.db.exec(readFileSync(writingMigration,'utf8'));});
- beforeEach(async()=>{if(existsSync(migration))await h.db.exec('truncate public.books cascade');await h.reset();if(existsSync(writingMigration))await h.db.exec(readFileSync(writingMigration,'utf8'));});
+ beforeAll(async()=>{await h.start();if(existsSync(migration))await h.db.exec(readFileSync(migration,'utf8'));await h.db.exec(readFileSync(optionalNotesMigration,'utf8'));await h.db.exec(readFileSync(anonymousMigration,'utf8'));if(existsSync(writingMigration))await h.db.exec(readFileSync(writingMigration,'utf8'));if(existsSync(reusableQuotaMigration))await h.db.exec(readFileSync(reusableQuotaMigration,'utf8'));if(existsSync(paginationMigration))await h.db.exec(readFileSync(paginationMigration,'utf8'));});
+ beforeEach(async()=>{if(existsSync(migration))await h.db.exec('truncate public.books cascade');await h.reset();if(existsSync(writingMigration))await h.db.exec(readFileSync(writingMigration,'utf8'));if(existsSync(reusableQuotaMigration))await h.db.exec(readFileSync(reusableQuotaMigration,'utf8'));if(existsSync(paginationMigration))await h.db.exec(readFileSync(paginationMigration,'utf8'));});
  afterAll(()=>h.db.close());
  async function reader(n=1){const u=await h.user(n);await h.rpc(u,'bootstrap_profile');return u;}
  async function book(u:string,title='活着',author='余华'){return h.rpc(u,'add_book',[title,author]);}
@@ -45,6 +47,29 @@ describe('real books, private journals, amber and anonymous discussion',()=>{
   const history=await h.rpc(u,'my_reading_history');expect(history).toHaveLength(1);expect(history[0].note).toBe('后来想到的感受');
  });
  it('filters a finished private room receipt after invite revocation',async()=>{const owner=await reader(),guest=await reader(2),b=await book(guest);const room=await h.rpc(owner,'create_room',['晚读','invite']),invite=await h.rpc(owner,'rotate_invite',[room.id]);const joined=await h.rpc(guest,'join_book_session',[room.id,CLIENT_A,b.id,invite]);const args=[joined.visit.id,joined.visit.epoch,1,'私人笔记'];await h.rpc(guest,'finish_book_session',args);await h.rpc(owner,'revoke_invite',[room.id]);const retry=await h.rpc(guest,'finish_book_session',args);expect(retry.room.name).toBe('');expect(retry.seats).toEqual([]);expect((await h.rpc(guest,'my_reading_history'))[0].note).toBe('私人笔记');});
+ it('paginates private reading records in five-item pages with book filtering and stable ties',async()=>{
+  const u=await reader(),other=await reader(2),b=await book(u),c=await book(u,'第二本书');
+  for(let i=0;i<11;i++){const s=await seat(u,i<7?b:c);await h.rpc(u,'finish_book_session',[s.visit.id,s.visit.epoch,1,'第'+i+'句话']);}
+  // Equal timestamps still use ID as a deterministic ordering tie breaker.
+  await h.db.query("update public.reading_visits set started_at='2026-09-29T00:00:00Z' where user_id=$1",[u]);
+  const pages=[];for(let page=1;page<=3;page++)pages.push(await h.rpc(u,'my_reading_history_page',[null,page]));
+  expect(pages.map(p=>p.items.length)).toEqual([5,5,1]);expect(pages[0]).toMatchObject({total:11,page:1,pages:3,pageSize:5});
+  expect(new Set(pages.flatMap(p=>p.items.map((e:any)=>e.id))).size).toBe(11);
+  expect(await h.rpc(u,'my_reading_history_page',[null,1])).toEqual(pages[0]);
+  const filtered=await h.rpc(u,'my_reading_history_page',[b.id,2]);expect(filtered).toMatchObject({total:7,page:2,pages:2});expect(filtered.items).toHaveLength(2);expect(filtered.items.every((e:any)=>e.book.id===b.id)).toBe(true);
+  expect((await h.rpc(u,'my_reading_history_page',[null,999])).page).toBe(3);
+  expect(await h.rpc(other,'my_reading_history_page',[b.id,1])).toMatchObject({items:[],total:0,page:1,pages:1});
+  await expect(h.rpc(u,'my_reading_history_page',[null,0])).rejects.toThrow('INVALID_INPUT');
+  await expect(h.rpc(u,'my_reading_history_page',[null,null])).rejects.toThrow('INVALID_INPUT');
+ });
+ it('shows five private one-lines per page and clamps a deleted last page without deleting history',async()=>{
+  const u=await reader(),b=await book(u);for(let i=0;i<6;i++){const s=await seat(u,b);await h.rpc(u,'finish_book_session',[s.visit.id,s.visit.epoch,1,'第'+i+'句话']);}
+  const first=await h.rpc(u,'my_reading_one_lines_page',[1]),last=await h.rpc(u,'my_reading_one_lines_page',[2]);expect(first.items).toHaveLength(5);expect(last.items).toHaveLength(1);expect(last.pages).toBe(2);
+  await h.rpc(u,'delete_reading_note',[last.items[0].id]);const updated=await h.rpc(u,'my_reading_one_lines_page',[2]);expect(updated).toMatchObject({page:1,pages:1,total:5});expect(updated.items).toHaveLength(5);
+  expect((await h.rpc(u,'my_reading_history_page',[null,2])).items).toHaveLength(1);
+  await expect(h.rpc(u,'my_reading_one_lines_page',[0])).rejects.toThrow('INVALID_INPUT');
+  await h.db.exec(readFileSync(paginationMigration,'utf8'));expect(await h.rpc(u,'my_reading_one_lines_page',[1])).toEqual(updated);
+ });
  it('limits new private one-lines to 50 Unicode characters and lists them only to their owner',async()=>{
   const u=await reader(),other=await reader(2),s=await seat(u,await book(u)),body='🌿'.repeat(50);
   await h.rpc(u,'finish_book_session',[s.visit.id,s.visit.epoch,1,body]);
@@ -79,7 +104,7 @@ describe('real books, private journals, amber and anonymous discussion',()=>{
   const updated=await h.rpc(u,'edit_summary',[post.id,'修改后的正文',false,'修改后的简介']);expect(updated).toMatchObject({excerpt:'修改后的简介',body:'修改后的正文'});
   expect((await h.rpc(other,'discussion_list',[b.id])).posts[0].excerpt).toBe('修改后的简介');
   expect((await h.rpc(u,'discussion_list',[b.id])).usage.summaries).toBe(1);
-  await h.rpc(u,'edit_summary',[post.id,'修改后的正文',true,'修改后的简介']);expect((await h.rpc(u,'discussion_list',[b.id])).usage.summaries).toBe(1);
+  await h.rpc(u,'edit_summary',[post.id,'修改后的正文',true,'修改后的简介']);expect((await h.rpc(u,'discussion_list',[b.id])).usage.summaries).toBe(0);
  });
  it('preserves legacy long private notes and backfills discussion excerpts on migration replay',async()=>{
   const u=await reader(),b=await book(u),s=await seat(u,b);
@@ -99,7 +124,42 @@ describe('real books, private journals, amber and anonymous discussion',()=>{
  it('keeps abnormal ended visits as pending notes that can be filled and edited',async()=>{const u=await reader(),s=await seat(u,await book(u));await h.db.query(`update public.reading_visits set lease_until=clock_timestamp()-interval '1 second' where id=$1`,[s.visit.id]);await h.rpc(u,'list_open_rooms');const history=await h.rpc(u,'my_reading_history');expect(history[0].note).toBeNull();await h.rpc(u,'save_reading_note',[s.visit.id,'断开后补写']);await h.rpc(u,'save_reading_note',[s.visit.id,'修改后的体会']);expect(await h.rpc(u,'my_reading_history')).toHaveLength(1);expect((await h.rpc(u,'my_reading_history'))[0].note).toBe('修改后的体会');});
  it('unlocks one amber at exactly five hours per book, excluding other books',async()=>{const u=await reader(),b=await book(u),c=await book(u,'另一部作品');const s=await seat(u,b);await credit(u,s.visit,17999);let shelf=await h.rpc(u,'my_book_shelf');expect(shelf[0].amberCreatedAt).toBeNull();await h.db.query(`insert into public.reading_segments values ($1,$2,$3,1000,0,clock_timestamp()-interval '1 second',clock_timestamp(),current_date,1)`,[s.visit.id,u,s.visit.epoch]);shelf=await h.rpc(u,'my_book_shelf');expect(shelf[0].seconds).toBe(18000);expect(shelf[0].amberCreatedAt).toBeTruthy();expect((await h.rpc(u,'my_book_shelf'))[0].amberCreatedAt).toBe(shelf[0].amberCreatedAt);await h.rpc(u,'finish_book_session',[s.visit.id,s.visit.epoch,1,'满五小时的感受']);const next=await seat(u,c);await credit(u,next.visit,20);const other=(await h.rpc(u,'my_book_shelf')).find((x:any)=>x.book.id===c.id);expect(other.amberCreatedAt).toBeNull();});
  it('allocates three summaries and only one later reflection with private anonymous output',async()=>{const u=await reader(),b=await book(u),other=await reader(2);await expect(h.rpc(u,'publish_summary',[b.id,'后来的想法','reflection'])).rejects.toThrow('REFLECTION_NOT_READY');for(let i=0;i<3;i++)await h.rpc(u,'publish_summary',[b.id,'总结'+i,'summary']);await expect(h.rpc(u,'publish_summary',[b.id,'第四篇','summary'])).rejects.toThrow('SUMMARY_LIMIT');await h.rpc(u,'publish_summary',[b.id,'后来又想到了一点','reflection']);await expect(h.rpc(u,'publish_summary',[b.id,'第五篇','reflection'])).rejects.toThrow('SUMMARY_LIMIT');const list=await h.rpc(other,'discussion_list',[b.id]);expect(list.posts).toHaveLength(4);expect(list.usage).toEqual({summaries:0,reflection:false});expect(list.posts.every((p:any)=>!p.mine&&p.alias.startsWith('匿名读者'))).toBe(true);expect(JSON.stringify(list)).not.toContain(u);expect(list.posts[0].userId).toBeUndefined();});
- it('does not reopen slots on edits or withdrawal and isolates other books/users',async()=>{const u=await reader(),other=await reader(2),b=await book(u),c=await book(u,'第二本书');const p=await h.rpc(u,'publish_summary',[b.id,'第一篇','summary']);await expect(h.rpc(other,'edit_summary',[p.id,'越权',false])).rejects.toThrow('FORBIDDEN');await h.rpc(u,'edit_summary',[p.id,'编辑',false]);await h.rpc(u,'edit_summary',[p.id,'编辑',true]);expect((await h.rpc(other,'discussion_list',[b.id])).posts).toEqual([]);expect((await h.rpc(u,'discussion_list',[b.id])).usage.summaries).toBe(1);expect((await h.rpc(u,'discussion_list',[b.id])).posts[0].withdrawn).toBe(true);await h.rpc(u,'publish_summary',[c.id,'别的书','summary']);await h.rpc(other,'publish_summary',[b.id,'别的读者','summary']);});
+ it('releases withdrawn quota while isolating its private draft and other books/users',async()=>{const u=await reader(),other=await reader(2),b=await book(u),c=await book(u,'第二本书');const p=await h.rpc(u,'publish_summary',[b.id,'第一篇','summary']);await expect(h.rpc(other,'edit_summary',[p.id,'越权',false])).rejects.toThrow('FORBIDDEN');await h.rpc(u,'edit_summary',[p.id,'编辑',false]);await h.rpc(u,'edit_summary',[p.id,'编辑',true]);expect((await h.rpc(other,'discussion_list',[b.id])).posts).toEqual([]);expect((await h.rpc(u,'discussion_list',[b.id])).usage.summaries).toBe(0);expect((await h.rpc(u,'discussion_list',[b.id])).posts[0].withdrawn).toBe(true);await h.rpc(u,'publish_summary',[c.id,'别的书','summary']);await h.rpc(other,'publish_summary',[b.id,'别的读者','summary']);});
+ it('reuses a middle withdrawn summary slot and never republishes it by request retry',async()=>{
+  const u=await reader(),b=await book(u),posts=[];for(let i=0;i<3;i++)posts.push(await h.rpc(u,'publish_summary',[b.id,'总结'+i,'summary',`30000000-0000-4000-8000-00000000000${i+1}`]));
+  await h.rpc(u,'edit_summary',[posts[1].id,'总结1',true]);expect((await h.rpc(u,'discussion_list',[b.id])).usage.summaries).toBe(2);
+  const replacement=await h.rpc(u,'publish_summary',[b.id,'替换中间名额','summary']);expect(replacement.id).not.toBe(posts[1].id);
+  const retry=await h.rpc(u,'publish_summary',[b.id,'总结1','summary','30000000-0000-4000-8000-000000000002']);expect(retry.withdrawn).toBe(true);
+  expect((await h.rpc(u,'discussion_list',[b.id])).usage.summaries).toBe(3);
+  await expect(h.rpc(u,'edit_summary',[posts[1].id,'总结1',false])).rejects.toThrow('SUMMARY_LIMIT');
+  await h.rpc(u,'edit_summary',[posts[1].id,'撤下后修改',true]);expect((await h.rpc(u,'discussion_list',[b.id])).usage.summaries).toBe(3);
+ });
+ it('deletes owned public or already withdrawn posts and retains request tombstones without text',async()=>{
+  const u=await reader(),other=await reader(2),b=await book(u),request='30000000-0000-4000-8000-000000000009';
+  const post=await h.rpc(u,'publish_summary',[b.id,'删除的原正文','summary',request,'删除的原简介']);
+  await expect(h.rpc(other,'delete_summary',[post.id])).rejects.toThrow('FORBIDDEN');
+  await h.rpc(u,'delete_summary',[post.id]);await h.rpc(u,'delete_summary',[post.id]);
+  expect((await h.rpc(u,'discussion_list',[b.id])).posts).toEqual([]);expect((await h.rpc(other,'discussion_list',[b.id])).posts).toEqual([]);
+  expect((await h.rpc(u,'discussion_list',[b.id])).usage.summaries).toBe(0);
+  await expect(h.rpc(u,'publish_summary',[b.id,'删除的原正文','summary',request,'删除的原简介'])).rejects.toThrow('POST_DELETED');
+  await expect(h.rpc(u,'edit_summary',[post.id,'尝试恢复',false])).rejects.toThrow('POST_DELETED');
+  const row=(await h.db.query<{body:string;excerpt:string;deleted:boolean}>('select body,excerpt,deleted from reading_private.discussion_posts where id=$1',[post.id])).rows[0];expect(row.deleted).toBe(true);expect(row.body).not.toContain('原正文');expect(row.excerpt).not.toContain('原简介');
+  const next=await h.rpc(u,'publish_summary',[b.id,'新总结','summary']);await h.rpc(u,'edit_summary',[next.id,'新总结',true]);await h.rpc(u,'delete_summary',[next.id]);expect((await h.rpc(u,'discussion_list',[b.id])).posts).toEqual([]);
+ });
+ it('releases reflection quota on withdrawal or deletion and checks restoration against active capacity',async()=>{
+  const u=await reader(),b=await book(u),summaries=[];for(let i=0;i<3;i++)summaries.push(await h.rpc(u,'publish_summary',[b.id,'总结'+i,'summary']));
+  const reflection=await h.rpc(u,'publish_summary',[b.id,'第一次后续','reflection']);await h.rpc(u,'edit_summary',[reflection.id,'第一次后续',true]);expect((await h.rpc(u,'discussion_list',[b.id])).usage.reflection).toBe(false);
+  const next=await h.rpc(u,'publish_summary',[b.id,'重新写后续','reflection']);await expect(h.rpc(u,'edit_summary',[reflection.id,'第一次后续',false])).rejects.toThrow('SUMMARY_LIMIT');
+  await h.rpc(u,'delete_summary',[next.id]);expect((await h.rpc(u,'discussion_list',[b.id])).usage.reflection).toBe(false);
+  await h.rpc(u,'edit_summary',[summaries[0].id,'总结0',true]);await expect(h.rpc(u,'edit_summary',[reflection.id,'第一次后续',false])).rejects.toThrow('REFLECTION_NOT_READY');
+  await h.rpc(u,'edit_summary',[summaries[0].id,'总结0',false]);await h.rpc(u,'edit_summary',[reflection.id,'第一次后续',false]);expect((await h.rpc(u,'discussion_list',[b.id])).usage.reflection).toBe(true);
+ });
+ it('applies reusable quota to legacy withdrawn posts and safely replays after slot reuse',async()=>{
+  const u=await reader(),b=await book(u),post=await h.rpc(u,'publish_summary',[b.id,'旧撤下正文','summary']);await h.rpc(u,'edit_summary',[post.id,'旧撤下正文',true]);
+  await h.db.exec(readFileSync(reusableQuotaMigration,'utf8'));expect((await h.rpc(u,'discussion_list',[b.id])).usage.summaries).toBe(0);
+  await h.rpc(u,'publish_summary',[b.id,'复用旧名额','summary']);await h.db.exec(readFileSync(reusableQuotaMigration,'utf8'));
+  const list=await h.rpc(u,'discussion_list',[b.id]);expect(list.posts).toHaveLength(2);expect(list.usage.summaries).toBe(1);
+ });
  it('assigns a stable random anonymous identity for each user and book, independently of username',async()=>{
   const u=await reader(),other=await reader(2),b=await book(u),c=await book(u,'第二本书');
   const first=(await h.rpc(u,'discussion_list',[b.id])).identity;
@@ -142,6 +202,7 @@ describe('real books, private journals, amber and anonymous discussion',()=>{
   await h.db.exec(readFileSync(migration,'utf8'));await h.db.exec(readFileSync(optionalNotesMigration,'utf8'));await h.db.exec(readFileSync(optionalNotesMigration,'utf8'));
   await h.db.exec(readFileSync(anonymousMigration,'utf8'));await h.db.exec(readFileSync(anonymousMigration,'utf8'));
   await h.db.exec(readFileSync(writingMigration,'utf8'));await h.db.exec(readFileSync(writingMigration,'utf8'));
+  await h.db.exec(readFileSync(reusableQuotaMigration,'utf8'));await h.db.exec(readFileSync(reusableQuotaMigration,'utf8'));
   expect(await h.rpc(u,'finish_book_session',args)).toEqual(result);
   expect((await h.rpc(u,'my_reading_history'))[0].note).toBe('保留的笔记');
   expect((await h.rpc(u,'discussion_list',[b.id])).posts).toHaveLength(1);expect(await h.rpc(u,'books_service_ready')).toBe(true);

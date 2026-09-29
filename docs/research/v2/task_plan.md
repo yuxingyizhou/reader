@@ -9,7 +9,7 @@
 - 选择实际阅读的纸质书/电子书：填写真实书名、作者，不提供书籍正文。
 - 每次结束阅读产生独立私人记录；按最新要求笔记可选，留空也能结束并保存时间，之后可以补写。私人文字最新定义为 50 字一句话，汇入个人资料，允许编辑/删除且保留阅读记录与琥珀。
 - 琥珀采用最后一次纠正：同一用户对同一本书累计服务端确认阅读达到五小时后生成可见纪念物，关联该书笔记；不是每次结束都生成。
-- 单独匿名讨论页，同一用户同一本书三篇总结，之后另有一次追加感想机会。私人笔记没有此名额限制。公开正文仍 6000 字，作者另外写 200 字简介；列表最多四行，点击打开滚动全文和 Markdown 预览。自定义用户名，匿名身份每书独立随机且唯一。
+- 单独匿名讨论页，同一用户同一本书三篇总结，之后另有一次追加感想机会。私人笔记没有此名额限制。公开正文仍 6000 字，作者另外写 200 字简介；列表最多四行，点击打开滚动全文和 Markdown 预览。自定义用户名，匿名身份每书独立随机且唯一。撤下/删除释放名额，旧撤下稿能删除；阅读记录每页最多五条，前后页替换。
 - 应用迁移至 Cloudflare，保留 Supabase 数据和身份。
 
 ## 阶段
@@ -20,10 +20,10 @@
 | 整理具体设计并自查 | complete |
 | 用户审阅具体设计 | complete |
 | 编写详细实施计划 | complete |
-| 迁移、业务接口、权限与边界测试 | complete (local; SQL3/4/5 require administrator application) |
+| 迁移、业务接口、权限与边界测试 | complete (local; SQL3 through SQL7 require administrator application) |
 | 书籍、登录、笔记、琥珀与讨论页面 | complete (review findings fixed and locally verified) |
 | 声音试听与浏览器交互验收 | complete (local fixture; user listening pending) |
-| Cloudflare 构建与 Worker 运行验证 | complete (local Worker; 15 checks + body/excerpt auth isolation) |
+| Cloudflare 构建与 Worker 运行验证 | complete (local Worker; 17 checks + body/excerpt auth isolation) |
 | 更新授权的 reader 仓库与部署操作文档 | local complete; latest main upload receipt determines verified file count |
 | 用户平台配置、正式部署、公网验收 | pending |
 
