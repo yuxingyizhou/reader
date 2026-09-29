@@ -11,6 +11,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:browser": "node tests/browser.mjs",
+    "test:hosted": "node --env-file=.env.local tests/hosted-browser.mjs",
     "test:load": "node scripts/load-test.mjs"
   },
   "dependencies": {

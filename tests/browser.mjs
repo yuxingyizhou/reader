@@ -1,6 +1,8 @@
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
+const readiness=await fetch(`${process.env.BASE_URL||'http://localhost:3100'}/api/readyz`).then(r=>r.json());
+if(readiness.status!=='unconfigured')throw new Error('This suite requires a build without Supabase configuration. For a configured project use npm run test:hosted with HOSTED_SMOKE_CONFIRMED=yes.');
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 try {
  await mkdir('artifacts',{recursive:true});

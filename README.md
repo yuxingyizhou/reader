@@ -27,7 +27,7 @@ npm run dev
 
 ## Vercel全托管
 
-- 导入本项目源码的Git仓库，**Root Directory设为mekuru**，Framework选择Next.js。也可以在本目录使用已登录的Vercel CLI部署。
+- 导入 [yuxingyizhou/reader](https://github.com/yuxingyizhou/reader)，本仓库的源码直接位于根目录，**Root Directory设为 `./`**，Framework选择Next.js，Node.js选择24.x。若将项目放到其他仓库的mekuru子目录，Root Directory才设为mekuru。
 - Build Command为 `npm run build`、Install Command为 `npm ci`；生产环境设置两个Supabase NEXT_PUBLIC变量；邮件验收后再设置NEXT_PUBLIC_EMAIL_AUTH_ENABLED=true。预览部署使用独立测试项目的变量。
 - 先验收预览URL，再发布生产。用户自行绑定域名；网站入口和HTTPS由Vercel提供，无需在自有服务器安装服务。
 - Vercel只处理页面和有限时长HTTP请求，业务心跳与持久Realtime直连Supabase。所有席位/账本与跨实例限流在数据库，不能依赖函数本地内存或定时器。
@@ -46,6 +46,16 @@ Vercel是本项目选择，未声称原站宿主已证实。免费计划适合�
 - 断线只显示已确认时间和最多15秒本地估计；不会把未确认时间宣称已保存。异常可能损失最后未确认片段。
 
 ## 验证
+
+`test:browser` 是无Supabase配置构建的入口/降级验收。已经配置项目后，运行下面的真实接入测试会创建两个独立访客及短时阅读记录；使用你明确准备验收的项目：
+
+```powershell
+$env:HOSTED_SMOKE_CONFIRMED='yes'
+# 本地已配置生产服务默认使用3110；可用BASE_URL覆盖。
+npm run test:hosted
+```
+
+当前本地接入预览运行于 http://localhost:3110。报告位于 `artifacts/hosted-smoke-report.json`；它只包含检查、状态和确认秒数，不含会话凭证。邮件功能尚未配置。
 
 ```powershell
 npm test
