@@ -1,6 +1,6 @@
 # 权威阅读数据库
 
-在独立的 Supabase 测试项目中，以迁移账户运行 `migrations/202609290001_reading.sql`，验证后再应用到生产。需要平台已有 `auth.users`、`auth.uid()`、`realtime.messages` 和 `realtime.send(jsonb,text,text,boolean)`；不要把测试 harness 中的基础设施 shim 复制到真实项目。迁移可重复应用，不清空已有资料、席位或账本；再次运行会补齐固定房间的席位，不覆盖业务数据。
+在独立的 Supabase 测试项目中，以迁移账户依次运行 `migrations/202609290001_reading.sql` 和 `migrations/202609290002_books_notes.sql`，验证后再应用到生产。已安装第一份的项目只追加第二份。需要平台已有 `auth.users`、`auth.uid()`、`realtime.messages` 和 `realtime.send(jsonb,text,text,boolean)`；不要把测试 harness 中的基础设施 shim 复制到真实项目。迁移可重复应用，不清空已有资料、席位或账本。
 
 Data API 只暴露 `public`；保持 `reading_private`、`auth`、`realtime` 非公开。浏览器只使用 publishable/anon key 与用户 JWT，不需要 service_role。游客通过 Supabase 匿名登录获得 `authenticated` 角色，随后调用 `bootstrap_profile()`；游客与正式用户都有自己的资料、单人房和时间记录。身份升级保持用户 UUID 即保留记录，登录另一个身份不合并记录。
 
@@ -17,7 +17,9 @@ Data API 只暴露 `public`；保持 `reading_private`、`auth`、`realtime` 非
 
 心跳通常每 15 秒，租约为当前服务器时间加 45 秒。超过 20 秒的未确认区间不入账；租约过期、没有合法席位、休息或提示状态都不入账。休息 5 分钟释放席位；2 小时无活动进入提示，截断计时到 2 小时边界；15 分钟没有确认则结束。活动标记不能越过已到期提示/结束边界，只有明确 `confirm` 才从当前时刻恢复。快照与入座都会清理过期状态，无须在 Vercel 运行常驻清理进程。断线/刷新重新加入不补记未确认时间，已提交时间不丢失。
 
-全部计时来自 `clock_timestamp()`；没有调用者提供的秒数、用户 UUID 或时间戳参数。时刻保存为 `timestamptz` UTC 瞬间，JSON 使用带时区的标准字符串。时间片在 Asia/Shanghai 午夜拆分，资料累计、本次累计、每日统计和今日统计都由同一 `reading_segments` 账本派生。5 小时书封由前端比较累计秒数与 18000 派生，无独立可伪造奖励字段。
+全部计时来自 `clock_timestamp()`；没有调用者提供的秒数、用户 UUID 或时间戳参数。时刻保存为 `timestamptz` UTC 瞬间，JSON 使用带时区的标准字符串。时间片在 Asia/Shanghai 午夜拆分，资料累计、本次累计、每日统计和今日统计都由同一 `reading_segments` 账本派生。v2 琥珀按同用户同书归集达到 18000 秒，由服务端唯一约束生成一次；浏览器无直接写入奖励权限。
+
+v2 正常结束调用 finish_book_session，笔记与结束在同一事务，保留正文/seq 重试凭证并重新过滤已撤销的房间权限。异常结束记录可用 save_reading_note 补写。讨论使用私有表与随机匿名名，publish_summary 由 profile 锁及名额唯一约束执行三加一限制；请求 UUID 用于网络重试去重，不在公开列表返回。旧未关联书籍访问保留，计时不自动归入某书。
 
 邀请凭证由两次随机 UUID 生成，只存 SHA-256 哈希，原始凭证仅由 `rotate_invite` 返回一次。有效凭证交换得到当前邀请版本的房间读取权限；重发、撤销、开放方式变化会删除旧成员权限。房主始终有权限，房主离开不关房、不结束其他读者访问。已经失去访问权限的读者只能结束自己的访问，收到不包含其他读者和房间名称的最小退出确认；不能通过旧命令确认重放获取旧私人快照。
 

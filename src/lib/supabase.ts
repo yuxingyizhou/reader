@@ -14,9 +14,9 @@ export async function tabId(){if(!tabClaim){tabClaim=claimTabIdentity(sessionSto
 export const readingApi={
  list:()=>rpc<Room[]>('list_open_rooms'),
  mine:()=>rpc<Room[]>('list_my_rooms'),
- join:(roomId:string,clientId:string,invite?:string,takeover=false)=>rpc<Snapshot>('join_session',{p_room_id:roomId,p_client_id:clientId,p_invite:invite||null,p_takeover:takeover}),
- snapshot:(roomId:string,invite?:string)=>rpc<Snapshot>('room_snapshot',{p_room_id:roomId,p_invite:invite||null}),
- command:(id:string,epoch:string,seq:number,action:ReadingAction,seat?:number,activity=false)=>rpc<Snapshot>('reading_command',{p_visit_id:id,p_epoch:epoch,p_seq:seq,p_action:action,p_seat_no:seat??null,p_activity:activity}),
+ join:(roomId:string,clientId:string,invite?:string,takeover=false,bookId?:string)=>rpc<Snapshot>('join_book_session',{p_room_id:roomId,p_client_id:clientId,p_book_id:bookId||null,p_invite:invite||null,p_takeover:takeover}),
+ snapshot:(roomId:string,invite?:string)=>rpc<Snapshot>('book_room_snapshot',{p_room_id:roomId,p_invite:invite||null}),
+ command:(id:string,epoch:string,seq:number,action:ReadingAction,seat?:number,activity=false,note?:string)=>action==='leave'&&note!==undefined?rpc<Snapshot>('finish_book_session',{p_visit_id:id,p_epoch:epoch,p_seq:seq,p_body:note,p_activity:activity}):rpc<Snapshot>('reading_command',{p_visit_id:id,p_epoch:epoch,p_seq:seq,p_action:action,p_seat_no:seat??null,p_activity:activity}),
  summary:()=>rpc<Summary>('reading_summary'),
  profile:(nickname:string,avatar:string)=>rpc<Profile>('update_profile',{p_nickname:nickname,p_avatar:avatar}),
  create:(name:string,visibility:string)=>rpc<Room>('create_room',{p_name:name,p_visibility:visibility}),

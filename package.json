@@ -1,9 +1,11 @@
 {
   "name": "quiet-reading-room",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "engines": {"node": "24.x"},
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev -p 3100",
     "build": "next build",
@@ -12,9 +14,17 @@
     "typecheck": "tsc --noEmit",
     "test:browser": "node tests/browser.mjs",
     "test:hosted": "node --env-file=.env.local tests/hosted-browser.mjs",
-    "test:load": "node scripts/load-test.mjs"
+    "test:load": "node scripts/load-test.mjs",
+    "build:cloudflare": "opennextjs-cloudflare build",
+    "preview:cloudflare": "opennextjs-cloudflare preview --port 3121",
+    "deploy:cloudflare": "opennextjs-cloudflare deploy",
+    "cf:typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "test:books-browser": "node tests/books-browser.mjs",
+    "email:test": "node --env-file=.env.local scripts/send-test-email.mjs",
+    "test:account-browser": "node tests/account-browser.mjs"
   },
   "dependencies": {
+    "@opennextjs/cloudflare": "1.20.7",
     "@react-three/fiber": "9.8.1",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.117.2",
@@ -22,6 +32,7 @@
     "next": "16.3.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "resend": "6.30.0",
     "three": "0.186.1"
   },
   "devDependencies": {
@@ -32,6 +43,10 @@
     "@types/react-dom": "19.3.0",
     "@types/three": "0.186.0",
     "typescript": "7.0.2",
-    "vitest": "5.0.2"
+    "vitest": "5.0.2",
+    "wrangler": "4.143.0"
+  },
+  "overrides": {
+    "undici": "7.29.1"
   }
 }

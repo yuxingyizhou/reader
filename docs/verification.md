@@ -1,3 +1,28 @@
+# v2 最新验收（2026-09-29）
+
+| 项目 | 结果与范围 |
+| --- | --- |
+| npm test | 60 / 60，通过原有计时权限及新增书籍/笔记/琥珀/讨论 SQL 与控制器测试 |
+| npm run typecheck | 通过 |
+| npm run build:cloudflare | Next.js 生产构建和 OpenNext Worker 构建均通过 |
+| Wrangler dry-run | 通过；Worker gzip 1115.35 KiB，26 个静态资源文件；未正式发布 |
+| test:books-browser | 本地 Worker 上 9 项通过：真实选书、私人笔记、琥珀、3+1、网络 ACK 丢失重试、确定额度拒绝恢复、实际音频解码/播放、编辑和 PC 布局 |
+| test:account-browser | 同一浏览器两个标签页模拟登录身份切换；新账户显示空草稿、fresh bootstrap 为新身份，无 pageerror |
+| Worker 路由 | healthz 200、discussion 200、无参数 Auth 回调 307 到错误提示；readyz 503 / migration_required |
+| Resend SDK | 脚本语法、缺失密钥拒绝及 dry-run 收件人 Outlook 检查通过；没有发信 |
+
+browser 使用真实页面与实际 Worker 静态资源，Supabase Auth/Realtime 由本地 fixture 模拟；书籍 fixture 的业务数据使用生产 SQL 在 PGlite 执行。五小时截图由测试专用 SQL 注入 18000 秒，不是五小时实际阅读长测，生产没有注入时间接口。
+
+独立代码审阅发现过期/换房访问丢失书籍、讨论缓存旧身份、明确拒绝后卡住待重试请求；已修复。额外回归验证了撤销邀请后的结束响应权限过滤及讨论请求去重。浏览器音频请求曾返回 204 空响应；文件直接解码有效，改为普通静态资源路径后实际 HTTP 解码/播放通过。Windows 预览进程占用 .open-next 导致一次 EPERM；停止预览后重新构建通过。
+
+报告：artifacts/v2-browser-report.json、v2-account-report.json、v2-worker-report.json；截图 v2-amber-notes.png、v2-discussion.png 已人工查看。报告不包含真实会话或密钥。
+
+尚未执行远端第二份迁移，readyz 已明确报告 migration_required。Cloudflare CLI whoami 显示未登录，尚无正式 Cloudflare URL。没有真实邮件投递/邮箱验证或恢复密码测试、十人远端长测、备份恢复验收。用户后续操作见 [Cloudflare](cloudflare.md) 与 [Resend](resend.md)。源码上传结果以 reader main 提交及被忽略的 reader-v2-upload-receipt.json 为准。
+
+## 以下保留 v1 历史记录
+
+历史双读者真实 Supabase 通过不代表 v2 已远端验收；历史 Vercel 部署说明由本次 Cloudflare 操作替代。
+
 # 本地验证与上线边界
 
 验证日期：2026-09-29；Windows、Node v24.15.0、Chrome。独立项目位于 mekuru，原工作区 Nuxt 应用未修改。没有创建、购买或发布远端平台项目。
