@@ -2,12 +2,12 @@
 
 Next.js / React + Three.js / React Three Fiber + Supabase Auth、PostgreSQL RPC 和私有 Realtime。面向约十人的 PC 阅读；应用迁移至 Cloudflare Workers，数据与身份继续使用 Supabase。无产品支付机制，手机和平板暂缓。
 
-已加入真实书名/作者、每次结束阅读的私人文字记录、单书累计五小时的可见琥珀、独立匿名讨论（每人每书三篇总结加一次后续感想）、邮箱登录入口和自然录音。注册邮件与恢复密码保留配置开关；后台创建的账户可密码登录。
+已加入真实书名/作者、可选的 50 字私人「一句话」、单书累计五小时的可见琥珀、自定义用户名、每本书独立的唯一随机匿名身份，以及博客式讨论（手写简介与 Markdown 全文，每人每书三篇总结加一次后续感想）。注册邮件与恢复密码保留配置开关；后台创建的账户可密码登录。
 
 ## 部署入口
 
 - [Cloudflare 步骤](docs/cloudflare.md)：连接本 reader 仓库，根目录 ./，构建 npm run build:cloudflare，部署 npm run deploy:cloudflare。
-- [Supabase 第二份迁移](supabase/migrations/202609290002_books_notes.sql)：已安装第一份迁移的项目追加此文件；新项目按 001、002 顺序。
+- 数据库已安装 002 的项目，依次追加 [003：笔记可选](supabase/migrations/202609290003_optional_reading_notes.sql)、[004：唯一匿名身份](supabase/migrations/202609290004_unique_anonymous_identities.sql)、[005：一句话与阅读简介](supabase/migrations/202609290005_one_lines_and_discussion_excerpts.sql)。已应用的更新可跳过；新项目按 001 至 005 顺序执行。
 - [Resend 与 SMTP](docs/resend.md)：测试邮件 SDK 和真正账户验证的 SMTP 配置。
 - [验收记录及未验证事项](docs/verification.md)。
 
@@ -30,8 +30,10 @@ npm run dev
 - 隐藏页面立即休息、失焦 15 秒休息、休息五分钟释放座位；两小时无输入暂停确认，十五分钟未确认结束。
 - 同一身份一次有效阅读；刷新恢复、另一设备明确接管，旧 epoch 失效。跨房接管产生的旧记录可在书架补写。
 - UTC 账本按 Asia/Shanghai 日界拆分。只有本人同一本书达到 18000 个服务端确认秒数时，生成该书的一枚琥珀并关联私人笔记。旧未关联书籍记录保留，不猜测归属。
-- 正常结束须写私人笔记；异常结束保留待补写记录。私人笔记与公开讨论独立，公开内容需用户另行发表。
-- 每人每本书三篇阅读总结，之后一次追加感想。编辑/撤下不归还名额；网络重试保留请求 ID，防止占用两个名额。讨论只展示随机匿名名。
+- 结束阅读无需写字，阅读记录和确认时长仍会保存。可选「一句话」最多 50 个 Unicode 字符，只有本人可见，在个人资料汇总，可补写、编辑和删除。删除仅移除文字，不删除时长、会话或琥珀。旧长笔记保留，不截断。
+- 公开阅读总结正文最多 6000 字，单独填写简介（最多 200 字）；列表最多显示四行简介，点击阅读全文，在独立可滚动窗口查看 Markdown 排版。支持编辑预览，未发表草稿按账户、书籍隔离。编辑已有帖子会保留另一份未发表草稿。
+- 用户名在「我的书架」自定义。每个用户在每本书分配一个固定的随机匿名 ID 和名称，换书后使用不同身份。数据库保证 ID 与名称唯一；讨论不显示邮箱、登录账号 UUID 或自定义用户名。新名字为「匿名读者 + 随机词语/动物 + 随机后缀」，已有不冲突的名称保留。
+- 每人每本书三篇阅读总结，之后一次追加感想。编辑/撤下不归还名额；网络重试保留请求 ID，防止占用两个名额。讨论只展示该书的随机匿名名称和匿名 ID。
 - 邮箱验证后升级访客保留同一身份记录；登录另一个已有账户不合并当前匿名身份。
 
 ## 验证命令
@@ -49,7 +51,7 @@ npm run test:account-browser
 
 两个 browser fixture 拦截 Supabase 请求，不触碰生产数据；书籍测试实际运行生产 SQL。它们不能代替真实 Auth、Realtime、多连接并发或邮件投递验收。截图/报告在被忽略的 artifacts 中。浏览器默认本机 Chrome，其他环境设置 CHROME_PATH。
 
-真实双读者验收会创建两个访客及短记录，需要先完成第二份迁移。仅在你准备验收的项目运行：设置 BASE_URL 为实际网站，HOSTED_SMOKE_CONFIRMED=yes 后 npm run test:hosted。无配置构建的降级检查保留 npm run test:browser。
+真实双读者验收会创建两个访客及短记录，需要先完成 001 至 005 迁移。仅在你准备验收的项目运行：设置 BASE_URL 为实际网站，HOSTED_SMOKE_CONFIRMED=yes 后 npm run test:hosted。无配置构建的降级检查保留 npm run test:browser。
 
 隔离项目负载脚本：设置 LOAD_TEST_SUPABASE_URL、LOAD_TEST_SUPABASE_KEY、LOAD_TEST_ISOLATED_PROJECT=yes，然后 npm run test:load；默认 120 秒，可用 LOAD_TEST_SECONDS=7200 做两小时长测。它验证十席核心计时/Realtime，未覆盖全部 v2 笔记与邮件。当前尚未运行十人远端长测。
 

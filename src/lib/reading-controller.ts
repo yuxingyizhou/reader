@@ -26,7 +26,7 @@ export class ReadingController {
   try{const snap=await this.transport.command(pending.id,pending.epoch,pending.seq,pending.action,pending.seat,pending.activity,pending.note);
    if(this.disposed)return;this.pending=null;this.resync(snap);
   }catch(cause){if(this.disposed)return;const message=cause instanceof Error?cause.message:String(cause);
-   const domain=/UNAUTHENTICATED|FORBIDDEN|ROOM_FULL|INVITE_INVALID|ACTIVE_VISIT_EXISTS|STALE_EPOCH|VISIT_ENDED|RATE_LIMITED|INVALID_INPUT|SEAT_TAKEN|INVALID_SEAT|INVALID_ACTION|INVALID_REQUEST|INVALID_ROOM_NAME|INVALID_VISIBILITY|INVALID_NICKNAME|INVALID_AVATAR|ROOM_LIMIT|PROFILE_REQUIRED|ROOM_NOT_FOUND|SEQ_CONFLICT|SEQ_GAP|STALE_SEQ|NOTE_REQUIRED/.test(message);
+   const domain=/UNAUTHENTICATED|FORBIDDEN|ROOM_FULL|INVITE_INVALID|ACTIVE_VISIT_EXISTS|STALE_EPOCH|VISIT_ENDED|RATE_LIMITED|INVALID_INPUT|SEAT_TAKEN|INVALID_SEAT|INVALID_ACTION|INVALID_REQUEST|INVALID_ROOM_NAME|INVALID_VISIBILITY|INVALID_NICKNAME|INVALID_AVATAR|ROOM_LIMIT|PROFILE_REQUIRED|ROOM_NOT_FOUND|SEQ_CONFLICT|SEQ_GAP|STALE_SEQ|NOTE_REQUIRED|NOTE_TOO_LONG/.test(message);
    if(domain)this.pending=null;
    const revoked=/UNAUTHENTICATED|FORBIDDEN|INVITE_INVALID/.test(message),ended=revoked||/STALE_EPOCH|VISIT_ENDED/.test(message);
    this.publish({...this.value,snapshot:ended&&this.value.snapshot?{...this.value.snapshot,visit:null}:this.value.snapshot,connection:domain&&!revoked?'connected':'offline',error:message});throw cause;

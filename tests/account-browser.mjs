@@ -31,6 +31,7 @@ try{
  const discussion=await ctx.newPage();discussion.on('pageerror',e=>errors.push(e.message));
  await discussion.goto(base+'/discussion');
  await discussion.getByRole('button').filter({hasText:'Review book'}).click();
+ await discussion.getByLabel('阅读简介').fill('Unpublished A introduction');
  await discussion.getByLabel('匿名阅读总结').fill('Unpublished A draft');
  const root=await ctx.newPage();root.on('pageerror',e=>errors.push(e.message));
  await root.goto(base);await root.getByRole('button',{name:'登录 / 注册'}).click();
@@ -42,6 +43,7 @@ try{
  await discussion.getByRole('button').filter({hasText:'Review book'}).click();
  const draft=await discussion.getByLabel('匿名阅读总结').inputValue();
  await expect(discussion.getByLabel('匿名阅读总结')).toHaveValue('');
+ await expect(discussion.getByLabel('阅读简介')).toHaveValue('');
  assert.deepEqual(errors,[]);
  const report={fixture:true,base,draftShownToB:draft,bootstrapUsers:rpcCalls.filter(x=>x.name==='bootstrap_profile').map(x=>x.uid),errors,passed:true};
  await mkdir('artifacts',{recursive:true});await writeFile('artifacts/v2-account-report.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report));

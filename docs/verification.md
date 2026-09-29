@@ -1,25 +1,30 @@
-# v2 最新验收（2026-09-29）
+# 最新验收（2026-09-29）
 
-Cloudflare 部署错误追加验证：此前锁文件仅在 AWS/Wrangler 子目录安装 esbuild，OpenNext 的直接导入在独立部署环境失败，本机曾借用上级 Nuxt 项目的 esbuild 而掩盖问题。已在项目之外的独立临时目录按旧锁文件全新安装并复现相同 ERR_MODULE_NOT_FOUND。显式添加 esbuild@0.27.7 后再次 `npm ci --ignore-scripts`，验证 OpenNext 模块导入、项目内 esbuild 解析与原生二进制转换均通过；该独立目录的 60 项测试、Next/OpenNext 完整构建、Wrangler dry-run 全部通过（gzip 1115.44 KiB、26 个静态资源）。尚未确认 Cloudflare 正式部署成功。
+最新需求已实现：阅读结束可留空；可选私人「一句话」上限 50 个 Unicode 字符，汇入个人资料，可编辑和删除；阅读记录、确认时长与琥珀保留。用户名可自定义，每用户每书独立分配唯一随机匿名 ID/名称。公开总结正文仍为 6000 字，简介另写最多 200 字；卡片最多四行简介，全文在独立滚动窗口以 Markdown 排版，支持预览和草稿恢复。
+
+003、004、005 生产增量 SQL 已在 PGlite 中实际执行：权限、空结束、50 字与 emoji 边界、删除不影响账本/琥珀、旧收据重试不恢复已删除文字、旧长笔记及旧讨论的迁移保留、简介独立存储与重试一致性、匿名身份唯一/隔书稳定、三加一额度均通过。没有通过 publishable key 对生产数据库执行这些迁移。项目管理员应按顺序应用尚未执行的 003、004、005，再部署新页面。
 
 | 项目 | 结果与范围 |
 | --- | --- |
-| npm test | 60 / 60，通过原有计时权限及新增书籍/笔记/琥珀/讨论 SQL 与控制器测试 |
+| npm test | 5 个测试文件，73 / 73 通过 |
 | npm run typecheck | 通过 |
-| npm run build:cloudflare | Next.js 生产构建和 OpenNext Worker 构建均通过 |
-| Wrangler dry-run | 通过；Worker gzip 1115.35 KiB，26 个静态资源文件；未正式发布 |
-| test:books-browser | 本地 Worker 上 9 项通过：真实选书、私人笔记、琥珀、3+1、网络 ACK 丢失重试、确定额度拒绝恢复、实际音频解码/播放、编辑和 PC 布局 |
-| test:account-browser | 同一浏览器两个标签页模拟登录身份切换；新账户显示空草稿、fresh bootstrap 为新身份，无 pageerror |
-| Worker 路由 | healthz 200、discussion 200、无参数 Auth 回调 307 到错误提示；readyz 503 / migration_required |
-| Resend SDK | 脚本语法、缺失密钥拒绝及 dry-run 收件人 Outlook 检查通过；没有发信 |
+| 干净依赖安装 | 项目外独立目录 npm ci --ignore-scripts，495 包；不借用上级项目依赖 |
+| npm run build:cloudflare | Next.js 生产构建、类型检查、OpenNext Worker saved/build complete 均通过 |
+| Wrangler dry-run | 通过；gzip 1244.35 KiB、26 个静态资源；未正式发布 |
+| test:books-browser | 127.0.0.1:3122 真实 Worker 上 15 项通过；本地 SQL/Auth/Realtime fixture，不写生产 |
+| test:account-browser | 两个标签页登录切换，前一账户的正文/简介草稿均不显示，无 pageerror |
+| Markdown 和可访问性 | 长正文不在卡片显示；详情独立滚动；标题/粗体/代码排版；raw HTML 不执行、javascript 链接为空；Escape 关闭，焦点回到全文按钮 |
+| 私人一句话 | 结束前 51 字禁止提交，空结束可补写，个人资料汇总可删除，访问数量与琥珀保留 |
+| 自定义用户名与匿名 | 用户名保存；匿名 ID/名称每书稳定，换书不同；公开页面无用户名和 Auth ID |
+| Resend | 保留脚本/config 接口；没有发送邮件 |
 
-browser 使用真实页面与实际 Worker 静态资源，Supabase Auth/Realtime 由本地 fixture 模拟；书籍 fixture 的业务数据使用生产 SQL 在 PGlite 执行。五小时截图由测试专用 SQL 注入 18000 秒，不是五小时实际阅读长测，生产没有注入时间接口。
+独立审查发现保存已有文章编辑会清除另一份未发表草稿，已修复为只在新文章发表成功时清理草稿；浏览器回归覆盖编辑成功后切书再返回，正文和简介仍完整保留。其余权限、迁移、幂等及 Markdown 安全检查未发现重要缺陷。
 
-独立代码审阅发现过期/换房访问丢失书籍、讨论缓存旧身份、明确拒绝后卡住待重试请求；已修复。额外回归验证了撤销邀请后的结束响应权限过滤及讨论请求去重。浏览器音频请求曾返回 204 空响应；文件直接解码有效，改为普通静态资源路径后实际 HTTP 解码/播放通过。Windows 预览进程占用 .open-next 导致一次 EPERM；停止预览后重新构建通过。
+五小时琥珀截图由测试专用 SQL 注入 18000 秒，不是五小时实际阅读长测，生产没有注入时间接口。Auth/Realtime 在浏览器测试中由 fixture 替代，PGlite 是单进程；本地通过不能代替真实邮件、数据库多连接、Realtime 网络或十人远端长测。
 
-报告：artifacts/v2-browser-report.json、v2-account-report.json、v2-worker-report.json；截图 v2-amber-notes.png、v2-discussion.png 已人工查看。报告不包含真实会话或密钥。
+报告：忽略的 artifacts/v2-browser-report.json、v2-account-report.json。截图 v2-amber-notes.png、v2-discussion.png、v2-post-reader.png 已人工查看。正式 Cloudflare 域名/新 SQL 远端应用仍以用户控制台为准；之前 readyz 的 migration_required 是历史检查，不能用来断言用户目前未应用 SQL2。平台操作见 [Cloudflare](cloudflare.md) 与 [Resend](resend.md)。
 
-尚未执行远端第二份迁移，readyz 已明确报告 migration_required。Cloudflare CLI whoami 显示未登录，尚无正式 Cloudflare URL。没有真实邮件投递/邮箱验证或恢复密码测试、十人远端长测、备份恢复验收。用户后续操作见 [Cloudflare](cloudflare.md) 与 [Resend](resend.md)。源码上传结果以 reader main 提交及被忽略的 reader-v2-upload-receipt.json 为准。
+Cloudflare esbuild 排障历史：旧锁文件只有嵌套 esbuild，本地构建借用了父 Nuxt 项目依赖，干净安装复现 ERR_MODULE_NOT_FOUND；显式锁定 esbuild@0.27.7 后独立安装、转换及 OpenNext 构建通过。npm audit 当前提示这一版本在 Windows esbuild 开发服务器场景存在低严重度问题；此应用不启动 esbuild 开发服务器，Cloudflare 部署使用构建产物。没有执行会破坏锁定框架的 audit fix --force。
 
 ## 以下保留 v1 历史记录
 

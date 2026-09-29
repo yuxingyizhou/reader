@@ -1,6 +1,6 @@
 # 权威阅读数据库
 
-在独立的 Supabase 测试项目中，以迁移账户依次运行 `migrations/202609290001_reading.sql` 和 `migrations/202609290002_books_notes.sql`，验证后再应用到生产。已安装第一份的项目只追加第二份。需要平台已有 `auth.users`、`auth.uid()`、`realtime.messages` 和 `realtime.send(jsonb,text,text,boolean)`；不要把测试 harness 中的基础设施 shim 复制到真实项目。迁移可重复应用，不清空已有资料、席位或账本。
+在独立的 Supabase 测试项目中，以迁移账户依次运行 migrations 下的 001 至 005，验证后再应用到生产。已有项目只按编号顺序追加尚未执行的迁移：003 允许空结束，004 提供每书唯一匿名身份，005 将新私人笔记改为 50 字「一句话」并支持删除、单独手写阅读简介与 6000 字公开正文。需要平台已有 `auth.users`、`auth.uid()`、`realtime.messages` 和 `realtime.send(jsonb,text,text,boolean)`；不要把测试 harness 中的基础设施 shim 复制到真实项目。迁移可重复应用，不清空已有资料、席位或账本。
 
 Data API 只暴露 `public`；保持 `reading_private`、`auth`、`realtime` 非公开。浏览器只使用 publishable/anon key 与用户 JWT，不需要 service_role。游客通过 Supabase 匿名登录获得 `authenticated` 角色，随后调用 `bootstrap_profile()`；游客与正式用户都有自己的资料、单人房和时间记录。身份升级保持用户 UUID 即保留记录，登录另一个身份不合并记录。
 
@@ -19,7 +19,9 @@ Data API 只暴露 `public`；保持 `reading_private`、`auth`、`realtime` 非
 
 全部计时来自 `clock_timestamp()`；没有调用者提供的秒数、用户 UUID 或时间戳参数。时刻保存为 `timestamptz` UTC 瞬间，JSON 使用带时区的标准字符串。时间片在 Asia/Shanghai 午夜拆分，资料累计、本次累计、每日统计和今日统计都由同一 `reading_segments` 账本派生。v2 琥珀按同用户同书归集达到 18000 秒，由服务端唯一约束生成一次；浏览器无直接写入奖励权限。
 
-v2 正常结束调用 finish_book_session，笔记与结束在同一事务，保留正文/seq 重试凭证并重新过滤已撤销的房间权限。异常结束记录可用 save_reading_note 补写。讨论使用私有表与随机匿名名，publish_summary 由 profile 锁及名额唯一约束执行三加一限制；请求 UUID 用于网络重试去重，不在公开列表返回。旧未关联书籍访问保留，计时不自动归入某书。
+v2 正常结束调用 finish_book_session，003 后笔记可选；留空仍保存访问与确认时长并释放席位，有正文时笔记与结束在同一事务，保留正文/seq 重试凭证并重新过滤已撤销的房间权限。异常结束记录可用 save_reading_note 补写。005 后新文字最多 50 个 Unicode 字符；my_reading_one_lines 只返回本人的文字记录。delete_reading_note 先检查会话归属，仅删除文字，保留时长、琥珀和结束收据；旧结束请求重试不会恢复已删除的文字。旧长笔记和对应收据不截断。
+
+004 的私有匿名映射按用户、书籍分配随机 UUID 和随机名称，两个全局唯一索引防止重名/重 ID，原公开内容和三加一名额保持。005 的 publish_summary 增加可选尾参数 p_excerpt，edit_summary 同样增加尾参数；移除旧签名避免 PostgREST 重载歧义，旧客户端省略简介时使用最多 200 字预览。新页面要求作者单独写简介，正文仍是 6000 字。讨论使用私有表与随机匿名名，publish_summary 由 profile 锁及名额唯一约束执行三加一限制；请求 UUID 用于网络重试去重，不在公开列表返回。旧未关联书籍访问保留，计时不自动归入某书。
 
 邀请凭证由两次随机 UUID 生成，只存 SHA-256 哈希，原始凭证仅由 `rotate_invite` 返回一次。有效凭证交换得到当前邀请版本的房间读取权限；重发、撤销、开放方式变化会删除旧成员权限。房主始终有权限，房主离开不关房、不结束其他读者访问。已经失去访问权限的读者只能结束自己的访问，收到不包含其他读者和房间名称的最小退出确认；不能通过旧命令确认重放获取旧私人快照。
 

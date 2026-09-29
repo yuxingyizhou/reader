@@ -4,16 +4,19 @@
 
 ## 先更新数据库
 
-打开 [现有项目 SQL Editor](https://supabase.com/dashboard/project/jciumvnpumifyxqqyddg/sql/new)，执行仓库中的 [第二份迁移](../supabase/migrations/202609290002_books_notes.sql)。你之前已经执行第一份迁移，当前项目只需追加第二份；全新项目必须按 001、002 顺序执行。迁移保留旧阅读记录，不把历史时间猜测归入某本书。
+打开 [现有项目 SQL Editor](https://supabase.com/dashboard/project/jciumvnpumifyxqqyddg/sql/new)。已安装 [002](../supabase/migrations/202609290002_books_notes.sql) 的项目，按顺序执行尚未应用的 [003：笔记可选](../supabase/migrations/202609290003_optional_reading_notes.sql)、[004：匿名身份](../supabase/migrations/202609290004_unique_anonymous_identities.sql)、[005：一句话与阅读简介](../supabase/migrations/202609290005_one_lines_and_discussion_excerpts.sql)。逐个打开文件，复制完整 SQL 到新查询并 Run，再执行下一份。全新项目按 001 至 005 顺序执行。迁移保留旧阅读记录，不把历史时间猜测归入某本书。
 
 检查：
 
 ```sql
 select public.service_ready(), public.books_service_ready();
 select to_regprocedure('public.finish_book_session(uuid,uuid,integer,text,boolean)');
+select to_regprocedure('public.my_reading_one_lines(integer)'),
+       to_regprocedure('public.delete_reading_note(uuid)'),
+       to_regprocedure('public.publish_summary(uuid,text,text,uuid,text)');
 ```
 
-结果为两个 true 和存在的函数。浏览器 publishable key 无权执行迁移，因此这一步由项目管理员完成。
+结果为两个 true 和存在的函数。仅 service_ready/books_service_ready 为 true 不代表最新迁移已应用；005 的新接口也必须存在，否则新增的一句话和简介不能保存。浏览器 publishable key 无权执行迁移，因此这一步由项目管理员完成。
 
 ## 在 Cloudflare 连接 GitHub
 
@@ -78,6 +81,6 @@ Windows 本地重新构建前，先停止正在运行的 preview；workerd 占�
 
 访问首页、`/discussion`、`/api/healthz`、`/api/readyz`。healthz 应为 200；readyz 应为 200 且 version 为 2。`migration_required` 表示尚未执行第二份迁移；`unavailable` 表示连接失败。
 
-两个独立 PC 浏览器进入同一房间，分别选择真实书籍；一位暂停、恢复、写笔记并结束，另一位应看到席位变化。检查本人书架可见笔记，其他账户不可见；讨论显示随机匿名名，三篇总结后允许一次后续感想。五小时解锁以服务端确认时间为准。
+两个独立 PC 浏览器进入同一房间，分别选择真实书籍；一位暂停、恢复、留空结束，另一位应看到席位变化。再检查可选的 50 字一句话在个人资料汇总、可修改删除，其他账户不可见，删除不影响时长或琥珀。修改用户名后，讨论仍显示这本书独立的随机匿名名和 ID；列表只展示手写简介，点阅读全文查看可滚动的 Markdown 正文。三篇总结后允许一次后续感想。五小时解锁以服务端确认时间为准。
 
 本地 SQL 与 Worker 验收不能代替你实际网络下的十人长测。上线后的稳定性还需要真实十人测试、数据库备份和平台额度监测；现有隔离项目负载脚本及备份方法保留在 README 中。回滚 Worker 不会回滚数据库。

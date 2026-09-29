@@ -4,7 +4,14 @@ import type { Snapshot, ReadingAction } from '../src/lib/types';
 const fixture = (): Snapshot => ({room:{id:'room',name:'共读',capacity:10,visibility:'public',ownerId:null,occupied:1},seats:[],visit:{id:'visit',epoch:'epoch',seq:0,seatNo:1,state:'reading',lastActivityAt:new Date(0).toISOString(),idlePromptAt:null,seconds:0},serverNow:new Date(0).toISOString(),visitSeconds:0});
 describe('reading controller authoritative ACKs',()=>{
  it('keeps the exact private note for an uncertain finish and rejects changing its retry',async()=>{let fail=true;const seen:unknown[][]=[];const c=new ReadingController({command:async(...args)=>{seen.push(args);if(fail)throw new Error('network');return {...fixture(),visit:null,visitSeconds:15};}},fixture());await expect(c.send('leave',undefined,false,'原始笔记')).rejects.toThrow('network');await expect(c.send('leave',undefined,false,'改变的笔记')).rejects.toThrow('SEQ_CONFLICT');fail=false;await c.send('leave',undefined,false,'原始笔记');expect(seen).toHaveLength(2);expect(seen[0]).toEqual(seen[1]);expect(seen[1][6]).toBe('原始笔记');});
- it('discards a rejected note command so the user can submit a valid note',async()=>{let first=true;const c=new ReadingController({command:async(_id,_epoch,seq)=>{if(first){first=false;throw new Error('NOTE_REQUIRED');}return {...fixture(),visit:null,visitSeconds:15};}},fixture());await expect(c.send('leave',undefined,false,'')).rejects.toThrow('NOTE_REQUIRED');await c.send('leave',undefined,false,'有效笔记');expect(c.value.snapshot?.visit).toBeNull();});
+ it('discards an oversized note rejection so the user can finish without a note',async()=>{let first=true;const c=new ReadingController({command:async()=>{if(first){first=false;throw new Error('NOTE_TOO_LONG');}return {...fixture(),visit:null,visitSeconds:15};}},fixture());await expect(c.send('leave',undefined,false,'字'.repeat(6001))).rejects.toThrow('NOTE_TOO_LONG');await c.send('leave',undefined,false,'');expect(c.value.snapshot?.visit).toBeNull();});
+ it('retries an uncertain blank finish with the same body and sequence',async()=>{
+  let fail=true;const seen:unknown[][]=[];
+  const c=new ReadingController({command:async(...args)=>{seen.push(args);if(fail)throw new Error('network');return {...fixture(),visit:null,visitSeconds:15};}},fixture());
+  await expect(c.send('leave',undefined,false,'')).rejects.toThrow('network');
+  await expect(c.send('leave',undefined,false,'后来补的笔记')).rejects.toThrow('SEQ_CONFLICT');
+  fail=false;await c.send('leave',undefined,false,'');expect(seen).toHaveLength(2);expect(seen[0]).toEqual(seen[1]);expect(seen[1][6]).toBe('');
+ });
  it('a retried uncertain leave succeeds and keeps its confirmed result',async()=>{
   let first=true;const seen:number[]=[];
   const c=new ReadingController({command:async(_id,_epoch,seq)=>{seen.push(seq);if(first){first=false;throw new Error('network');}return {...fixture(),visit:null,visitSeconds:15};}},fixture());
