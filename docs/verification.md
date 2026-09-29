@@ -1,5 +1,7 @@
 # v2 最新验收（2026-09-29）
 
+Cloudflare 部署错误追加验证：此前锁文件仅在 AWS/Wrangler 子目录安装 esbuild，OpenNext 的直接导入在独立部署环境失败，本机曾借用上级 Nuxt 项目的 esbuild 而掩盖问题。已在项目之外的独立临时目录按旧锁文件全新安装并复现相同 ERR_MODULE_NOT_FOUND。显式添加 esbuild@0.27.7 后再次 `npm ci --ignore-scripts`，验证 OpenNext 模块导入、项目内 esbuild 解析与原生二进制转换均通过；该独立目录的 60 项测试、Next/OpenNext 完整构建、Wrangler dry-run 全部通过（gzip 1115.44 KiB、26 个静态资源）。尚未确认 Cloudflare 正式部署成功。
+
 | 项目 | 结果与范围 |
 | --- | --- |
 | npm test | 60 / 60，通过原有计时权限及新增书籍/笔记/琥珀/讨论 SQL 与控制器测试 |

@@ -30,6 +30,8 @@ select to_regprocedure('public.finish_book_session(uuid,uuid,integer,text,boolea
 
 平台按 package-lock.json 安装依赖。如果有安装命令选项，填写 `npm ci`。构建命令已经调用 Next 构建。不要填写静态网页的输出目录。仓库中 Worker 入口是 `.open-next/worker.js`，资源目录是 `.open-next/assets`。
 
+项目已显式锁定 `esbuild@0.27.7`，供 OpenNext 打包使用。如果旧构建报 `Cannot find package 'esbuild'`，请部署包含此依赖修复的最新 `main` 提交，而不是重试旧提交。此前本地构建借用了上级项目的依赖；修复已在独立临时目录通过全新 `npm ci`、OpenNext 构建与 Wrangler dry-run 验证。
+
 4. 在 **Build variables and secrets** 填写：
 
 ```dotenv
