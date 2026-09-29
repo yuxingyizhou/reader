@@ -6,6 +6,6 @@
 
 Resend SDK 示例已接入独立脚本，默认收件人按最新要求改为 yuxingyizhou05@outlook.com。API Key 通过 .env.local 的 RESEND_API_KEY 配置，替换 re_xxxxxxxxx；dry-run 已验证，没有发送邮件。账户验证仍由 Supabase SMTP 承担，开关默认 false。
 
-准备按授权 fast-forward 更新 yuxingyizhou/reader main；最终提交与文件哈希回执记录在 artifacts/reader-v2-upload-receipt.json。排除真实环境变量、构建产物、截图和备份，保留远端 LICENSE 与已有内容。
+已按授权 fast-forward 更新 yuxingyizhou/reader main，功能提交 e4974c18014cd98637b1d1ca3f76fcd865ca6ca4；73 份源码文件哈希核对通过。提交与文件哈希回执记录在 artifacts/reader-v2-upload-receipt.json。排除真实环境变量、构建产物、截图和备份，保留远端 LICENSE 与已有内容。
 
 平台待办：现有 Supabase 执行 SQL2（readyz 返回 migration_required）；Cloudflare 控制台登录并连接仓库；配置 Site URL/回调；后续配置 Resend SMTP 并启用邮件开关。没有冒充正式发布、邮件送达或十人长测完成。

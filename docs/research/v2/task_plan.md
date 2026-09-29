@@ -21,10 +21,10 @@
 | 用户审阅具体设计 | complete |
 | 编写详细实施计划 | complete |
 | 迁移、业务接口、权限与边界测试 | complete (local; remote SQL2 pending) |
-| 书籍、登录、笔记、琥珀与讨论页面 | complete (review pending) |
+| 书籍、登录、笔记、琥珀与讨论页面 | complete (review findings fixed and locally verified) |
 | 声音试听与浏览器交互验收 | complete (local fixture; user listening pending) |
 | Cloudflare 构建与 Worker 运行验证 | complete (local Worker; 9 checks + auth isolation) |
-| 更新授权的 reader 仓库与部署操作文档 | docs complete; upload recorded by commit receipt |
+| 更新授权的 reader 仓库与部署操作文档 | complete; 73 source hashes verified, remote files preserved |
 | 用户平台配置、正式部署、公网验收 | pending |
 
 ## 已知外部条件
