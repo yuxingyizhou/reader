@@ -21,14 +21,22 @@ it('gets exact per-book seconds, completion and last-read date without returning
  const rows=await load('wrk-fixture-only',['wx-1','wx-2','bad'],{signal:new AbortController().signal,fetcher:async(_url:string,init:RequestInit)=>{
   const body=JSON.parse(String(init.body));expect(body.api_name).toBe('/book/getprogress');expect(body.bookId).toBeTypeOf('string');
   if(body.bookId==='bad')return Response.json({errcode:8});
-  return Response.json({bookId:body.bookId,book:{progress:body.bookId==='wx-1'?100:1,finishTime:body.bookId==='wx-1'?1000:undefined,updateTime:900,recordReadingTime:body.bookId==='wx-1'?18000:700,isStartReading:1},timestamp:1001});
+  return Response.json({bookId:body.bookId,book:{progress:body.bookId==='wx-1'?100:1,finishTime:body.bookId==='wx-1'?1000:undefined,updateTime:900,readingTime:body.bookId==='wx-1'?18000:700,recordReadingTime:0,isStartReading:1},timestamp:1001});
  }});
  expect(rows.items).toEqual([{externalId:'wx-1',status:'read',lastReadAt:'1970-01-01T00:15:00.000Z',seconds:18000,progress:100},{externalId:'wx-2',status:'reading',lastReadAt:'1970-01-01T00:15:00.000Z',seconds:700,progress:1}]);
  expect(rows.failed).toEqual(['bad']);expect(JSON.stringify(rows)).not.toContain('wrk-fixture');
 });
+it('uses actual readingTime rather than zero recordReadingTime for ordinary reading totals',async()=>{
+ const result=await weread.loadWereadProgress('wrk-fixture-only',['regular','missing'],{signal:new AbortController().signal,fetcher:async(_url,init)=>{
+  const id=JSON.parse(String(init?.body)).bookId;
+  return Response.json({bookId:id,book:{progress:100,finishTime:1000,updateTime:1001,recordReadingTime:0,...(id==='regular'?{readingTime:28294}:{})}});
+ }});
+ expect(result.items).toEqual([{externalId:'regular',status:'read',lastReadAt:'1970-01-01T00:16:41.000Z',seconds:28294,progress:100}]);
+ expect(result.failed).toEqual(['missing']);
+});
 it('stops all preview workers after a fatal provider rejection, including a sibling already in flight',async()=>{
  const calls:string[]=[];let release!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;});let siblingSignal:AbortSignal|undefined;
- const pending=weread.loadWereadProgress('wrk-fixture-only',['a','b','c','d'],{signal:new AbortController().signal,fetcher:async(_url,init)=>{const id=JSON.parse(String(init?.body)).bookId;calls.push(id);if(id==='a')return Response.json({}, {status:429});siblingSignal=init?.signal||undefined;await held;return Response.json({bookId:id,book:{progress:1,updateTime:900,recordReadingTime:700,isStartReading:1}});}});
+ const pending=weread.loadWereadProgress('wrk-fixture-only',['a','b','c','d'],{signal:new AbortController().signal,fetcher:async(_url,init)=>{const id=JSON.parse(String(init?.body)).bookId;calls.push(id);if(id==='a')return Response.json({}, {status:429});siblingSignal=init?.signal||undefined;await held;return Response.json({bookId:id,book:{progress:1,updateTime:900,readingTime:700,recordReadingTime:0,isStartReading:1}});}});
  await expect(pending).rejects.toThrow('UPSTREAM_RATE_LIMITED');expect(siblingSignal?.aborted).toBe(true);release();await new Promise(resolve=>setTimeout(resolve,20));expect(calls).toEqual(['a','b']);
 });
 it('keeps selected editions of one shelf entry together at the twenty-call batch boundary',()=>{
@@ -40,11 +48,16 @@ it('keeps selected editions of one shelf entry together at the twenty-call batch
 const secret='test-only-sync-signature-secret-0123456789';
 async function preview(seconds:number,now:number,status='reading'){
  const create=(sync as any).createSyncPreview;expect(create).toBeTypeOf('function');
- return create(h.db,actor,secret,'wrk-fixture-only',['wx-1'],now,{signal:new AbortController().signal,fetcher:async()=>Response.json({bookId:'wx-1',book:{progress:status==='read'?100:50,finishTime:status==='read'?900:undefined,updateTime:900,recordReadingTime:seconds,isStartReading:1}})});
+ return create(h.db,actor,secret,'wrk-fixture-only',['wx-1'],now,{signal:new AbortController().signal,fetcher:async()=>Response.json({bookId:'wx-1',book:{progress:status==='read'?100:50,finishTime:status==='read'?900:undefined,updateTime:900,readingTime:seconds,recordReadingTime:0,isStartReading:1}})});
 }
 async function commit(token:string,now:number,who=actor){const apply=(sync as any).commitWereadSync;expect(apply).toBeTypeOf('function');return apply(h.db,who,secret,token,now);}
 it('previews without writing, verifies provenance, uses absolute totals and unlocks private amber',async()=>{
  const p=await preview(18000,2000,'read');expect(p.rows[0]).toMatchObject({entryId:entry.id,seconds:18000,previousSeconds:0,status:'read'});
+ // A still-open preview signed by the earlier counter implementation must be reloaded.
+ const payload=JSON.parse(Buffer.from(p.token.split('.')[0],'base64url').toString());delete payload.durationSource;
+ const legacyValue=new TextEncoder().encode(JSON.stringify(payload)),legacyKey=await crypto.subtle.importKey('raw',new TextEncoder().encode(`weread-sync-v1:${secret}`),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const legacySignature=await crypto.subtle.sign('HMAC',legacyKey,legacyValue),legacyToken=`${Buffer.from(legacyValue).toString('base64url')}.${Buffer.from(legacySignature).toString('base64url')}`;
+ await expect(commit(legacyToken,2001)).rejects.toThrow('SYNC_PREVIEW_CHANGED');
  expect(JSON.stringify(p)).not.toContain('wrk-fixture');expect((await run('get_personal_shelf_entry',{p_entry_id:entry.id})).amberCreatedAt).toBeNull();
  await expect(commit(p.token,2001,{...actor,userId:'other'})).rejects.toThrow('SYNC_PREVIEW_INVALID');
  await expect(commit(p.token+'x',2001)).rejects.toThrow('SYNC_PREVIEW_INVALID');
@@ -88,8 +101,8 @@ it('uses the most recently read linked edition for shared status, while duration
  const e=(await run('import_shelf_batch',{p_request_id:'edition-first',p_rows:[{candidate:first,choice:{rowId:first.rowId,action:'new',status:'want',targetId:null}}]})).items[0];
  await run('import_shelf_batch',{p_request_id:'edition-link',p_rows:[{candidate:second,choice:{rowId:second.rowId,action:'link',status:'want',targetId:e.id}}]});
  const create=(sync as any).createSyncPreview;
- const newest=await create(h.db,actor,secret,'wrk-fixture-only',['edition-new'],7500,{signal:new AbortController().signal,fetcher:async()=>Response.json({bookId:'edition-new',book:{progress:100,finishTime:1400,updateTime:1200,recordReadingTime:20000}})});await commit(newest.token,7501);
- const oldest=await create(h.db,actor,secret,'wrk-fixture-only',['edition-old'],7600,{signal:new AbortController().signal,fetcher:async()=>Response.json({bookId:'edition-old',book:{progress:1,updateTime:900,recordReadingTime:500,isStartReading:1}})});await commit(oldest.token,7601);
+ const newest=await create(h.db,actor,secret,'wrk-fixture-only',['edition-new'],7500,{signal:new AbortController().signal,fetcher:async()=>Response.json({bookId:'edition-new',book:{progress:100,finishTime:1400,updateTime:1200,readingTime:20000,recordReadingTime:0}})});await commit(newest.token,7501);
+ const oldest=await create(h.db,actor,secret,'wrk-fixture-only',['edition-old'],7600,{signal:new AbortController().signal,fetcher:async()=>Response.json({bookId:'edition-old',book:{progress:1,updateTime:900,readingTime:500,recordReadingTime:0,isStartReading:1}})});await commit(oldest.token,7601);
  expect(await run('get_personal_shelf_entry',{p_entry_id:e.id})).toMatchObject({status:'read',externalSeconds:20000,amberSeconds:20000,externalProgress:100});
  await run('delete_shelf_entries',{p_entry_ids:[e.id]});
 });

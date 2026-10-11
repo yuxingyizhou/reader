@@ -11,7 +11,7 @@ export async function wereadTargets(db:D1Database,actor:Actor):Promise<WereadTar
  const rows=await read<{entryId:string;externalId:string;title:string;status:WereadTarget['status'];last_read_at:number|null;seconds:number}>(db,{sql:"SELECT e.id entryId,s.external_id externalId,json_extract(e.metadata,'$.title') title,e.status,p.last_read_at,COALESCE(p.seconds,0) seconds FROM shelf_sources s JOIN shelf_entries e ON e.id=s.entry_id AND e.user_id=s.user_id LEFT JOIN weread_book_progress p ON p.user_id=s.user_id AND p.external_id=s.external_id WHERE s.user_id=? AND s.provider='weread' AND e.hidden=0 ORDER BY e.id,s.external_id",params:[actor.userId]});
  return rows.map(r=>({entryId:r.entryId,externalId:r.externalId,title:r.title,status:r.status,lastReadAt:r.last_read_at?iso(r.last_read_at):null,externalSeconds:r.seconds}));
 }
-type SignedPreview={userId:string;sessionId:string;createdAt:number;expiresAt:number;rows:WereadSyncRow[]};
+type SignedPreview={userId:string;sessionId:string;durationSource:'readingTime';createdAt:number;expiresAt:number;rows:WereadSyncRow[]};
 const encode=(bytes:Uint8Array)=>btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
 function decode(value:string){return Uint8Array.from(atob(value.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));}
 async function signingKey(secret:string){return crypto.subtle.importKey('raw',new TextEncoder().encode(`weread-sync-v1:${secret}`),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);}
@@ -19,6 +19,7 @@ async function sign(p:SignedPreview,secret:string){const value=new TextEncoder()
 async function verify(token:unknown,secret:string,actor:Actor,now:number):Promise<SignedPreview>{
  let p:SignedPreview;
  try{if(typeof token!=='string'||token.length>40000)throw Error();const parts=token.split('.');if(parts.length!==2)throw Error();const value=decode(parts[0]);if(!await crypto.subtle.verify('HMAC',await signingKey(secret),decode(parts[1]),value))throw Error();p=JSON.parse(new TextDecoder().decode(value));if(p.userId!==actor.userId||p.sessionId!==actor.sessionId||!Array.isArray(p.rows)||p.rows.length>20||!Number.isFinite(p.expiresAt)||!Number.isFinite(p.createdAt)||p.createdAt>now)throw Error();}catch{fail('SYNC_PREVIEW_INVALID',403);}
+ if(p.durationSource!=='readingTime')fail('SYNC_PREVIEW_CHANGED',409);
  if(now>=p.expiresAt)fail('SYNC_PREVIEW_EXPIRED',409);return p;
 }
 export async function createSyncPreview(db:D1Database,actor:Actor,secret:string,key:string,externalIds:unknown,now:number,options:{fetcher:typeof fetch;signal:AbortSignal}):Promise<WereadSyncPreview>{
@@ -27,7 +28,7 @@ export async function createSyncPreview(db:D1Database,actor:Actor,secret:string,
  const targets=await wereadTargets(db,actor),selected=externalIds.map(id=>targets.find(t=>t.externalId===id));if(selected.some(t=>!t))fail('FORBIDDEN',403);
  const result=await loadWereadProgress(key,externalIds,options),rows=result.items.map(item=>{const old=selected.find(t=>t!.externalId===item.externalId)!;return {...item,entryId:old.entryId,title:old.title,previousStatus:old.status,previousSeconds:old.externalSeconds,previousReadAt:old.lastReadAt};});
  const expiresAt=now+900000;
- return {rows,failed:result.failed.map(id=>selected.find(t=>t!.externalId===id)!.title),token:await sign({userId:actor.userId,sessionId:actor.sessionId,createdAt:now,expiresAt,rows},secret),expiresAt:iso(expiresAt)};
+ return {rows,failed:result.failed.map(id=>selected.find(t=>t!.externalId===id)!.title),token:await sign({userId:actor.userId,sessionId:actor.sessionId,durationSource:'readingTime',createdAt:now,expiresAt,rows},secret),expiresAt:iso(expiresAt)};
 }
 export async function commitWereadSync(db:D1Database,actor:Actor,secret:string,token:unknown,now:number){
  if(actor.isAnonymous)fail('FORMAL_ACCOUNT_REQUIRED',403);

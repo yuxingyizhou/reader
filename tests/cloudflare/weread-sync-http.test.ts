@@ -6,7 +6,7 @@ const post=(path:string,data:unknown,session=cookie)=>h.fetch(`http://localhost$
 beforeAll(async()=>{
  h=await createHarness({wereadEnabled:true,outbound:async request=>{
   expect(request.url).toBe('https://i.weread.qq.com/api/agent/gateway');const body=await request.json() as any;expect(body).toMatchObject({api_name:'/book/getprogress',bookId:'http-wx-book'});expect(request.headers.get('authorization')).toBe('Bearer wrk-http-fixture');
-  return Response.json({bookId:'http-wx-book',book:{progress:1,updateTime:1791676800,recordReadingTime:18000,isStartReading:1},timestamp:1791676900});
+  return Response.json({bookId:'http-wx-book',book:{progress:1,updateTime:1791676800,readingTime:18000,recordReadingTime:0,isStartReading:1},timestamp:1791676900});
  }});
  const created=await h.fetch('http://localhost/api/admin/bootstrap',{method:'POST',headers:{origin:'http://localhost','content-type':'application/json','x-bootstrap-secret':'test-bootstrap-secret'},body:JSON.stringify({email:'sync@example.com',name:'同步读者',password:'Sync-password-123'})});expect(created.status,await created.text()).toBe(201);
  const login=await post('/api/auth/sign-in/email',{email:'sync@example.com',password:'Sync-password-123'},'');expect(login.status).toBe(200);cookie=login.headers.getSetCookie().map(c=>c.split(';')[0]).filter(c=>c.startsWith('better-auth.session_token=')).at(-1)||'';await login.text();
