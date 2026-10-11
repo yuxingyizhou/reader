@@ -19,7 +19,7 @@ Our implementation measures a stationary wrapper, clamps pointer values, updates
 - `npm run build:cloudflare`: static build passed.
 - `npm run typecheck`: passed.
 - All 28 Vitest files / 167 distinct tests passed, run in two groups using `--pool=forks` after the default Windows test runner stalled: `run tests/cloudflare` and `run --exclude 'tests/cloudflare/**'`. The first path filter also matched the shared client/config files, which were covered in both groups.
-- `node tests/bookshelf-hover-browser.mjs`: real Chrome/local Worker/D1; new badge and toolbar assertions failed before implementation, then passed. Verified 1366/1440px toolbar alignment, batch-only selection controls, reading-only badge, spine lift, both tilt axes, moving reflection, reset, selection separation at 375/700px, keyboard details, reduced motion and touch fallback. No page errors.
+- `node tests/bookshelf-hover-browser.mjs`: real Chrome/local Worker/D1; new badge and toolbar assertions failed before implementation, then passed. Verified 1366/1440px toolbar alignment, batch-only selection controls, reading-only badge, spine lift, both tilt axes, moving reflection, reset, selection separation at 375/700/701/750/800/801px, keyboard details, reduced motion and touch fallback. No page errors.
 - `node tests/bookshelf-bulk-browser.mjs`: passed page selection, cancellation, permanent batch and individual deletion, removed-book navigation, in-reading priority, matching spine/cover order, selected import status and preservation of existing state.
 - `node tests/bookshelf-spines-browser.mjs`: passed 24-book scrolling, title layout, keyboard/details, stable styles after sorting and empty shelf.
 
