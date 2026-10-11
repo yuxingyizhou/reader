@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {initialize,configured,getClient,resetIdentity} from '@/lib/supabase';
+import {initialize,configured,resetIdentity} from '@/lib/api';
+import {getSession,subscribeIdentity} from '@/lib/auth-client';
 import {shelfApi,shelfError} from '@/lib/bookshelf/api';
 import {exportShelfCsv} from '@/lib/bookshelf/files';
 import type {ShelfItem,ShelfPage,ShelfQuery} from '@/lib/bookshelf/types';
@@ -17,9 +18,9 @@ export default function BookshelfApp(){
  const epoch=useRef(0),ticket=useRef(0),owner=useRef<string|null>(null);
  useEffect(()=>{let live=true,timer:ReturnType<typeof setTimeout>|null=null;
   async function sync(){const n=++epoch.current;ticket.current++;setIdentity(null);setData(null);setSelected(null);setUndo(null);setModal(null);setRemoved(false);setReadingActive(false);setQuery(initial);setSearch('');setError('');if(!configured()){setError('阅读服务尚未连接。');return;}
-   try{const b=await initialize();if(!live||n!==epoch.current)return;const current=await getClient().auth.getSession();if(!live||n!==epoch.current||current.data.session?.user.id!==b.profile.id)return;const context=await shelfApi.readingContext();if(!live||n!==epoch.current)return;owner.current=b.profile.id;setReadingActive(Boolean(context));setIdentity(b);}catch(e){if(live&&n===epoch.current)setError(shelfError(e));}}
-  void sync();const sub=configured()?getClient().auth.onAuthStateChange((_event,s)=>{const next=s?.user.id||null;if(next===owner.current)return;owner.current=next;epoch.current++;ticket.current++;setIdentity(null);setReadingActive(false);setData(null);setSelected(null);setModal(null);setUndo(null);resetIdentity();if(timer)clearTimeout(timer);timer=setTimeout(()=>{if(live)void sync();},0);}).data.subscription:null;
-  return()=>{live=false;epoch.current++;ticket.current++;sub?.unsubscribe();if(timer)clearTimeout(timer);};
+   try{const b=await initialize();if(!live||n!==epoch.current)return;const current=await getSession();if(!live||n!==epoch.current||current?.user.id!==b.profile.id)return;const context=await shelfApi.readingContext();if(!live||n!==epoch.current)return;owner.current=b.profile.id;setReadingActive(Boolean(context));setIdentity(b);}catch(e){if(live&&n===epoch.current)setError(shelfError(e));}}
+  void sync();const sub=configured()?subscribeIdentity(s=>{const next=s?.user.id||null;if(next===owner.current)return;owner.current=next;epoch.current++;ticket.current++;setIdentity(null);setReadingActive(false);setData(null);setSelected(null);setModal(null);setUndo(null);resetIdentity();if(timer)clearTimeout(timer);timer=setTimeout(()=>{if(live)void sync();},0);}):null;
+  return()=>{live=false;epoch.current++;ticket.current++;sub?.();if(timer)clearTimeout(timer);};
  },[]);
  async function load(){if(!identity)return;const n=epoch.current,t=++ticket.current;setBusy(true);setError('');try{const result=await (removed?shelfApi.removed(query.page):shelfApi.list(query));if(n===epoch.current&&t===ticket.current)setData(result);}catch(e){if(n===epoch.current&&t===ticket.current)setError(shelfError(e));}finally{if(n===epoch.current&&t===ticket.current)setBusy(false);}}
  useEffect(()=>{void load();},[identity?.profile.id,query,removed]);
@@ -35,6 +36,6 @@ export default function BookshelfApp(){
  </main><footer className="site-footer">书架与一句话只属于你。外部阅读时长不计入本站琥珀。</footer>
  {identity&&selected&&<BookDetail key={identity.profile.id+selected.id} item={selected} userId={identity.profile.id} onClose={()=>setSelected(null)} onChanged={next=>{if(!next){setUndo(selected);setSelected(null);}else setSelected(next);void load();}} onStart={()=>navigate(selected,false)} onDiscuss={()=>navigate(selected,true)}/>}
  {identity&&modal==='import'&&<ImportDialog key={identity.profile.id} userId={identity.profile.id} onClose={()=>setModal(null)} onImported={()=>void load()}/>}
- {modal==='auth'&&<Dialog label="我的账户" onClose={()=>setModal(null)}><AccountDialog active={readingActive} onDone={()=>setModal(null)} onReload={async()=>{resetIdentity();return initialize();}}/>{readingActive&&<a href="/">返回书房结束阅读</a>}</Dialog>}
+ {modal==='auth'&&<AccountDialog readingActive={readingActive} onClose={()=>setModal(null)} onChanged={()=>{resetIdentity();}}/>}
  </div>;
 }

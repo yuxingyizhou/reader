@@ -1,6 +1,7 @@
-import {rpc} from './supabase';
+import {rpc} from './api';
 import type {Book,ShelfBook,JournalEntry,JournalPage,Discussion,DiscussionPost} from './types';
 export const booksApi={
+ get:(id:string)=>rpc<Book>('get_book',{p_book_id:id}),
  catalog:(query='',offset=0)=>rpc<Book[]>('catalog_books',{p_query:query,p_offset:offset}),
  add:(title:string,author:string)=>rpc<Book>('add_book',{p_title:title,p_author:author}),
  shelf:()=>rpc<ShelfBook[]>('my_book_shelf'),
@@ -15,4 +16,4 @@ export const booksApi={
  edit:(id:string,body:string,withdraw=false,excerpt?:string)=>rpc<DiscussionPost>('edit_summary',{p_post_id:id,p_body:body,p_withdraw:withdraw,p_excerpt:excerpt??null}),
  deletePost:(id:string)=>rpc<void>('delete_summary',{p_post_id:id}),
 };
-export function bookError(e:unknown){const s=String(e);if(/PGRST202|does not exist|Could not find.*function/.test(s))return '书籍服务需要更新：请在 Supabase SQL 编辑器按顺序执行最新的增量迁移。';if(s.includes('BOOK_REQUIRED'))return '请先选择这次阅读的书。';if(s.includes('BOOK_MISMATCH'))return '请先结束当前阅读，再换一本书。';if(s.includes('SUMMARY_LIMIT'))return '这本书的发表名额已用完。你仍可修改已有内容。';if(s.includes('REFLECTION_NOT_READY'))return '先完成三篇总结，再追加后续感想。';if(s.includes('POST_DELETED'))return '这篇内容已删除，请重新发表新的内容。';if(s.includes('NOTE_TOO_LONG'))return '一句话最多 50 字，请缩短后保存。';if(s.includes('NOTE_REQUIRED'))return '请写下一句话，最多 50 字。';if(s.includes('INVALID_EXCERPT'))return '请填写阅读简介，最多 200 字。';if(s.includes('INVALID_INPUT'))return '请检查文字长度：简介最多 200 字，阅读总结最多 6000 字。';if(s.includes('INVALID_BOOK'))return '请填写书名与作者。';if(s.includes('SEQ_CONFLICT'))return '上一次保存结果还需确认，请使用原来的内容重试。';if(s.includes('FORBIDDEN'))return '无法访问这份记录。';return '暂时连接不到服务，请重试；填写的内容会保留。';}
+export function bookError(e:unknown){const s=String(e);if(/PGRST202|does not exist|Could not find.*function/.test(s))return '书籍服务尚未准备就绪，请联系管理员。';if(s.includes('BOOK_REQUIRED'))return '请先选择这次阅读的书。';if(s.includes('BOOK_MISMATCH'))return '请先结束当前阅读，再换一本书。';if(s.includes('SUMMARY_LIMIT'))return '这本书的发表名额已用完。你仍可修改已有内容。';if(s.includes('REFLECTION_NOT_READY'))return '先完成三篇总结，再追加后续感想。';if(s.includes('POST_DELETED'))return '这篇内容已删除，请重新发表新的内容。';if(s.includes('NOTE_TOO_LONG'))return '一句话最多 50 字，请缩短后保存。';if(s.includes('NOTE_REQUIRED'))return '请写下一句话，最多 50 字。';if(s.includes('INVALID_EXCERPT'))return '请填写阅读简介，最多 200 字。';if(s.includes('INVALID_INPUT'))return '请检查文字长度：简介最多 200 字，阅读总结最多 6000 字。';if(s.includes('INVALID_BOOK'))return '请填写书名与作者。';if(s.includes('SEQ_CONFLICT'))return '上一次保存结果还需确认，请使用原来的内容重试。';if(s.includes('FORBIDDEN'))return '无法访问这份记录。';return '暂时连接不到服务，请重试；填写的内容会保留。';}

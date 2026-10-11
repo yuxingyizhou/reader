@@ -1,5 +1,6 @@
 import type {Metadata} from 'next';
 import './globals.css';
 import './books.css';
+import './bookshelf/bookshelf.css';
 export const metadata:Metadata={title:'纸间 · 安静共读书房',description:'把一本书放在手边，与另一个人安静地读一会儿。没有聊天，没有排行，只有阅读的时间。'};
 export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="zh-CN"><body>{children}</body></html>;}

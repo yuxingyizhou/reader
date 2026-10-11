@@ -1,0 +1,15 @@
+import {fail} from './errors';
+import type {ApiRequest} from './protocol';
+export const RPC_NAMES=[
+ 'bootstrap_profile','list_open_rooms','list_my_rooms','join_book_session','book_room_snapshot','finish_book_session','reading_command','reading_summary','update_profile','create_room','rotate_invite','revoke_invite','set_room_visibility','page_turn',
+ 'catalog_books','add_book','get_book','my_book_shelf','my_reading_history','save_reading_note','delete_reading_note','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page','discussion_list','publish_summary','edit_summary','delete_summary',
+ 'get_personal_shelf_entry','my_removed_shelf','my_personal_shelf','add_shelf_entry','update_shelf_entry','hide_shelf_entry','restore_shelf_entry','register_shelf_book','shelf_reading_context','preview_shelf_import','import_shelf_batch'
+] as const;
+export function isRpcName(value:unknown):value is typeof RPC_NAMES[number]{return typeof value==='string'&&(RPC_NAMES as readonly string[]).includes(value);}
+const fields:Record<typeof RPC_NAMES[number],string>={bootstrap_profile:'',list_open_rooms:'',list_my_rooms:'',join_book_session:'p_room_id p_client_id p_book_id p_invite p_takeover',book_room_snapshot:'p_room_id p_invite',finish_book_session:'p_visit_id p_epoch p_seq p_body p_activity',reading_command:'p_visit_id p_epoch p_seq p_action p_seat_no p_activity',reading_summary:'',update_profile:'p_nickname p_avatar',create_room:'p_name p_visibility',rotate_invite:'p_room_id',revoke_invite:'p_room_id',set_room_visibility:'p_room_id p_visibility p_name',page_turn:'p_visit_id p_epoch',catalog_books:'p_query p_offset',add_book:'p_title p_author',get_book:'p_book_id',my_book_shelf:'',my_reading_history:'p_book_id p_offset',save_reading_note:'p_visit_id p_body',delete_reading_note:'p_visit_id',my_reading_one_lines:'p_offset',my_reading_history_page:'p_book_id p_page',my_reading_one_lines_page:'p_page',discussion_list:'p_book_id p_offset',publish_summary:'p_book_id p_body p_kind p_request_id p_excerpt',edit_summary:'p_post_id p_body p_withdraw p_excerpt',delete_summary:'p_post_id',get_personal_shelf_entry:'p_entry_id',my_removed_shelf:'p_page',my_personal_shelf:'p_query p_status p_sort p_page',add_shelf_entry:'p_metadata p_status',update_shelf_entry:'p_entry_id p_metadata p_status',hide_shelf_entry:'p_entry_id',restore_shelf_entry:'p_entry_id',register_shelf_book:'p_entry_id',shelf_reading_context:'',preview_shelf_import:'p_rows',import_shelf_batch:'p_request_id p_rows'};
+export function validateRpc(value:unknown):ApiRequest{
+ if(!value||typeof value!=='object'||Array.isArray(value))fail('INVALID_INPUT');const input=value as Record<string,unknown>;
+ if(!isRpcName(input.method))fail('UNKNOWN_METHOD',404);
+ if(Object.keys(input).some(k=>!['method','args','requestId'].includes(k))||!input.args||typeof input.args!=='object'||Array.isArray(input.args))fail('INVALID_INPUT');
+ const allowed=fields[input.method].split(' ');if(Object.keys(input.args).some(k=>!allowed.includes(k)))fail('INVALID_INPUT');return input as ApiRequest;
+}

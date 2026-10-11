@@ -1,4 +1,6 @@
-# Resend 配置入口
+# 历史邮件配置与测试入口
+
+重建分支后台建号不需要 SMTP。Cloudflare 的邮件预留配置和未开放注册范围见 [重建部署说明](cloudflare-rebuild.md)。以下 Supabase 邮件设置仅供旧站参考。
 
 已经安装 Resend SDK，并加入 `scripts/send-test-email.mjs`。脚本从环境变量读取密钥，收件人默认为 **yuxingyizhou05@outlook.com**，主题及 HTML 保留你提供的 Hello World 示例。没有硬编码真实密钥，也没有自动发送邮件。[Resend Node.js 官方用法](https://resend.com/docs/send-with-nodejs)
 

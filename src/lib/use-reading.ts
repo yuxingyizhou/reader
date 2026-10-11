@@ -1,6 +1,7 @@
 "use client";
 import {useState,useEffect,useRef,useCallback} from 'react';
-import {configured,getClient,initialize,readingApi,tabId,roomChannel,pageTurn,resetIdentity} from './supabase';
+import {configured,initialize,readingApi,tabId,roomChannel,pageTurn,resetIdentity} from './api';
+import {subscribeIdentity} from './auth-client';
 import {ReadingController,type ReadingValue} from './reading-controller';
 import {friendlyError} from './format';
 import {turnSound} from './audio';
@@ -27,14 +28,14 @@ export function useReading(){
   }catch(e){if(!valid())return;if(String(e).includes('BOOK_REQUIRED'))setBookRequest({id,invite});else if(String(e).includes('ACTIVE_VISIT_EXISTS'))setTakeover({id,invite});else{if(denied(e))sessionStorage.removeItem('active-reading-room');setError(/BOOK_|PGRST202/.test(String(e))?bookError(e):friendlyError(e));}}finally{if(valid())setBusy(false);}
  },[clearReading]);
  useEffect(()=>{mounted.current=true;let cancelled=false;let authTimer:ReturnType<typeof setTimeout>|null=null;
-  const subscription=configured()?getClient().auth.onAuthStateChange((_event,session)=>{
+  const subscription=configured()?subscribeIdentity(session=>{
    const next=session?.user.id||null;if(next===authUser.current)return;
    const changed=authUser.current!==null||hasIdentity.current;authUser.current=next;if(!changed)return;
    identityEpoch.current++;reloadVersion.current++;hasIdentity.current=false;resetIdentity();clearReading();setIdentity(null);setRooms([]);setMyRooms([]);setSummary(null);setTakeover(null);setBookRequest(null);setBusy(false);setError(null);
    if(authTimer)clearTimeout(authTimer);authTimer=setTimeout(()=>{if(!cancelled)void reload().catch(e=>{if(!cancelled)setError(friendlyError(e));});},0);
-  }).data.subscription:null;
+  }):null;
   if(configured())void reload().then(async b=>{if(cancelled||!b)return;const epoch=identityEpoch.current,q=new URLSearchParams(location.search),invite=q.get('invite')||undefined,room=q.get('room');if(room){void open(room,invite);return;}const saved=sessionStorage.getItem('active-reading-room');if(q.has('shelf')){const context=await shelfApi.readingContext();if(cancelled||epoch!==identityEpoch.current)return;if(context){let token: string|undefined;try{const entry=JSON.parse(saved||'null');if(entry?.id===context.roomId)token=entry.invite;}catch{}void open(context.roomId,token);}return;}if(saved){try{const {id,invite}=JSON.parse(saved);void open(id,invite);}catch{sessionStorage.removeItem('active-reading-room');}}}).catch(e=>{if(!cancelled)setError(friendlyError(e));});
-  return()=>{cancelled=true;mounted.current=false;subscription?.unsubscribe();if(authTimer)clearTimeout(authTimer);generation.current++;openVersion.current++;controller.current?.dispose();controller.current=null;channel.current?.close();channel.current=null;};
+  return()=>{cancelled=true;mounted.current=false;subscription?.();if(authTimer)clearTimeout(authTimer);generation.current++;openVersion.current++;controller.current?.dispose();controller.current=null;channel.current?.close();channel.current=null;};
  },[reload,open,clearReading]);
  const send=useCallback(async(action:Parameters<ReadingController['send']>[0],seat?:number,note?:string)=>{const c=controller.current;if(!c)throw new Error('VISIT_ENDED');const epoch=identityEpoch.current,captured=activity.current;try{await c.send(action,seat,captured>acknowledgedActivity.current,note);if(epoch!==identityEpoch.current)throw new Error('UNAUTHENTICATED');acknowledgedActivity.current=Math.max(acknowledgedActivity.current,captured);}catch(e){if(epoch===identityEpoch.current)setError(note!==undefined?bookError(e):friendlyError(e));throw e;}},[]);
  const visitId=reading?.snapshot?.visit?.id;

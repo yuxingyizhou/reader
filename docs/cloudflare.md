@@ -1,4 +1,6 @@
-# Cloudflare 部署
+# 历史：Supabase + OpenNext 部署
+
+本文件仅供旧 main 参考。重建分支请使用 [Cloudflare 重建部署](cloudflare-rebuild.md)，不要照此配置旧 Supabase / OpenNext。
 
 应用部署到 Cloudflare Workers，数据库、身份与实时连接继续使用现有 Supabase。保留 Next.js 16，通过 OpenNext 适配；不需要自有服务器、Docker、D1 或 R2。[Cloudflare 官方 OpenNext 说明](https://developers.cloudflare.com/workers/framework-guides/web-apps/opennext/)
 

@@ -2,8 +2,8 @@ import {it,expect,vi} from 'vitest';
 import {loadWereadPreview,readLimitedJson} from '../src/lib/weread/client';
 import {handleWereadPreview} from '../src/lib/weread/preview-handler';
 const key='wrk-fixture-only';
-const request=(token='verified',body:unknown={apiKey:key})=>new Request('https://reader.test/api/bookshelf/weread/preview',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(body)});
-const deps=()=>({enabled:true,validateUser:async(t:string)=>t==='verified'?{id:'u',isAnonymous:false}:t==='guest'?{id:'g',isAnonymous:true}:null,allowPreview:async()=>{},load:vi.fn(async()=>({items:[],total:0,invalid:0,detected:{ebooks:0,albums:0,articleCollection:false},warnings:[]}))});
+const request=(token='verified',body:unknown={apiKey:key})=>new Request('https://reader.test/api/bookshelf/weread/preview',{method:'POST',headers:{origin: "https://reader.test",cookie:token,Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(body)});
+const deps=()=>({enabled:true,origin: "https://reader.test",resolveActor:async(request:Request)=>{const t=request.headers.get("cookie");return t==='verified'?{userId:'u',sessionId:'session',role: "user" as const,isAnonymous:false}:t==='guest'?{userId:'g',sessionId:'guest',role: "user" as const,isAnonymous:true}:null;},allowPreview:async()=>{},load:vi.fn(async()=>({items:[],total:0,invalid:0,detected:{ebooks:0,albums:0,articleCollection:false},warnings:[]}))});
 it('requires verified site identity, limits body, keeps errors fixed and no-store',async()=>{
  const d=deps();for(const [token,status] of [['forged',401],['guest',403]] as const){const r=await handleWereadPreview(request(token),d);expect(r.status).toBe(status);expect(r.headers.get('cache-control')).toBe('no-store');}
  expect((await handleWereadPreview(request(),{...d,enabled:false})).status).toBe(503);

@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {initialize,configured,getClient,resetIdentity} from '@/lib/supabase';
+import {initialize,configured,resetIdentity} from '@/lib/api';
+import {subscribeIdentity} from '@/lib/auth-client';
 import {booksApi,bookError} from '@/lib/books';
 import {discussionDraft,excerptOf,textLength} from '@/lib/writing';
 import type {Book,Discussion,DiscussionPost} from '@/lib/types';
@@ -19,13 +20,13 @@ export default function DiscussionApp(){
   const sync=async()=>{
    const token=++epoch.current;request.current++;setUser('');setBook(null);setData(null);setEdit(null);setBody('');setExcerpt('');setReading(null);setDeleting(null);setPreview(false);setChoose(false);setBusy(false);
    if(!configured()){setError('阅读服务尚未连接。');return;}
-   try{const identity=await initialize();if(!live||token!==epoch.current)return;currentUser=identity.profile.id;setUser(identity.profile.id);const q=new URLSearchParams(location.search),requested=q.get('book');q.delete('book');history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')+location.hash);if(requested&&/^[0-9a-f-]{36}$/i.test(requested)){const {data:chosen}=await getClient().from('books').select('id,title,author').eq('id',requested).maybeSingle();if(!live||token!==epoch.current)return;if(chosen){await load(chosen);return;}}setChoose(true);}catch(e){if(live&&token===epoch.current)setError(bookError(e));}
+   try{const identity=await initialize();if(!live||token!==epoch.current)return;currentUser=identity.profile.id;setUser(identity.profile.id);const q=new URLSearchParams(location.search),requested=q.get('book');q.delete('book');history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')+location.hash);if(requested&&/^[0-9a-f-]{36}$/i.test(requested)){const chosen=await booksApi.get(requested);if(!live||token!==epoch.current)return;if(chosen){await load(chosen);return;}}setChoose(true);}catch(e){if(live&&token===epoch.current)setError(bookError(e));}
   };
   void sync();
-  const sub=configured()?getClient().auth.onAuthStateChange((event,session)=>{
-   const next=session?.user.id||null;if(['SIGNED_OUT','SIGNED_IN'].includes(event)&&next!==currentUser){currentUser=next;resetIdentity();epoch.current++;request.current++;setUser('');setBook(null);setData(null);setEdit(null);setBody('');setExcerpt('');setReading(null);setTimeout(()=>{if(live)void sync();},0);}
-  }).data.subscription:null;
-  return()=>{live=false;epoch.current++;request.current++;sub?.unsubscribe();};
+  const sub=configured()?subscribeIdentity(session=>{
+   const next=session?.user.id||null;if(next!==currentUser){currentUser=next;resetIdentity();epoch.current++;request.current++;setUser('');setBook(null);setData(null);setEdit(null);setBody('');setExcerpt('');setReading(null);setTimeout(()=>{if(live)void sync();},0);}
+  }):null;
+  return()=>{live=false;epoch.current++;request.current++;sub?.();};
  },[]);
  async function load(b:Book,skip=0){
   const token=epoch.current,n=++request.current;setBusy(true);setError('');

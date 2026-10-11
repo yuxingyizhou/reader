@@ -1,5 +1,8 @@
-NEXTJS_ENV=production
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your_key
-NEXT_PUBLIC_EMAIL_AUTH_ENABLED=false
+APP_ORIGIN=http://localhost:3121
+AUTH_SECRET=replace-with-a-random-secret-at-least-32-characters
+ADMIN_BOOTSTRAP_SECRET=replace-with-a-different-random-bootstrap-secret
+MAIL_ENABLED=false
 WEREAD_IMPORT_ENABLED=false
+# Optional future mail configuration, server only:
+# RESEND_API_KEY=re_xxxxxxxxx
+# EMAIL_FROM=阅读书房 <reader@your-verified-domain.example>

@@ -1,3 +1,4 @@
+// Historical PostgreSQL backup. Use cloudflare-backup.mjs for the rebuilt D1 backend.
 import {spawn} from 'node:child_process';
 import {mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';

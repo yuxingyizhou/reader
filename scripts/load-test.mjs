@@ -1,3 +1,4 @@
+// Historical Supabase runner. Use cloudflare-load-test.mjs on this branch; run this only from the old main with its dependencies.
 import {createClient} from '@supabase/supabase-js';
 import {performance} from 'node:perf_hooks';
 import {randomUUID} from 'node:crypto';

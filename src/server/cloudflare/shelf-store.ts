@@ -1,0 +1,43 @@
+import type {Actor} from './protocol';
+import type {ShelfMetadata,ShelfItem,ShelfSource,ShelfStatus,ImportCandidate} from '../../lib/bookshelf/types';
+import {safeCoverUrl,safeSourceUrl} from '../../lib/bookshelf/urls';
+import {normalizeCandidate,validIsbn} from '../../lib/bookshelf/normalize';
+import {read,one} from './db';
+import {fail} from './errors';
+import {iso} from './clock';
+export const SOURCES=['manual','file','goodreads','weread','site'] as const;
+const metadataKeys=['title','author','isbn','coverUrl','intro','sourceUrl'];
+export function metadataInput(value:unknown):ShelfMetadata{
+ if(!value||typeof value!=='object'||Array.isArray(value))fail('INVALID_INPUT');const v=value as Record<string,unknown>;
+ if(Object.keys(v).some(k=>!metadataKeys.includes(k)))fail('INVALID_INPUT');
+ const title=typeof v.title==='string'?v.title.trim():'',author=typeof v.author==='string'?v.author.trim():'';
+ if(!title||!author||Array.from(title).length>120||Array.from(author).length>100)fail('INVALID_INPUT');
+ const isbn=v.isbn===null||v.isbn===undefined||v.isbn===''?null:typeof v.isbn==='string'?v.isbn.replace(/[\s-]/g,'').toUpperCase():'';
+ if(isbn!==null&&!validIsbn(isbn))fail('INVALID_INPUT');
+ const intro=v.intro===null||v.intro===undefined||v.intro===''?null:typeof v.intro==='string'?v.intro.trim():'';
+ if(intro!==null&&(!intro||Array.from(intro).length>4000))fail('INVALID_INPUT');
+ if(v.coverUrl!==null&&v.coverUrl!==undefined&&!safeCoverUrl(v.coverUrl)||v.sourceUrl!==null&&v.sourceUrl!==undefined&&!safeSourceUrl(v.sourceUrl))fail('INVALID_INPUT');
+ return {title,author,isbn,intro,coverUrl:safeCoverUrl(v.coverUrl),sourceUrl:safeSourceUrl(v.sourceUrl)};
+}
+export function shelfIdentity(m:ShelfMetadata){return JSON.stringify([m.title.toLowerCase().replace(/\s+/g,''),m.author.toLowerCase().replace(/\s+/g,''),m.isbn]);}
+export function statusInput(value:unknown):ShelfStatus{if(!['want','reading','read'].includes(String(value)))fail('INVALID_INPUT');return value as ShelfStatus;}
+export function candidateInput(value:unknown):ImportCandidate{
+ if(!value||typeof value!=='object'||Array.isArray(value))fail('INVALID_INPUT');const v=value as Record<string,unknown>;
+ if(Object.keys(v).some(k=>![...metadataKeys,'rowId','provider','externalId','status','externalReadAt','externalProgress','sourcePrivate','issues'].includes(k)))fail('INVALID_INPUT');
+ if(typeof v.rowId!=='string'||!v.rowId||v.rowId.length>200||typeof v.externalId!=='string'||!v.externalId||v.externalId.length>200||!SOURCES.includes(v.provider as ShelfSource))fail('INVALID_INPUT');
+ const m=metadataInput(Object.fromEntries(metadataKeys.map(k=>[k,v[k]??null])));
+ if(v.status!==null&&v.status!==undefined)statusInput(v.status);
+ if(v.externalProgress!==null&&v.externalProgress!==undefined&&(typeof v.externalProgress!=='number'||!Number.isFinite(v.externalProgress)||v.externalProgress<0||v.externalProgress>100))fail('INVALID_INPUT');
+ if(v.externalReadAt!==null&&v.externalReadAt!==undefined&&(typeof v.externalReadAt!=='string'||!Number.isFinite(Date.parse(v.externalReadAt))))fail('INVALID_INPUT');
+ if(typeof v.sourcePrivate!=='boolean')fail('INVALID_INPUT');
+ const c=normalizeCandidate({...v,...m},v.provider as ShelfSource,0);if(c.issues.length)fail('INVALID_INPUT');return {...c,rowId:v.rowId};
+}
+export type ShelfRow={id:string;user_id:string;book_id:string|null;metadata:string;identity_key:string;status:ShelfStatus;source:ShelfSource;hidden:number;added_at:number;external_read_at:number|null;seconds:number;amber:number|null;last_read:number|null;external_progress:number|null};
+export const SHELF_SELECT="SELECT e.*,COALESCE(t.seconds,0) AS seconds,a.created_at AS amber,(SELECT MAX(started_at) FROM reading_visits WHERE user_id=e.user_id AND book_id=e.book_id) AS last_read,(SELECT MAX(external_progress) FROM shelf_sources WHERE entry_id=e.id AND user_id=e.user_id) AS external_progress FROM shelf_entries e LEFT JOIN book_totals t ON t.user_id=e.user_id AND t.book_id=e.book_id LEFT JOIN ambers a ON a.user_id=e.user_id AND a.book_id=e.book_id";
+export function shelfItem(r:ShelfRow):ShelfItem{
+ const last=Math.max(r.last_read??0,r.external_read_at??0);
+ return {...JSON.parse(r.metadata),id:r.id,bookId:r.book_id,status:r.status,source:r.source,hidden:!!r.hidden,addedAt:iso(r.added_at),lastReadAt:last?iso(last):null,seconds:r.seconds,amberCreatedAt:r.amber===null?null:iso(r.amber),externalProgress:r.external_progress};
+}
+export async function ownEntry(db:D1Database,actor:Actor,id:unknown){if(typeof id!=='string')fail('INVALID_INPUT');const r=await one<ShelfRow>(db,`${SHELF_SELECT} WHERE e.id=? AND e.user_id=?`,[id,actor.userId]);if(!r)fail('FORBIDDEN',403);return r;}
+export async function allEntries(db:D1Database,actor:Actor){return read<ShelfRow>(db,{sql:`${SHELF_SELECT} WHERE e.user_id=?`,params:[actor.userId]});}
+export function checkLinkedMetadata(row:ShelfRow,m:ShelfMetadata){const old=JSON.parse(row.metadata) as ShelfMetadata;if(row.book_id&&(m.title!==old.title||m.author!==old.author))fail('BOOK_IDENTITY_LOCKED',409);}

@@ -9,29 +9,30 @@
   "scripts": {
     "dev": "next dev -p 3100",
     "build": "next build",
-    "start": "next start -p 3100",
+    "start": "npm run preview:cloudflare",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "test:browser": "node tests/browser.mjs",
-    "test:hosted": "node --env-file=.env.local tests/hosted-browser.mjs",
-    "test:load": "node scripts/load-test.mjs",
-    "build:cloudflare": "opennextjs-cloudflare build",
-    "preview:cloudflare": "opennextjs-cloudflare preview --port 3121",
-    "deploy:cloudflare": "opennextjs-cloudflare deploy",
+    "test:browser": "node tests/cloudflare-live-browser.mjs",
+    "test:load": "node scripts/cloudflare-load-test.mjs",
+    "build:cloudflare": "node scripts/build-cloudflare.mjs",
+    "preview:cloudflare": "wrangler dev --port 3121",
+    "deploy:cloudflare": "node scripts/deploy-cloudflare.mjs",
     "cf:typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
-    "test:books-browser": "node tests/books-browser.mjs",
+    "test:books-browser": "node tests/cloudflare-live-browser.mjs",
     "email:test": "node --env-file=.env.local scripts/send-test-email.mjs",
-    "test:account-browser": "node tests/account-browser.mjs",
-    "test:bookshelf-browser": "node tests/bookshelf-browser.mjs"
+    "test:account-browser": "node tests/cloudflare-account-browser.mjs",
+    "test:bookshelf-browser": "node tests/cloudflare-live-browser.mjs",
+    "test:cloudflare-browser": "node tests/cloudflare-live-browser.mjs",
+    "test:cloudflare-account": "node tests/cloudflare-account-browser.mjs",
+    "test:cloudflare-identity": "node tests/cloudflare-identity-browser.mjs",
+    "backup:cloudflare": "node scripts/cloudflare-backup.mjs"
   },
   "dependencies": {
-    "@opennextjs/cloudflare": "1.20.7",
     "@react-three/fiber": "9.8.1",
-    "@supabase/ssr": "0.12.7",
-    "@supabase/supabase-js": "2.117.2",
-    "esbuild": "0.27.7",
+    "better-auth": "1.7.7",
+    "esbuild": "0.28.2",
     "lucide-react": "1.48.0",
-    "next": "16.3.6",
+    "next": "16.4.0",
     "papaparse": "5.7.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -40,6 +41,7 @@
     "three": "0.186.1"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261006.1",
     "@electric-sql/pglite": "0.5.8",
     "@playwright/test": "1.63.0",
     "@types/node": "26.6.3",
@@ -47,9 +49,11 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@types/three": "0.186.0",
+    "auth": "1.7.7",
+    "miniflare": "5.20261006.1-alpha",
     "typescript": "7.0.2",
     "vitest": "5.0.2",
-    "wrangler": "4.143.0"
+    "wrangler": "4.149.0"
   },
   "overrides": {
     "undici": "7.29.1"

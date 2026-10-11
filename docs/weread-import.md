@@ -1,4 +1,6 @@
-# 私人书架与微信读书导入
+# 历史：Supabase 版私人书架与微信读书导入
+
+重建分支的新部署与配置请看 [Cloudflare 重建部署](cloudflare-rebuild.md)。下文旧 Supabase 迁移不应用到 D1。
 
 入口：部署网站的 `/bookshelf`（主页“我的书架”）。个人资料继续保留用户名、阅读时间、私人一句话和琥珀。
 

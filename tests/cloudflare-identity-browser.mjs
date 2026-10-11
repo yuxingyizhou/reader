@@ -1,0 +1,20 @@
+import {chromium} from '@playwright/test';
+import assert from 'node:assert/strict';
+import {startLocalCloudflare} from './cloudflare-local.mjs';
+import {accountChecks} from './cloudflare-account-browser.mjs';
+const server=await startLocalCloudflare(),browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+try{
+ await accountChecks(browser,server);const context=await browser.newContext({viewport:{width:1366,height:900}}),a=await context.newPage(),b=await context.newPage();const errors=[];a.on('pageerror',e=>errors.push(e.message));b.on('pageerror',e=>errors.push(e.message));
+ const initial=a.waitForResponse(r=>r.url().endsWith('/api/rpc')&&r.request().postData()?.includes('reading_summary'));await a.goto(server.base);await initial;const oldCookies=await context.cookies();
+ const rpc=async(method,args={})=>{const r=await context.request.post(server.base+'/api/rpc',{headers:{origin:server.base},data:{method,args}});assert.equal(r.status(),200,await r.text());return (await r.json()).data;};
+ const metadata={title:'访客私人书架条目',author:'私人作者',isbn:null,coverUrl:null,intro:null,sourceUrl:null};await rpc('add_shelf_entry',{p_metadata:metadata,p_status:'want'});
+ await b.goto(server.base+'/bookshelf');await b.getByText('访客私人书架条目',{exact:true}).first().waitFor();await b.evaluate(()=>{window.testOldSocketClosed=false;window.testOldSocket=new WebSocket(`ws://${location.host}/api/ws/rooms/00000000-0000-4000-8000-000000000001`);window.testOldSocket.onclose=()=>window.testOldSocketClosed=true;});await b.waitForFunction(()=>window.testOldSocket.readyState===WebSocket.OPEN);
+ async function login(email){await a.locator('.account-button').click();await a.getByLabel('邮箱',{exact:true}).fill(email);await a.getByLabel('密码',{exact:true}).fill('Browser-reader-password-123');await a.getByRole('button',{name:'登录',exact:true}).click();await a.locator('.account-button').filter({hasText:'我的账户'}).waitFor();}
+ await login('browser-reader-0@example.com');await b.waitForFunction(()=>window.testOldSocketClosed);await b.getByText('访客私人书架条目',{exact:true}).first().waitFor({state:'hidden'});assert.equal((await rpc('my_personal_shelf',{p_page:1})).total,0);
+ const old=await browser.newContext();await old.addCookies(oldCookies);const preserved=await old.request.post(server.base+'/api/rpc',{headers:{origin:server.base},data:{method:'my_personal_shelf',args:{p_page:1}}});assert.equal(preserved.status(),200);assert.equal((await preserved.json()).data.total,1);await old.close();
+ await rpc('add_shelf_entry',{p_metadata:{...metadata,title:'账户 A 的私人条目'},p_status:'want'});
+ const c=await context.newPage();let release,held=false;const delayed=new Promise(r=>release=r);let reached;const captured=new Promise(r=>reached=r);
+ await c.route('**/api/rpc',async route=>{if(!held&&route.request().postData()?.includes('bootstrap_profile')){held=true;const response=await route.fetch();reached();await delayed;await route.fulfill({response});}else await route.continue();});
+ await c.goto(server.base+'/bookshelf');await captured;const account=await a.locator('.shelf-dialog').isVisible();if(!account)await a.locator('.account-button').click();await a.getByRole('button',{name:'退出登录',exact:true}).click();await a.locator('.account-button').filter({hasText:'登录'}).waitFor();await a.waitForTimeout(200);if(await a.locator('.shelf-dialog').isVisible())await a.locator('.shelf-dialog-close').click();await login('browser-reader-1@example.com');release();
+ await c.waitForResponse(r=>r.url().endsWith('/api/rpc')&&r.request().postData()?.includes('my_personal_shelf'));await c.getByText('账户 A 的私人条目',{exact:true}).waitFor({state:'hidden'});assert.equal((await rpc('my_personal_shelf',{p_page:1})).total,0);assert.deepEqual(errors,[]);console.log('Real Cookie/BroadcastChannel identity checks passed: old socket closed, guest shelf retained separately, private shelf cleared across tabs and delayed A initialization cannot restore A after B login.');
+}finally{await browser.close();await server.stop();}

@@ -4,6 +4,14 @@ import {safeCoverUrl,safeSourceUrl} from '../src/lib/bookshelf/urls';
 import {normalizeCandidate} from '../src/lib/bookshelf/normalize';
 import {runShelfImport} from '../src/lib/bookshelf/import-runner';
 import type {ImportBatchRow} from '../src/lib/bookshelf/types';
+it('fits the complete import RPC envelope at the Unicode byte boundary',async()=>{
+ const rows:ImportBatchRow[]=Array.from({length:31},(_,i)=>({candidate:normalizeCandidate({title:`书${i}`,author:'人',intro:'😀'.repeat(4000)},'file',i),choice:{rowId:String(i),action:'new',status:'want',targetId:null}}));
+ const bytes=()=>new TextEncoder().encode(JSON.stringify(rows)).length;
+ rows[0].candidate.intro=rows[0].candidate.intro!.slice(0,-2*Math.ceil((bytes()-499980)/4));
+ expect(bytes()).toBeGreaterThan(499896);expect(bytes()).toBeLessThanOrEqual(500000);
+ const progress=await runShelfImport(rows,null,async(id,batch)=>{expect(new TextEncoder().encode(JSON.stringify({method:'import_shelf_batch',args:{p_request_id:id,p_rows:batch}})).length).toBeLessThanOrEqual(500000);return {requestId:id,added:batch.length,updated:0,skipped:0,items:[]};},new AbortController().signal,()=>{});
+ expect(progress.completed).toBe(31);
+});
 it('parses BOM, quoted multiline CSV and Goodreads IDs without coercion',()=>{
  const p=parseShelfFile('\ufeffTitle,Author,Book Id,Exclusive Shelf,ISBN13\n"带,逗号\n的书",作者,000123,to-read,9780141187761','csv');
  expect(p.items[0]).toMatchObject({title:'带,逗号\n的书',externalId:'000123',status:'want',provider:'goodreads',issues:[]});

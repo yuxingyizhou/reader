@@ -1,3 +1,4 @@
+// Historical Supabase browser fixture. New real Worker checks live in cloudflare-live-browser.mjs.
 import {chromium,expect} from '@playwright/test';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
