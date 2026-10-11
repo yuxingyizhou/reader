@@ -41,8 +41,8 @@ export class ReadingCoordinator extends DurableObject<Env>{
    const actor=await authRuntime(this.env).resolveActor(request);if(!actor)fail('UNAUTHENTICATED',401);
    const events:RoomEvent[]=[];
    try{
-    const books=new Set(['catalog_books','add_book','get_book','my_book_shelf','my_reading_history','save_reading_note','delete_reading_note','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page','discussion_list','publish_summary','edit_summary','delete_summary']);
-    const shelf=new Set(['get_personal_shelf_entry','my_removed_shelf','my_personal_shelf','add_shelf_entry','update_shelf_entry','hide_shelf_entry','restore_shelf_entry','register_shelf_book','shelf_reading_context','preview_shelf_import','import_shelf_batch']);
+    const books=new Set(['catalog_books','add_book','get_book','my_book_shelf','my_reading_history','save_reading_note','delete_reading_note','delete_reading_record','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page','discussion_list','publish_summary','edit_summary','delete_summary']);
+    const shelf=new Set(['get_personal_shelf_entry','my_removed_shelf','my_personal_shelf','add_shelf_entry','update_shelf_entry','hide_shelf_entry','delete_shelf_entries','restore_shelf_entry','register_shelf_book','shelf_reading_context','preview_shelf_import','import_shelf_batch']);
     const result=shelf.has(input.method)?await executeShelf(this.env.DB,actor,input,Date.now()):books.has(input.method)?await executeBooks(this.env.DB,actor,input,Date.now()):await executeReading(this.env.DB,actor,input,Date.now(),e=>events.push(...e));
     await this.emitAuthorized(events);return result;
    }catch(error){if(error instanceof Error&&error.message==='VERSION_CONFLICT'&&attempt<2)continue;throw error;}

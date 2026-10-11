@@ -16,7 +16,7 @@ npx wrangler login
 npx wrangler d1 migrations apply DB --remote
 ```
 
-这会依次应用 `cloudflare/migrations/0001_auth.sql` 到 `0004_shelf.sql`，包括密码认证、账本、私人笔记、讨论和书架。不要执行 `supabase/migrations`：那些是旧 PostgreSQL 历史文件。
+这会依次应用 `cloudflare/migrations/0001_auth.sql` 到 `0005_reading_threshold.sql`，包括密码认证、账本、私人笔记、讨论和书架。不要执行 `supabase/migrations`：那些是旧 PostgreSQL 历史文件。
 
 ## 2. 配置网站地址和凭据
 
@@ -87,6 +87,6 @@ $taskAdminInput=$null
 
 `npm run backup:cloudflare` 使用 Wrangler 导出完整 D1 到忽略的 `backups/`。包含密码哈希、会话和私人笔记，必须保存在仅管理员可访问的加密位置；不要提交 Git、分享或上传公共附件。Windows 请另外限制文件 ACL，POSIX 文件模式在 Windows 不保证访问控制。
 
-恢复时先创建**新的隔离数据库**，用 `wrangler d1 execute 新库名称 --remote --file backups/备份.sql` 导入，在新隔离 Worker 验证认证、记录、收据、私人笔记和 schema v4 后再决定切换。不得清空或直接覆盖正式数据库。两个 DO 仅保存协调与限流信息，业务和账号真值都在 D1；备份恢复后会话签名仍需原 `AUTH_SECRET`。本地恢复演练脚本为 `node tests/cloudflare-recovery.mjs`。
+恢复时先创建**新的隔离数据库**，用 `wrangler d1 execute 新库名称 --remote --file backups/备份.sql` 导入，在新隔离 Worker 验证认证、记录、收据、私人笔记和 schema v5 后再决定切换。不得清空或直接覆盖正式数据库。两个 DO 仅保存协调与限流信息，业务和账号真值都在 D1；备份恢复后会话签名仍需原 `AUTH_SECRET`。本地恢复演练脚本为 `node tests/cloudflare-recovery.mjs`。
 
 回滚优先回到旧站点/旧域名路由，或者回退新 Worker 的版本。旧 Supabase 客户端不能绑定 D1，新客户端不能混用 Supabase。数据不会跨两套后端同步；切换后产生的新记录需要单独备份。

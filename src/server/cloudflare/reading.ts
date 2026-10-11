@@ -7,6 +7,7 @@ import {roomRow,requireRoom,canReadRoom,visits,maintained,maintainStatements,sna
 import {canonical,checkedReceipt} from './receipts';
 import {creditStatements} from './ledger';
 import {rateStatement} from './rate-limits';
+import {MIN_READING_SECONDS} from '../../lib/reading-policy';
 export async function write(db:D1Database,statements:Statement[],base?:number){if(statements.length)await commit(db,{scope:'business',version:base??await version(db,'business'),statements,result:null,events:[]});}
 async function profile(db:D1Database,id:string):Promise<Profile>{const p=await one<Profile>(db,"SELECT id,nickname,avatar,(SELECT COALESCE(SUM(seconds),0) FROM daily_totals WHERE user_id=profiles.id) AS totalSeconds FROM profiles WHERE id=?",[id]);if(!p)fail('PROFILE_REQUIRED');return p;}
 export async function bootstrapProfile(db:D1Database,actor:Actor,now:number):Promise<Bootstrap>{
@@ -105,7 +106,7 @@ export async function executeReading(db:D1Database,actor:Actor,input:ApiRequest,
   next={...next,seq:Number(a.p_seq),last_tick:now,lease_until:next.ended_at===null?now+LEASE_MS:next.lease_until};
   const ack=permitted?await snapshot(db,actor,r,now,next):hiddenSnapshot(r.id,now,next.seconds);
   const commands:Statement[]=[...maintainStatements(rows.filter(x=>x.id!==v.id),now),...(window?creditStatements(v,next.seq,window.start,window.end,now):[]),statement('UPDATE reading_visits SET seq=?,seat_no=?,state=?,ended_at=?,last_tick=?,last_activity=?,lease_until=?,idle_prompt_at=?,rest_started_at=?,seconds=? WHERE id=?',next.seq,next.seat_no,next.state,next.ended_at,next.last_tick,next.last_activity,next.lease_until,next.idle_prompt_at,next.rest_started_at,next.seconds,next.id)];
-  if(note)commands.push(statement('INSERT INTO reading_notes(visit_id,user_id,body,updated_at) VALUES(?,?,?,?) ON CONFLICT(visit_id) DO UPDATE SET body=excluded.body,updated_at=excluded.updated_at',v.id,actor.userId,note,now));
+  if(note&&next.seconds>=MIN_READING_SECONDS)commands.push(statement('INSERT INTO reading_notes(visit_id,user_id,body,updated_at) VALUES(?,?,?,?) ON CONFLICT(visit_id) DO UPDATE SET body=excluded.body,updated_at=excluded.updated_at',v.id,actor.userId,note,now));
   commands.push(statement('INSERT INTO reading_command_receipts(visit_id,epoch,seq,payload,ack,created_at) VALUES(?,?,?,?,?,?)',v.id,v.epoch,next.seq,payload,JSON.stringify(ack),now));
   await persist(commands);if(next.state!==v.state||next.ended_at!==v.ended_at||next.seat_no!==v.seat_no)event(r.id);return ack;
  }

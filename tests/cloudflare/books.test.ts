@@ -14,10 +14,11 @@ it('records real books with long Chinese search and no SQL injection',async()=>{
  expect(await run('get_book',{p_book_id:book.id})).toEqual(book);
 });
 it('finishes without a note and generates amber at five confirmed hours only once',async()=>{
- await h.db.prepare('INSERT INTO book_totals(user_id,book_id,seconds) VALUES(?,?,?)').bind(actor.userId,book.id,17990).run();
+ await h.db.prepare('INSERT INTO book_totals(user_id,book_id,seconds) VALUES(?,?,?)').bind(actor.userId,book.id,17400).run();
  const s=await executeReading(h.db,actor,{method:'join_book_session',args:{p_room_id:'00000000-0000-4000-8000-000000000001',p_client_id:'book-tab',p_book_id:book.id}},1000) as any;
- finish={p_visit_id:s.visit.id,p_epoch:s.visit.epoch,p_seq:1,p_body:''};
- await executeReading(h.db,actor,{method:'finish_book_session',args:finish},11000);
+ finish={p_visit_id:s.visit.id,p_epoch:s.visit.epoch,p_seq:31,p_body:''};
+ for(let seq=1;seq<=30;seq++)await executeReading(h.db,actor,{method:'reading_command',args:{p_visit_id:s.visit.id,p_epoch:s.visit.epoch,p_seq:seq,p_action:'heartbeat',p_activity:true}},1000+seq*20000);
+ await executeReading(h.db,actor,{method:'finish_book_session',args:finish},601000);
  const shelf=await run('my_book_shelf');expect(shelf[0].seconds).toBe(18000);expect(shelf[0].amberCreatedAt).toBeTruthy();
  await executeReading(h.db,actor,{method:'finish_book_session',args:finish},12000);
  expect(await h.db.prepare('SELECT COUNT(*) n FROM ambers').first('n')).toBe(1);
@@ -33,7 +34,7 @@ it('allows exactly fifty Unicode characters and deletion does not resurrect via 
  expect((await run('my_book_shelf'))[0].seconds).toBe(18000);
 });
 it('paginates journal records five per page and clamps stale final pages',async()=>{
- for(let i=0;i<6;i++)await h.db.prepare('INSERT INTO reading_visits(id,user_id,room_id,client_id,epoch,seat_no,state,started_at,ended_at,last_tick,last_activity,lease_until) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(`history-${i}`,actor.userId,'00000000-0000-4000-8000-000000000001','tab','epoch',1,'reading',2000+i,3000+i,3000+i,3000+i,3000+i).run();
+ for(let i=0;i<6;i++)await h.db.prepare('INSERT INTO reading_visits(id,user_id,room_id,client_id,epoch,seat_no,state,started_at,ended_at,last_tick,last_activity,lease_until,seconds) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(`history-${i}`,actor.userId,'00000000-0000-4000-8000-000000000001','tab','epoch',1,'reading',2000+i,3000+i,3000+i,3000+i,3000+i,600).run();
  const p=await run('my_reading_history_page',{p_page:1});expect(p.items).toHaveLength(5);expect(p.total).toBe(7);
  const last=await run('my_reading_history_page',{p_page:999});expect(last.page).toBe(2);expect(last.items).toHaveLength(2);
  expect((await run('my_reading_history_page',{p_page:1},{...actor,userId:'foreign'})).items).toEqual([]);

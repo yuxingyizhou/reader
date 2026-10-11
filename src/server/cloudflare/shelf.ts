@@ -7,6 +7,7 @@ import {fail} from './errors';
 import {bookIdentity} from './books';
 import {SHELF_SELECT,metadataInput,shelfIdentity,statusInput,ownEntry,shelfItem,checkLinkedMetadata,type ShelfRow} from './shelf-store';
 import {executeShelfImport} from './shelf-import';
+import {deleteShelfEntries} from './shelf-delete';
 export async function executeShelf(db:D1Database,actor:Actor,input:ApiRequest,now:number):Promise<unknown>{
  if(input.method==='preview_shelf_import'||input.method==='import_shelf_batch')return executeShelfImport(db,actor,input,now);
  const a=input.args,base=await version(db,'business');
@@ -20,12 +21,14 @@ export async function executeShelf(db:D1Database,actor:Actor,input:ApiRequest,no
   const total=(await one<{n:number}>(db,`SELECT COUNT(*) n FROM shelf_entries e WHERE ${filters.join(' AND ')}`,params))!.n,pages=Math.max(1,Math.ceil(total/24)),page=Math.min(pages,Number(a.p_page)||1);
   const counts=(await one<{all:number;want:number;reading:number;read:number}>(db,"SELECT COUNT(*) AS 'all',COALESCE(SUM(status='want'),0) want,COALESCE(SUM(status='reading'),0) reading,COALESCE(SUM(status='read'),0) read FROM shelf_entries WHERE user_id=? AND hidden=?",[actor.userId,hidden]))!;
   const ordering:Record<string,string>={added:'e.added_at DESC,e.id DESC',readAt:'MAX(COALESCE(last_read,0),COALESCE(e.external_read_at,0)) DESC,e.id',title:"json_extract(e.metadata,'$.title'),e.id",author:"json_extract(e.metadata,'$.author'),e.id"};
-  const items=(await read<ShelfRow>(db,{sql:`${SHELF_SELECT} WHERE ${filters.join(' AND ')} ORDER BY ${ordering[String(sort)]} LIMIT 24 OFFSET ?`,params:[...params,(page-1)*24]})).map(shelfItem);
+  const priority=!hidden&&status==='all'?"CASE WHEN e.status='reading' THEN 0 ELSE 1 END,":'';
+  const items=(await read<ShelfRow>(db,{sql:`${SHELF_SELECT} WHERE ${filters.join(' AND ')} ORDER BY ${priority}${ordering[String(sort)]} LIMIT 24 OFFSET ?`,params:[...params,(page-1)*24]})).map(shelfItem);
   return {items,total,page,pages,pageSize:24,counts} satisfies ShelfPage;
  }
  if(input.method==='add_shelf_entry'){
   const m=metadataInput(a.p_metadata),status=statusInput(a.p_status),id=crypto.randomUUID();await write(db,[statement("INSERT INTO shelf_entries(id,user_id,metadata,identity_key,status,source,added_at) VALUES(?,?,?,?,?,'manual',?)",id,actor.userId,JSON.stringify(m),shelfIdentity(m),status,now)],base);return shelfItem(await ownEntry(db,actor,id));
  }
+ if(input.method==='delete_shelf_entries')return deleteShelfEntries(db,actor,a.p_entry_ids,base,now);
  const e=await ownEntry(db,actor,a.p_entry_id);
  if(input.method==='get_personal_shelf_entry')return shelfItem(e);
  if(input.method==='hide_shelf_entry'||input.method==='restore_shelf_entry'){

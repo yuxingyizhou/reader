@@ -17,7 +17,7 @@ it('discards a delayed initialization after identity changes',async()=>{
  let id='A',release!:(value:Response)=>void;
  vi.stubGlobal('fetch',async(url:unknown)=>{
   const path=String(url);
-  if(path==='/api/readyz')return Response.json({status:'ready',version:4});
+  if(path==='/api/readyz')return Response.json({status:'ready',version:5});
   if(path==='/api/session')return Response.json({user:{id,email:`${id}@example.com`,emailVerified:true,isAnonymous:false,role:'user'},expiresAt:'2099-01-01'});
   if(path==='/api/rpc')return new Promise<Response>(r=>{release=r;});
   if(path==='/api/auth/sign-in/email'){id='B';return Response.json({ok:true});}

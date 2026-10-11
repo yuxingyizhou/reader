@@ -12,7 +12,7 @@ export function bookText(title:unknown,author:unknown){if(typeof title!=='string
 export async function executeBooks(db:D1Database,actor:Actor,input:ApiRequest,now:number):Promise<unknown>{
  const a=input.args;
  if(['discussion_list','publish_summary','edit_summary','delete_summary'].includes(input.method))return executeDiscussion(db,actor,input,now);
- if(['my_reading_history','save_reading_note','delete_reading_note','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page'].includes(input.method))return executeJournal(db,actor,input,now);
+ if(['my_reading_history','save_reading_note','delete_reading_note','delete_reading_record','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page'].includes(input.method))return executeJournal(db,actor,input,now);
  const base=await version(db,'business');
  if(input.method==='get_book')return one<Book>(db,'SELECT id,title,author FROM books WHERE id=?',[a.p_book_id]);
  if(input.method==='catalog_books'){

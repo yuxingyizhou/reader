@@ -1,0 +1,18 @@
+.shelf-bulk-tools{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:0 0 20px;font-size:12px;color:#66775d}
+.shelf-bulk-tools label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.shelf-bulk-tools small{margin-left:auto;color:#88917e;font-size:11px}
+.shelf-bulk-tools input,.shelf-book-select input,.import-table input[type=checkbox]{width:17px;height:17px;accent-color:#657c60;cursor:pointer;flex-shrink:0}
+.shelf-bulk-tools .shelf-remove-selected{border:1px solid #cda99a;border-radius:5px;padding:8px 12px;color:#985c4d;background:#faf4ed}
+.shelf-book-entry{position:relative;min-width:0;display:flex;flex-direction:column}
+.shelf-book-entry .shelf-book{width:100%;display:block}
+.shelf-book-select{position:absolute;top:9px;left:9px;z-index:2;display:flex;gap:6px;align-items:center;padding:6px 8px;background:#fffdf5eb;border:1px solid #d7ddcb;border-radius:5px;color:#5c6f52;font-size:11px;cursor:pointer;box-shadow:0 2px 6px #35402a16}
+.shelf-book-entry.is-selected .book-cover{outline:2px solid #6c805c;outline-offset:3px}
+.shelf-bulk-notice{font-size:12px;padding:14px 18px;background:#e9eddf;border-radius:6px;margin-bottom:24px}
+.shelf-remove-list{max-height:240px;overflow:auto;padding:18px 26px;margin:20px 0;border:1px solid #e1dfd1;border-radius:6px;line-height:1.9}
+.shelf-remove-list small{font-size:11px;color:#8b9281}
+.import-status-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:20px 0 10px;padding:14px;background:#ecefe3;border-radius:8px;font-size:12px}
+.import-status-tools button{padding:7px 9px;border:1px solid #d3dbc9;border-radius:5px;background:#fafbf5}
+.import-status-tools label{display:flex;align-items:center;gap:6px;margin-left:auto}
+.import-status-tools select{padding:7px 9px}
+.import-table th:first-child,.import-table td:first-child{width:40px;padding-left:12px;padding-right:6px}
+.shelf-book-select input:focus-visible,.shelf-bulk-tools input:focus-visible,.import-table input:focus-visible{outline:2px solid #657c60;outline-offset:3px}
