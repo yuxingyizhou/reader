@@ -4,6 +4,11 @@ import {safeCoverUrl,safeSourceUrl} from '../src/lib/bookshelf/urls';
 import {normalizeCandidate} from '../src/lib/bookshelf/normalize';
 import {runShelfImport} from '../src/lib/bookshelf/import-runner';
 import type {ImportBatchRow} from '../src/lib/bookshelf/types';
+it('keeps official WeRead real covers while rejecting lookalike and insecure hosts',()=>{
+ expect(safeCoverUrl('https://res.weread.qq.com/wrepub/cover/example')).toBe('https://res.weread.qq.com/wrepub/cover/example');
+ expect(normalizeCandidate({title:'书',author:'人',coverUrl:'https://res.weread.qq.com/wrepub/cover/example'},'weread',0).coverUrl).not.toBeNull();
+ for(const url of ['https://res.weread.qq.com.evil.com/cover','https://evil.com/res.weread.qq.com','http://res.weread.qq.com/cover','https://user@res.weread.qq.com/cover'])expect(safeCoverUrl(url)).toBeNull();
+});
 it('fits the complete import RPC envelope at the Unicode byte boundary',async()=>{
  const rows:ImportBatchRow[]=Array.from({length:31},(_,i)=>({candidate:normalizeCandidate({title:`书${i}`,author:'人',intro:'😀'.repeat(4000)},'file',i),choice:{rowId:String(i),action:'new',status:'want',targetId:null}}));
  const bytes=()=>new TextEncoder().encode(JSON.stringify(rows)).length;

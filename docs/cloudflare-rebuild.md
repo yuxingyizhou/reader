@@ -31,7 +31,7 @@ npx wrangler secret put ADMIN_BOOTSTRAP_SECRET
 
 `AUTH_SECRET` 用于会话签名，正式使用后不要随意替换。`ADMIN_BOOTSTRAP_SECRET` 仅用于第一次建立管理员。
 
-初始配置保持 `MAIL_ENABLED=false`、`WEREAD_IMPORT_ENABLED=false`。不需要 Supabase URL、Supabase Key、数据库密码、R2 或 OpenNext。
+初始配置保持 `MAIL_ENABLED=false`；重建分支的 `WEREAD_IMPORT_ENABLED=true` 已开启微信导入。若暂时不用，可改为 false。不需要 Supabase URL、Supabase Key、数据库密码、R2 或 OpenNext。
 
 ## 3. 构建并部署新预览站
 
@@ -71,7 +71,7 @@ $taskAdminInput=$null
 
 ## 5. 微信和邮件预留配置
 
-开启微信导入时，在 Worker 普通变量设置 `WEREAD_IMPORT_ENABLED=true`，重新部署或更新配置。登录正式账户后，可在书架输入个人 API Key，预览后确认导入；Key 不持久化、不写日志。导入的外部进度不计入本网站时长或琥珀。接口限制每个正式账户每分钟三次、同时最多两个预览请求。真实个人 Key 和腾讯服务连通性仍需你上线后验证。[腾讯官方 API 说明](https://github.com/Tencent/WeChatReading/blob/main/skills/SKILL.md)
+微信导入的 Worker 普通变量为 `WEREAD_IMPORT_ENABLED=true`，重建分支已配置，更新后需重新部署。登录正式账户后，打开 **书架 → 添加/导入 → 微信读书**，输入个人 API Key，预览并选择书籍与阅读状态后确认导入；Key 不持久化、不写日志。真实封面由微信书架返回，允许精确的 HTTPS 域名 `res.weread.qq.com`；缺封面或图片加载失败才显示文字封面。导入的外部进度不计入本网站时长或琥珀。接口限制每个正式账户每分钟三次、同时最多两个预览请求。本地使用生产预览代码的真实 Key 只读验收已通过；部署后仍需验证 Cloudflare 到腾讯的连通性。[腾讯官方 API 说明](https://github.com/Tencent/WeChatReading/blob/main/skills/SKILL.md)
 
 邮件预留 `RESEND_API_KEY` Secret、`EMAIL_FROM` 普通变量和 `MAIL_ENABLED`。后续先在 [Resend](https://resend.com/domains) 验证发信域名，再配置真实 Key。仅设置这些值不会自动开启注册或找回；正式开启前还需接入并验收一次性令牌、保留身份与邮件送达。首版后台建号和邮箱密码登录不依赖发信。测试发信脚本仍保留，默认收件人为你指定的 Outlook 邮箱；本次没有发送邮件。
 
