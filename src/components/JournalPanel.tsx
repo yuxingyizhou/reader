@@ -57,8 +57,8 @@ export default function JournalPanel({userId,initialBook,bookOnly=false,onRecord
   <div className="one-line-list">{lines.map(entry=><article key={entry.id} className="one-line-entry"><div><strong>{entry.book?.title||'本次阅读'}</strong><time>{new Date(entry.startedAt).toLocaleDateString('zh-CN')}</time></div><NoteText note={entry.note}/>{actions(entry)}</article>)}</div>
   {!lines.length&&!busy&&<p className="empty-copy">还没有留下文字。阅读结束时可以写一句，也可以直接结束。</p>}
   <Pager data={oneLines} busy={busy} className="one-line-pagination" onPage={page=>void load(selected,history.page,page)}/>
-  <h3>书籍与琥珀</h3><p className="small-copy">每本书累计阅读五小时，留下一枚琥珀。点击查看这本书的一句话。</p>
-  <div className="amber-grid">{shelf.map(item=><Amber key={item.book.id} item={item} onOpen={()=>{if(!busy)void load(item.book);}}/>)}</div>
+  <h3>书籍与琥珀</h3><p className="small-copy">每本书累计阅读五小时，留下一枚琥珀。微信读书与本站时长取较大值；点击查看笔记或书籍详情。</p>
+  <div className="amber-grid">{shelf.map(item=><Amber key={item.book.id} item={item} onOpen={()=>{if(!busy){if(item.shelfEntryId)location.assign(`/bookshelf?entry=${encodeURIComponent(item.shelfEntryId)}`);else void load(item.book);}}}/>)}</div>
   {!shelf.length&&!busy&&<p className="empty-copy">选择一本真实的书开始阅读，它会出现在这里。</p>}</>}
   <div className="journal-heading"><h3>{selected?`《${selected.title}》的记录`:'每一次阅读'}</h3>{selected&&!bookOnly&&<button className="text-button" disabled={busy} onClick={()=>void load()}>查看全部</button>}</div>
   <p className="small-copy">单次实际阅读满 10 分钟才保存记录并计入累计时长；休息时间不计入。</p>

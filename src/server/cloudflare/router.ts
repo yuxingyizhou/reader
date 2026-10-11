@@ -13,7 +13,7 @@ export async function route(request:Request,env:Env):Promise<Response>{try{
  if(!configuredEnv(env))fail('UNCONFIGURED',503);
  if(path==='/api/bookshelf/config'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);return json({registrationEnabled:false,mailEnabled:false,wereadImportEnabled:env.WEREAD_IMPORT_ENABLED==='true'});}
  if(path==='/api/session'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);return json(await authRuntime(env).session(new Request(request.url,{headers:request.headers})));}
- if(path==='/api/rpc'||path==='/api/bookshelf/weread/preview'){if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);return await coordinator(env).fetch(request);}
+ if(path==='/api/rpc'||path==='/api/bookshelf/weread/preview'||/^\/api\/bookshelf\/weread\/sync\/(preview|commit)$/.test(path)){if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);return await coordinator(env).fetch(request);}
  if(/^\/api\/ws\/rooms\/[^/]+$/.test(path)){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);return await coordinator(env).fetch(request);}
  if(path.startsWith('/api/auth/')){if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);return await authRuntime(env).fetch(request);}
  if(/^\/api\/admin\/(bootstrap|users(?:\/[^/]+\/(?:status|password))?)$/.test(path)){

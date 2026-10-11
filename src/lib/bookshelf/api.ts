@@ -1,8 +1,10 @@
 import {rpc} from '../api';
 import type {Book} from '../types';
+import type {WereadTarget} from '../weread/types';
 import type {ShelfItem,ShelfMetadata,ShelfStatus,ShelfQuery,ShelfPage,ImportCandidate,ImportMatch,ImportBatchRow,ImportBatchResult} from './types';
 const editableMetadata=(m:ShelfMetadata):ShelfMetadata=>({title:m.title,author:m.author,isbn:m.isbn,coverUrl:m.coverUrl,intro:m.intro,sourceUrl:m.sourceUrl});
 export const shelfApi={
+ wereadTargets:()=>rpc<WereadTarget[]>('my_weread_sync_targets'),
  get:(id:string)=>rpc<ShelfItem>('get_personal_shelf_entry',{p_entry_id:id}),
  removed:(page=1)=>rpc<ShelfPage>('my_removed_shelf',{p_page:page}),
  list:(q:ShelfQuery)=>rpc<ShelfPage>('my_personal_shelf',{p_query:q.query,p_status:q.status,p_sort:q.sort,p_page:q.page}),

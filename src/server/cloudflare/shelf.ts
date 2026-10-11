@@ -8,7 +8,9 @@ import {bookIdentity} from './books';
 import {SHELF_SELECT,metadataInput,shelfIdentity,statusInput,ownEntry,shelfItem,checkLinkedMetadata,type ShelfRow} from './shelf-store';
 import {executeShelfImport} from './shelf-import';
 import {deleteShelfEntries} from './shelf-delete';
+import {wereadTargets} from './weread-sync';
 export async function executeShelf(db:D1Database,actor:Actor,input:ApiRequest,now:number):Promise<unknown>{
+ if(input.method==='my_weread_sync_targets')return wereadTargets(db,actor);
  if(input.method==='preview_shelf_import'||input.method==='import_shelf_batch')return executeShelfImport(db,actor,input,now);
  const a=input.args,base=await version(db,'business');
  if(input.method==='shelf_reading_context'){

@@ -13,7 +13,7 @@ import {executeBooks} from './books';
 import {executeShelf} from './shelf';
 import {write} from './reading';
 import {rateStatement} from './rate-limits';
-import {handleWereadRequest} from './weread';
+import {handleWereadRequest,handleWereadSyncRequest} from './weread';
 import {reserveChange,releaseChange,revokeVisits} from './account-control';
 export class ReadingCoordinator extends DurableObject<Env>{
  readonly queue=new SerialQueue();
@@ -29,6 +29,12 @@ export class ReadingCoordinator extends DurableObject<Env>{
    const input=validateRpc(value);
    return json({data:await this.execute(new Request(request.url,{headers:request.headers}),input)});
   }
+  if(/^\/api\/bookshelf\/weread\/sync\/(preview|commit)$/.test(path)){
+   if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
+   if(this.previewInFlight>=2)fail('BUSY',503,true);this.previewInFlight++;
+   try{return await handleWereadSyncRequest(request,this.env,actor=>this.queue.enqueue(async()=>{await write(this.env.DB,[await rateStatement(this.env.DB,`weread-sync:${actor.userId}`,60,Date.now())]);}),work=>this.queue.enqueue(work));}
+   finally{this.previewInFlight--;}
+  }
   if(path==='/api/bookshelf/weread/preview'){
    if(this.previewInFlight>=2)fail('BUSY',503,true);this.previewInFlight++;
    try{return await handleWereadRequest(request,this.env,actor=>this.queue.enqueue(async()=>{await write(this.env.DB,[await rateStatement(this.env.DB,`weread:${actor.userId}`,3,Date.now())]);}));}
@@ -42,7 +48,7 @@ export class ReadingCoordinator extends DurableObject<Env>{
    const events:RoomEvent[]=[];
    try{
     const books=new Set(['catalog_books','add_book','get_book','my_book_shelf','my_reading_history','save_reading_note','delete_reading_note','delete_reading_record','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page','discussion_list','publish_summary','edit_summary','delete_summary']);
-    const shelf=new Set(['get_personal_shelf_entry','my_removed_shelf','my_personal_shelf','add_shelf_entry','update_shelf_entry','hide_shelf_entry','delete_shelf_entries','restore_shelf_entry','register_shelf_book','shelf_reading_context','preview_shelf_import','import_shelf_batch']);
+    const shelf=new Set(['get_personal_shelf_entry','my_removed_shelf','my_personal_shelf','add_shelf_entry','update_shelf_entry','hide_shelf_entry','delete_shelf_entries','restore_shelf_entry','register_shelf_book','shelf_reading_context','preview_shelf_import','import_shelf_batch','my_weread_sync_targets']);
     const result=shelf.has(input.method)?await executeShelf(this.env.DB,actor,input,Date.now()):books.has(input.method)?await executeBooks(this.env.DB,actor,input,Date.now()):await executeReading(this.env.DB,actor,input,Date.now(),e=>events.push(...e));
     await this.emitAuthorized(events);return result;
    }catch(error){if(error instanceof Error&&error.message==='VERSION_CONFLICT'&&attempt<2)continue;throw error;}

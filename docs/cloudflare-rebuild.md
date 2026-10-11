@@ -16,7 +16,7 @@ npx wrangler login
 npx wrangler d1 migrations apply DB --remote
 ```
 
-这会依次应用 `cloudflare/migrations/0001_auth.sql` 到 `0005_reading_threshold.sql`，包括密码认证、账本、私人笔记、讨论和书架。不要执行 `supabase/migrations`：那些是旧 PostgreSQL 历史文件。
+这会依次应用 `cloudflare/migrations/0001_auth.sql` 到 `0006_weread_progress.sql`，包括密码认证、账本、私人笔记、讨论和书架。不要执行 `supabase/migrations`：那些是旧 PostgreSQL 历史文件。
 
 ## 2. 配置网站地址和凭据
 
@@ -40,11 +40,11 @@ npm run build:cloudflare
 npm run deploy:cloudflare
 ```
 
-构建输出到 `out`。部署脚本验证新 D1 ID、HTTPS Origin 和远端 `AUTH_SECRET` 名称，随后运行 Wrangler；它不要求将正式密钥下载到本地。部署命令返回真实的 workers.dev 网站地址。
+构建输出到 `out`。部署脚本验证新 D1 ID、HTTPS Origin 和远端 `AUTH_SECRET` 名称，先自动应用尚未执行的 D1 迁移，再发布 Worker；它不要求将正式密钥下载到本地。部署命令返回真实的 workers.dev 网站地址。
 
 Git 自动部署在 **Workers 和 Pages → 创建应用 → 导入仓库** 中选择 `yuxingyizhou/reader` 的 **cloudflare-rebuild** 分支，项目根目录 `/`，构建命令 `npm run build:cloudflare`，部署命令 `npm run deploy:cloudflare`，Node 24。先提交有效 D1 ID 和网站 Origin，并在对应新 Worker 设置 Secret。暂不自动部署 main。环境变量必须逐条填写名称和值，不能把整个 .env 粘到单个值里。
 
-访问新站 `/api/healthz` 应返回 `ok`；`/api/readyz` 应返回 `{"status":"ready","version":4}`。后者失败时先检查绑定、密钥和迁移。静态首页能打开并不代表数据库已准备好。
+访问新站 `/api/healthz` 应返回 `ok`；`/api/readyz` 应返回 `{"status":"ready","version":6}`。后者失败时先检查绑定、密钥和迁移。静态首页能打开并不代表数据库已准备好。
 
 ## 4. 首次管理员和十个读者
 
@@ -71,7 +71,7 @@ $taskAdminInput=$null
 
 ## 5. 微信和邮件预留配置
 
-微信导入的 Worker 普通变量为 `WEREAD_IMPORT_ENABLED=true`，重建分支已配置，更新后需重新部署。登录正式账户后，打开 **书架 → 添加/导入 → 微信读书**，输入个人 API Key，预览并选择书籍与阅读状态后确认导入；Key 不持久化、不写日志。真实封面由微信书架返回，允许精确的 HTTPS 域名 `res.weread.qq.com`；缺封面或图片加载失败才显示文字封面。导入的外部进度不计入本网站时长或琥珀。接口限制每个正式账户每分钟三次、同时最多两个预览请求。本地使用生产预览代码的真实 Key 只读验收已通过；部署后仍需验证 Cloudflare 到腾讯的连通性。[腾讯官方 API 说明](https://github.com/Tencent/WeChatReading/blob/main/skills/SKILL.md)
+微信导入的 Worker 普通变量为 `WEREAD_IMPORT_ENABLED=true`，重建分支已配置，更新后需重新部署。登录正式账户后，打开 **书架 → 添加/导入 → 微信读书**，输入个人 API Key，预览并选择书籍与阅读状态后确认导入；Key 不持久化、不写日志。真实封面由微信书架返回，允许精确的 HTTPS 域名 `res.weread.qq.com`；缺封面或图片加载失败才显示文字封面。导入后可从书架「同步微信读书」更新状态、最近阅读时间和累计时长。琥珀取本站与微信读书时长的较大值，满五小时形成；微信累计时长不产生本站逐次记录或按日统计。详见 [再次同步操作](weread-sync.md)。接口限制每个正式账户每分钟三次、同时最多两个预览请求。本地使用生产预览代码的真实 Key 只读验收已通过；部署后仍需验证 Cloudflare 到腾讯的连通性。[腾讯官方 API 说明](https://github.com/Tencent/WeChatReading/blob/main/skills/SKILL.md)
 
 邮件预留 `RESEND_API_KEY` Secret、`EMAIL_FROM` 普通变量和 `MAIL_ENABLED`。后续先在 [Resend](https://resend.com/domains) 验证发信域名，再配置真实 Key。仅设置这些值不会自动开启注册或找回；正式开启前还需接入并验收一次性令牌、保留身份与邮件送达。首版后台建号和邮箱密码登录不依赖发信。测试发信脚本仍保留，默认收件人为你指定的 Outlook 邮箱；本次没有发送邮件。
 
@@ -87,6 +87,6 @@ $taskAdminInput=$null
 
 `npm run backup:cloudflare` 使用 Wrangler 导出完整 D1 到忽略的 `backups/`。包含密码哈希、会话和私人笔记，必须保存在仅管理员可访问的加密位置；不要提交 Git、分享或上传公共附件。Windows 请另外限制文件 ACL，POSIX 文件模式在 Windows 不保证访问控制。
 
-恢复时先创建**新的隔离数据库**，用 `wrangler d1 execute 新库名称 --remote --file backups/备份.sql` 导入，在新隔离 Worker 验证认证、记录、收据、私人笔记和 schema v5 后再决定切换。不得清空或直接覆盖正式数据库。两个 DO 仅保存协调与限流信息，业务和账号真值都在 D1；备份恢复后会话签名仍需原 `AUTH_SECRET`。本地恢复演练脚本为 `node tests/cloudflare-recovery.mjs`。
+恢复时先创建**新的隔离数据库**，用 `wrangler d1 execute 新库名称 --remote --file backups/备份.sql` 导入，在新隔离 Worker 验证认证、记录、收据、私人笔记和 schema v6 后再决定切换。不得清空或直接覆盖正式数据库。两个 DO 仅保存协调与限流信息，业务和账号真值都在 D1；备份恢复后会话签名仍需原 `AUTH_SECRET`。本地恢复演练脚本为 `node tests/cloudflare-recovery.mjs`。
 
 回滚优先回到旧站点/旧域名路由，或者回退新 Worker 的版本。旧 Supabase 客户端不能绑定 D1，新客户端不能混用 Supabase。数据不会跨两套后端同步；切换后产生的新记录需要单独备份。

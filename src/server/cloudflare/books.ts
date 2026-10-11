@@ -7,6 +7,7 @@ import {iso} from './clock';
 import {executeJournal} from './journal';
 import {executeDiscussion} from './discussion';
 import {rateStatement} from './rate-limits';
+import {SHELF_SELECT,shelfItem,type ShelfRow} from './shelf-store';
 export function bookIdentity(title:string,author:string){return JSON.stringify([title.toLocaleLowerCase().replace(/\s+/g,''),author.toLocaleLowerCase().replace(/\s+/g,'')]);}
 export function bookText(title:unknown,author:unknown){if(typeof title!=='string'||typeof author!=='string'||!title.trim()||!author.trim()||Array.from(title.trim()).length>120||Array.from(author.trim()).length>100)fail('INVALID_BOOK');return {title:title.trim(),author:author.trim()};}
 export async function executeBooks(db:D1Database,actor:Actor,input:ApiRequest,now:number):Promise<unknown>{
@@ -25,6 +26,9 @@ export async function executeBooks(db:D1Database,actor:Actor,input:ApiRequest,no
  }
  if(input.method==='my_book_shelf'){
   const rows=await read<{id:string;title:string;author:string;seconds:number;amber:number|null}>(db,{sql:'SELECT b.id,b.title,b.author,t.seconds,a.created_at AS amber FROM book_totals t JOIN books b ON b.id=t.book_id LEFT JOIN ambers a ON a.user_id=t.user_id AND a.book_id=t.book_id WHERE t.user_id=? ORDER BY t.seconds DESC,b.id',params:[actor.userId]});
-  return rows.map(r=>({book:{id:r.id,title:r.title,author:r.author},seconds:r.seconds,amberCreatedAt:r.amber===null?null:iso(r.amber)} satisfies ShelfBook));
+  const result=new Map<string,ShelfBook>(rows.map(r=>[r.id,{book:{id:r.id,title:r.title,author:r.author},seconds:r.seconds,amberCreatedAt:r.amber===null?null:iso(r.amber)}]));
+  const external=(await read<ShelfRow>(db,{sql:`${SHELF_SELECT} WHERE e.user_id=? AND EXISTS(SELECT 1 FROM weread_book_progress p WHERE p.entry_id=e.id AND p.user_id=e.user_id AND p.seconds>0)`,params:[actor.userId]})).map(shelfItem);
+  for(const item of external){const key=item.bookId||item.id,old=result.get(key),dates=[old?.amberCreatedAt,item.amberCreatedAt].filter((t):t is string=>!!t);result.set(key,{book:old?.book||{id:key,title:item.title,author:item.author},seconds:Math.max(old?.seconds||0,item.amberSeconds||0),amberCreatedAt:dates.length?dates.sort()[0]:null,...(!item.bookId?{shelfEntryId:item.id}:{})});}
+  return [...result.values()].sort((a,b)=>b.seconds-a.seconds||a.book.id.localeCompare(b.book.id));
  }fail('UNKNOWN_METHOD',404);
 }

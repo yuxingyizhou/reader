@@ -1,7 +1,7 @@
 export type ShelfStatus='want'|'reading'|'read';
 export type ShelfSource='manual'|'file'|'goodreads'|'weread'|'site';
 export type ShelfMetadata={title:string;author:string;isbn:string|null;coverUrl:string|null;intro:string|null;sourceUrl:string|null};
-export type ShelfItem=ShelfMetadata&{id:string;bookId:string|null;status:ShelfStatus;addedAt:string;lastReadAt:string|null;seconds:number;amberCreatedAt:string|null;source:ShelfSource;hidden?:boolean;externalProgress?:number|null};
+export type ShelfItem=ShelfMetadata&{id:string;bookId:string|null;status:ShelfStatus;addedAt:string;lastReadAt:string|null;seconds:number;amberCreatedAt:string|null;source:ShelfSource;hidden?:boolean;externalProgress?:number|null;externalSeconds?:number;amberSeconds?:number};
 export type ShelfQuery={query:string;status:ShelfStatus|'all';sort:'added'|'readAt'|'title'|'author';page:number};
 export type ShelfPage={items:ShelfItem[];total:number;page:number;pages:number;pageSize:24;counts:{all:number;want:number;reading:number;read:number}};
 export type ImportCandidate=ShelfMetadata&{rowId:string;provider:ShelfSource;externalId:string;status:ShelfStatus|null;externalReadAt:string|null;externalProgress:number|null;sourcePrivate:boolean;issues:string[]};

@@ -1,5 +1,6 @@
 import {normalizeCandidate} from '../bookshelf/normalize';
 import type {ImportPreviewData} from '../bookshelf/types';
+import type {WereadProgress} from './types';
 const GATEWAY='https://i.weread.qq.com/api/agent/gateway';
 export const SKILL_VERSION='1.0.5';
 export async function readLimitedJson(response:Response,limit:number):Promise<any>{
@@ -9,6 +10,27 @@ export async function readLimitedJson(response:Response,limit:number):Promise<an
  catch(e){await reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}
  const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw Error('UPSTREAM_INVALID');}
+}
+// Each preview is bounded to twenty external calls, with at most two in flight.
+export async function loadWereadProgress(apiKey:string,ids:string[],{fetcher,signal}:{fetcher:typeof fetch;signal:AbortSignal}):Promise<{items:WereadProgress[];failed:string[]}>{
+ if(!ids.length||ids.length>20||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!id||id.length>200))throw Error('INVALID_INPUT');
+ const stop=new AbortController(),total=AbortSignal.any([signal,stop.signal,AbortSignal.timeout(25_000)]),items:WereadProgress[]=[],failed:string[]=[];let cursor=0,stopped=false;
+ await Promise.all([0,1].map(async()=>{while(cursor<ids.length&&!stopped){const externalId=ids[cursor++];
+  try{
+   const r=await fetcher(GATEWAY,{method:'POST',redirect:'manual',cache:'no-store',signal:AbortSignal.any([total,AbortSignal.timeout(8000)]),headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},body:JSON.stringify({api_name:'/book/getprogress',skill_version:SKILL_VERSION,bookId:externalId})});
+   if(r.status===401||r.status===403)throw Error('KEY_REJECTED');if(r.status===429)throw Error('UPSTREAM_RATE_LIMITED');if(!r.ok)throw Error('UPSTREAM_INVALID');
+   const data=await readLimitedJson(r,100_000);if(data&&typeof data==='object'&&'upgrade_info' in data)throw Error('UPGRADE_REQUIRED');if(stopped)return;
+   const b=data?.book;if(data?.errcode!=null&&data.errcode!==0||!b||data.bookId!=null&&data.bookId!==externalId||!Number.isInteger(b.progress)||b.progress<0||b.progress>100||!Number.isSafeInteger(b.recordReadingTime)||b.recordReadingTime<0||b.recordReadingTime>10_000_000_000||b.updateTime!=null&&(typeof b.updateTime!=='number'||!Number.isFinite(b.updateTime)||b.updateTime<0))throw Error('UPSTREAM_INVALID');
+   items.push({externalId,status:b.progress===100&&date(b.finishTime)?'read':b.progress>0||b.recordReadingTime>0||b.isStartReading===1||b.isStartReading===true?'reading':'want',lastReadAt:date(b.updateTime),seconds:b.recordReadingTime,progress:b.progress});
+  }catch(e){if(e instanceof Error&&['KEY_REJECTED','UPSTREAM_RATE_LIMITED','UPGRADE_REQUIRED'].includes(e.message)){stopped=true;stop.abort();throw e;}if(stopped)return;if(total.aborted)throw Error('UPSTREAM_TIMEOUT');failed.push(externalId);}
+ }}));
+ return {items:items.sort((a,b)=>ids.indexOf(a.externalId)-ids.indexOf(b.externalId)),failed:ids.filter(id=>failed.includes(id))};
+}
+export function planWereadBatches<T extends {entryId:string;externalId:string}>(targets:T[]):T[][]{
+ const groups=new Map<string,T[]>();for(const target of targets){const group=groups.get(target.entryId)||[];group.push(target);groups.set(target.entryId,group);}
+ const result:T[][]=[];let batch:T[]=[];
+ for(const group of groups.values()){if(group.length>20)throw Error('TOO_MANY_EDITIONS');if(batch.length+group.length>20){result.push(batch);batch=[];}batch.push(...group);}
+ if(batch.length)result.push(batch);return result;
 }
 function date(seconds:unknown):string|null{if(typeof seconds!=='number'||!Number.isFinite(seconds)||seconds<=0)return null;const d=new Date(seconds*1000);return Number.isFinite(d.getTime())?d.toISOString():null;}
 export async function loadWereadPreview(apiKey:string,{fetcher,signal}:{fetcher:typeof fetch;signal:AbortSignal}):Promise<ImportPreviewData>{
