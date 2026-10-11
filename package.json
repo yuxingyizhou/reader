@@ -21,7 +21,8 @@
     "cf:typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "test:books-browser": "node tests/books-browser.mjs",
     "email:test": "node --env-file=.env.local scripts/send-test-email.mjs",
-    "test:account-browser": "node tests/account-browser.mjs"
+    "test:account-browser": "node tests/account-browser.mjs",
+    "test:bookshelf-browser": "node tests/bookshelf-browser.mjs"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "1.20.7",
@@ -31,6 +32,7 @@
     "esbuild": "0.27.7",
     "lucide-react": "1.48.0",
     "next": "16.3.6",
+    "papaparse": "5.7.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-markdown": "10.1.0",
@@ -41,6 +43,7 @@
     "@electric-sql/pglite": "0.5.8",
     "@playwright/test": "1.63.0",
     "@types/node": "26.6.3",
+    "@types/papaparse": "5.5.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@types/three": "0.186.0",

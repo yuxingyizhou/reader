@@ -1,0 +1,14 @@
+export type ShelfStatus='want'|'reading'|'read';
+export type ShelfSource='manual'|'file'|'goodreads'|'weread'|'site';
+export type ShelfMetadata={title:string;author:string;isbn:string|null;coverUrl:string|null;intro:string|null;sourceUrl:string|null};
+export type ShelfItem=ShelfMetadata&{id:string;bookId:string|null;status:ShelfStatus;addedAt:string;lastReadAt:string|null;seconds:number;amberCreatedAt:string|null;source:ShelfSource;hidden?:boolean;externalProgress?:number|null};
+export type ShelfQuery={query:string;status:ShelfStatus|'all';sort:'added'|'readAt'|'title'|'author';page:number};
+export type ShelfPage={items:ShelfItem[];total:number;page:number;pages:number;pageSize:24;counts:{all:number;want:number;reading:number;read:number}};
+export type ImportCandidate=ShelfMetadata&{rowId:string;provider:ShelfSource;externalId:string;status:ShelfStatus|null;externalReadAt:string|null;externalProgress:number|null;sourcePrivate:boolean;issues:string[]};
+export type ImportChoice={rowId:string;action:'new'|'skip'|'update'|'link';status:ShelfStatus;targetId:string|null};
+export type ImportBatchRow={candidate:ImportCandidate;choice:ImportChoice};
+export type ImportBatchResult={requestId:string;added:number;updated:number;skipped:number;items:ShelfItem[]};
+export type ImportMatch={rowId:string;duplicateId:string|null;candidates:ShelfItem[]};
+export type ImportPreviewData={items:ImportCandidate[];total:number;invalid:number;detected:{ebooks:number;albums:number;articleCollection:boolean};warnings:string[]};
+export type PendingImport={requestId:string;rows:ImportBatchRow[];offset:number;prior?:{added:number;updated:number;skipped:number}};
+export type ImportProgress={added:number;updated:number;skipped:number;completed:number;total:number;pending:PendingImport|null};

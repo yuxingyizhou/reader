@@ -19,7 +19,7 @@ export default function DiscussionApp(){
   const sync=async()=>{
    const token=++epoch.current;request.current++;setUser('');setBook(null);setData(null);setEdit(null);setBody('');setExcerpt('');setReading(null);setDeleting(null);setPreview(false);setChoose(false);setBusy(false);
    if(!configured()){setError('阅读服务尚未连接。');return;}
-   try{const identity=await initialize();if(!live||token!==epoch.current)return;currentUser=identity.profile.id;setUser(identity.profile.id);setChoose(true);}catch(e){if(live&&token===epoch.current)setError(bookError(e));}
+   try{const identity=await initialize();if(!live||token!==epoch.current)return;currentUser=identity.profile.id;setUser(identity.profile.id);const q=new URLSearchParams(location.search),requested=q.get('book');q.delete('book');history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')+location.hash);if(requested&&/^[0-9a-f-]{36}$/i.test(requested)){const {data:chosen}=await getClient().from('books').select('id,title,author').eq('id',requested).maybeSingle();if(!live||token!==epoch.current)return;if(chosen){await load(chosen);return;}}setChoose(true);}catch(e){if(live&&token===epoch.current)setError(bookError(e));}
   };
   void sync();
   const sub=configured()?getClient().auth.onAuthStateChange((event,session)=>{

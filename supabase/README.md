@@ -50,3 +50,7 @@ PGlite 是单进程数据库，不能替代真实多连接并发争抢、Supabas
 升级前使用平台支持的 PostgreSQL 备份方式导出业务数据与 `reading_private`（邀请哈希、成员版本、确认凭证、限流记录也属于业务数据），加密保存并限制访问；邀请哈希不是可公开资料。业务导出不等于完整 Auth 身份备份。恢复到另一个 Supabase 项目需要先按平台支持流程恢复/迁移 Auth 身份并保持 UUID，再恢复 profiles、rooms、room_seats、reading_visits、reading_segments 及私有表，最后重新应用迁移、RLS 和权限。数据库外的匿名浏览器会话、邮件配置、JWT 签名与 Realtime 配置需要独立验证。
 
 务必在独立项目演练恢复，确认旧账本总额、所有权、邀请版本、重复确认与新加入行为正确。已过期的访问经 RPC 自动释放，未确认断线区间不补记。Vercel 回滚不回滚数据库；迁移失败停止新版写入，保留错误与备份，不执行自动删表回滚。不在此目录保存托管凭证或真实用户备份。
+# 书架增量迁移
+
+已安装 001–007 后，依次运行 `202610110008_personal_bookshelf.sql`、`202610110009_bookshelf_import.sql`、`202610110010_weread_preview_guard.sql`。迁移只增加私人书架、来源绑定和导入收据；保留旧记录、琥珀和匿名身份。检查 `select public.bookshelf_service_ready();` 为 true。操作细节见 [书架指南](../docs/weread-import.md)。
+

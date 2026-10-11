@@ -1,5 +1,5 @@
 import {beforeAll,beforeEach,afterAll,describe,it,expect} from 'vitest';
-import {readFileSync,existsSync} from 'node:fs';
+import {readFileSync,existsSync,readdirSync} from 'node:fs';
 import {DatabaseHarness,CLIENT_A,CLIENT_B,PUBLIC_ROOM} from './db-harness';
 const migration='supabase/migrations/202609290002_books_notes.sql';
 const optionalNotesMigration='supabase/migrations/202609290003_optional_reading_notes.sql';
@@ -10,6 +10,7 @@ const paginationMigration='supabase/migrations/202609290007_five_record_pages.sq
 describe('real books, private journals, amber and anonymous discussion',()=>{
  const h=new DatabaseHarness();
  beforeAll(async()=>{await h.start();if(existsSync(migration))await h.db.exec(readFileSync(migration,'utf8'));await h.db.exec(readFileSync(optionalNotesMigration,'utf8'));await h.db.exec(readFileSync(anonymousMigration,'utf8'));if(existsSync(writingMigration))await h.db.exec(readFileSync(writingMigration,'utf8'));if(existsSync(reusableQuotaMigration))await h.db.exec(readFileSync(reusableQuotaMigration,'utf8'));if(existsSync(paginationMigration))await h.db.exec(readFileSync(paginationMigration,'utf8'));});
+ beforeAll(async()=>{for(const f of readdirSync('supabase/migrations').sort().filter(f=>f.startsWith('20261011')))await h.db.exec(readFileSync(`supabase/migrations/${f}`,'utf8'));});
  beforeEach(async()=>{if(existsSync(migration))await h.db.exec('truncate public.books cascade');await h.reset();if(existsSync(writingMigration))await h.db.exec(readFileSync(writingMigration,'utf8'));if(existsSync(reusableQuotaMigration))await h.db.exec(readFileSync(reusableQuotaMigration,'utf8'));if(existsSync(paginationMigration))await h.db.exec(readFileSync(paginationMigration,'utf8'));});
  afterAll(()=>h.db.close());
  async function reader(n=1){const u=await h.user(n);await h.rpc(u,'bootstrap_profile');return u;}
