@@ -14,7 +14,7 @@ function date(seconds:unknown):string|null{if(typeof seconds!=='number'||!Number
 export async function loadWereadPreview(apiKey:string,{fetcher,signal}:{fetcher:typeof fetch;signal:AbortSignal}):Promise<ImportPreviewData>{
  const total=AbortSignal.any([signal,AbortSignal.timeout(20_000)]);
  async function gateway(api_name:string,params:Record<string,unknown>={}){
-  try{const r=await fetcher(GATEWAY,{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.any([total,AbortSignal.timeout(10_000)]),headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},body:JSON.stringify({api_name,skill_version:SKILL_VERSION,...params})});
+  try{const r=await fetcher(GATEWAY,{method:'POST',redirect:'manual',cache:'no-store',signal:AbortSignal.any([total,AbortSignal.timeout(10_000)]),headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},body:JSON.stringify({api_name,skill_version:SKILL_VERSION,...params})});
    if(r.status===401||r.status===403)throw Error('KEY_REJECTED');if(r.status===429)throw Error('UPSTREAM_RATE_LIMITED');if(!r.ok)throw Error('UPSTREAM_INVALID');
    const data=await readLimitedJson(r,8_000_000);if(!data||typeof data!=='object'||Array.isArray(data))throw Error('UPSTREAM_INVALID');
    if('upgrade_info' in data)throw Error('UPGRADE_REQUIRED');if(data.errcode!=null&&data.errcode!==0)throw Error('UPSTREAM_INVALID');return data;
