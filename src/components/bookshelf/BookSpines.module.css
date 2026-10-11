@@ -1,0 +1,14 @@
+.shelf{margin:0 0 36px;min-width:0}
+.caption{display:flex;justify-content:space-between;gap:16px;margin-bottom:12px;color:#85907d;font-size:11px;letter-spacing:.5px}
+.track{display:flex;align-items:flex-end;gap:4px;height:262px;padding:18px 16px 10px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#aeb6a1 #ebece2;border-bottom:8px solid #c9ccbd;background:linear-gradient(to top,#a9ab9720,transparent 45px);box-shadow:0 6px 8px -6px #39433045;scroll-padding-inline:16px}
+.spine{position:relative;isolation:isolate;flex:0 0 var(--spine-width);width:var(--spine-width);height:var(--spine-height);padding:0;overflow:hidden;border:0;border-radius:4px 5px 1px 1px;color:var(--spine-ink);background:linear-gradient(90deg,#00000026,transparent 12%,#ffffff21 25%,transparent 55%,#00000016 86%,#00000038),var(--spine-paper);box-shadow:inset 1px 0 0 #ffffff35,inset -2px 0 0 #00000012,2px 0 3px #37332430;transition:transform .18s ease,box-shadow .18s ease;cursor:pointer}
+.spine::before,.spine::after{content:'';position:absolute;left:0;right:0;height:1px;background:currentColor;opacity:.28;pointer-events:none}
+.spine::before{top:10px;box-shadow:0 3px 0 #ffffff28}
+.spine::after{bottom:28px;box-shadow:0 2px 0 #ffffff30}
+.vertical,.rotated{position:absolute;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center;color:inherit;line-height:1.35;font-weight:500;text-shadow:0 1px 1px #00000010}
+.vertical{writing-mode:vertical-rl;text-orientation:mixed;top:19px;left:50%;transform:translateX(-50%);height:calc(var(--spine-height) - 56px);font-family:var(--serif),serif;font-size:16px;letter-spacing:1px}
+.rotated{writing-mode:horizontal-tb;left:50%;top:calc(50% - 5px);width:calc(var(--spine-height) - 54px);transform:translate(-50%,-50%) rotate(-90deg);font-family:var(--serif),serif;font-size:16px;letter-spacing:.2px}
+.author{position:absolute;bottom:9px;left:5px;right:5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:8px;line-height:1.3;opacity:.75;text-align:center}
+.spine:hover{transform:translateY(-6px);box-shadow:inset 1px 0 0 #ffffff35,inset -2px 0 0 #00000012,3px 5px 8px #37332438}
+.spine:focus-visible{outline:2px solid var(--spine-ink)!important;outline-offset:-5px!important;transform:translateY(-6px)}
+@media(prefers-reduced-motion:reduce){.spine{transition:none}.spine:hover,.spine:focus-visible{transform:none}}
