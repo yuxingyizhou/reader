@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import {readCloudflareConfig} from './read-cloudflare-config.mjs';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 export function verifyConfig(c,{remote=false}={}){
@@ -9,4 +9,4 @@ export function verifyConfig(c,{remote=false}={}){
  if(['AUTH_SECRET','ADMIN_BOOTSTRAP_SECRET','RESEND_API_KEY'].some(k=>c.vars[k]))throw Error('Store credentials as Worker secrets, not configuration vars.');
  if(c.durable_objects.bindings.length!==2||c.migrations.some(m=>m.new_classes))throw Error('Use only the two SQLite Durable Objects.');
 }
-if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){verifyConfig(JSON.parse(readFileSync('wrangler.jsonc','utf8')),{remote:process.argv.includes('--remote')});console.log('Cloudflare configuration verified.');}
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){verifyConfig(readCloudflareConfig(),{remote:process.argv.includes('--remote')});console.log('Cloudflare configuration verified.');}
