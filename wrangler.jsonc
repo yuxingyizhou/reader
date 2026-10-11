@@ -11,5 +11,9 @@
  "observability":{"enabled":true},
  "workers_dev":true,
  "keep_vars":true,
- "vars":{"APP_ORIGIN":"http://localhost:3121","MAIL_ENABLED":"false","WEREAD_IMPORT_ENABLED":"false"}
+ "vars": {
+  "APP_ORIGIN": "https://read.yuxingyizhou.top",
+  "MAIL_ENABLED": "false",
+  "WEREAD_IMPORT_ENABLED": "false"
+}
 }
