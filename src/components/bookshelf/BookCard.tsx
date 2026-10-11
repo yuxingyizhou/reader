@@ -12,7 +12,7 @@ export function Cover({item}:{item:Pick<ShelfItem,'title'|'author'|'coverUrl'>&P
   for(const name of ['--cover-rx','--cover-ry','--cover-sheen'])cover.current?.style.removeProperty(name);
  }
  function tilt(event:PointerEvent<HTMLDivElement>){
-  if(event.pointerType!=='mouse'||!matchMedia('(hover: hover) and (pointer: fine)').matches||matchMedia('(prefers-reduced-motion: reduce)').matches){reset();return;}
+  if(event.pointerType!=='mouse'||!matchMedia('(hover: hover) and (pointer: fine)').matches){reset();return;}
   const stage=event.currentTarget,x=event.clientX,y=event.clientY;
   if(frame.current!==null)cancelAnimationFrame(frame.current);
   frame.current=requestAnimationFrame(()=>{

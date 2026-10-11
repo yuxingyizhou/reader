@@ -17,7 +17,7 @@ export function useReading(){
  const mounted=useRef(true),generation=useRef(0),identityEpoch=useRef(0),reloadVersion=useRef(0),openVersion=useRef(0),authUser=useRef<string|null>(null),hasIdentity=useRef(false),lastTurn=useRef(0);
  const clearReading=useCallback(()=>{generation.current++;openVersion.current++;controller.current?.dispose();controller.current=null;channel.current?.close();channel.current=null;lastVisit.current=null;writingNote.current=false;setReading(null);sessionStorage.removeItem('active-reading-room');},[]);
  const reload=useCallback(async()=>{if(!configured())return;const epoch=identityEpoch.current,ticket=++reloadVersion.current;const b=await initialize();const[list,mine,s]=await Promise.all([readingApi.list(),readingApi.mine(),readingApi.summary()]);if(!mounted.current||epoch!==identityEpoch.current||ticket!==reloadVersion.current)return;hasIdentity.current=true;authUser.current=b.profile.id;setIdentity(b);setRooms(list);setMyRooms(mine);setSummary(s);return b;},[]);
- const open=useCallback(async(id:string,invite?:string,force=false,bookId?:string)=>{
+ const open=useCallback(async(id:string,invite?:string,force=false,bookId?:string,resumeOnly=false)=>{
   if(!configured()){setError('阅读服务尚未连接');return;}const epoch=identityEpoch.current,ticket=++openVersion.current;const valid=()=>mounted.current&&epoch===identityEpoch.current&&ticket===openVersion.current;setBusy(true);setError(null);
   try{const b=await initialize();if(!valid())return;setIdentity(b);const clientId=await tabId();if(!valid())return;const snapshot=await readingApi.join(id,clientId,invite,force,bookId);
    if(!valid())return;controller.current?.dispose();channel.current?.close();const token=++generation.current;
@@ -25,7 +25,7 @@ export function useReading(){
    activity.current=acknowledgedActivity.current=0;sessionStorage.setItem('active-reading-room',JSON.stringify({id,invite}));setTakeover(null);
    let refreshBusy=false;
    channel.current=roomChannel(id,()=>{if(refreshBusy)return;refreshBusy=true;void readingApi.snapshot(id,invite).then(s=>{if(generation.current===token)c.resync(s);}).catch(e=>{if(generation.current!==token)return;if(denied(e)){clearReading();setError(friendlyError(e));}else c.setConnection('offline');}).finally(()=>refreshBusy=false);},()=>{if(sound.current&&Date.now()-lastTurn.current>3000){lastTurn.current=Date.now();void turnSound().catch(()=>{sound.current=false;});}},status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status)&&generation.current===token)c.setConnection('offline');});
-  }catch(e){if(!valid())return;if(String(e).includes('BOOK_REQUIRED'))setBookRequest({id,invite});else if(String(e).includes('ACTIVE_VISIT_EXISTS'))setTakeover({id,invite});else{if(denied(e))sessionStorage.removeItem('active-reading-room');setError(/BOOK_|PGRST202/.test(String(e))?bookError(e):friendlyError(e));}}finally{if(valid())setBusy(false);}
+  }catch(e){if(!valid())return;if(String(e).includes('BOOK_REQUIRED')){if(resumeOnly)sessionStorage.removeItem('active-reading-room');else setBookRequest({id,invite});}else if(String(e).includes('ACTIVE_VISIT_EXISTS'))setTakeover({id,invite});else{if(denied(e))sessionStorage.removeItem('active-reading-room');setError(/BOOK_|PGRST202/.test(String(e))?bookError(e):friendlyError(e));}}finally{if(valid())setBusy(false);}
  },[clearReading]);
  useEffect(()=>{mounted.current=true;let cancelled=false;let authTimer:ReturnType<typeof setTimeout>|null=null;
   const subscription=configured()?subscribeIdentity(session=>{
@@ -34,7 +34,25 @@ export function useReading(){
    identityEpoch.current++;reloadVersion.current++;hasIdentity.current=false;resetIdentity();clearReading();setIdentity(null);setRooms([]);setMyRooms([]);setSummary(null);setTakeover(null);setBookRequest(null);setBusy(false);setError(null);
    if(authTimer)clearTimeout(authTimer);authTimer=setTimeout(()=>{if(!cancelled)void reload().catch(e=>{if(!cancelled)setError(friendlyError(e));});},0);
   }):null;
-  if(configured())void reload().then(async b=>{if(cancelled||!b)return;const epoch=identityEpoch.current,q=new URLSearchParams(location.search),invite=q.get('invite')||undefined,room=q.get('room');if(room){void open(room,invite);return;}const saved=sessionStorage.getItem('active-reading-room');if(q.has('shelf')){const context=await shelfApi.readingContext();if(cancelled||epoch!==identityEpoch.current)return;if(context){let token: string|undefined;try{const entry=JSON.parse(saved||'null');if(entry?.id===context.roomId)token=entry.invite;}catch{}void open(context.roomId,token);}return;}if(saved){try{const {id,invite}=JSON.parse(saved);void open(id,invite);}catch{sessionStorage.removeItem('active-reading-room');}}}).catch(e=>{if(!cancelled)setError(friendlyError(e));});
+  const startupIdentity=identityEpoch.current,startupOpen=openVersion.current;
+  const startupValid=()=>!cancelled&&startupIdentity===identityEpoch.current&&startupOpen===openVersion.current;
+  if(configured())void reload().then(async b=>{
+   if(!startupValid()||!b)return;
+   const q=new URLSearchParams(location.search),invite=q.get('invite')||undefined,room=q.get('room');
+   if(room){void open(room,invite);return;}
+   const saved=sessionStorage.getItem('active-reading-room');
+   if(!saved&&!q.has('shelf'))return;
+   // A cached room is only a hint; it cannot start another visit after expiry.
+   const context=await shelfApi.readingContext();
+   // Manual open/clear or account changes supersede this delayed startup lookup.
+   if(!startupValid())return;
+   if(!context){sessionStorage.removeItem('active-reading-room');return;}
+   let entry:{id?:string;invite?:string}|null=null;
+   try{entry=JSON.parse(saved||'null');}catch{sessionStorage.removeItem('active-reading-room');}
+   if(q.has('shelf')||entry?.id===context.roomId){
+    void open(context.roomId,entry?.id===context.roomId?entry.invite:undefined,false,undefined,true);
+   }else sessionStorage.removeItem('active-reading-room');
+  }).catch(e=>{if(startupValid())setError(friendlyError(e));});
   return()=>{cancelled=true;mounted.current=false;subscription?.();if(authTimer)clearTimeout(authTimer);generation.current++;openVersion.current++;controller.current?.dispose();controller.current=null;channel.current?.close();channel.current=null;};
  },[reload,open,clearReading]);
  const send=useCallback(async(action:Parameters<ReadingController['send']>[0],seat?:number,note?:string)=>{const c=controller.current;if(!c)throw new Error('VISIT_ENDED');const epoch=identityEpoch.current,captured=activity.current;try{await c.send(action,seat,captured>acknowledgedActivity.current,note);if(epoch!==identityEpoch.current)throw new Error('UNAUTHENTICATED');acknowledgedActivity.current=Math.max(acknowledgedActivity.current,captured);}catch(e){if(epoch===identityEpoch.current)setError(note!==undefined?bookError(e):friendlyError(e));throw e;}},[]);

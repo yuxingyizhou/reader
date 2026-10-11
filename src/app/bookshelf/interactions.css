@@ -13,6 +13,6 @@
  .book-cover-stage:hover .book-cover::before{opacity:1}
 }
 @media(prefers-reduced-motion:reduce){
- .book-cover-stage .book-cover,.shelf-book:hover .book-cover{transform:none;transition:none}
- .book-cover-stage .book-cover::before{transition:none;background:linear-gradient(90deg,#00000028 0%,#ffffff35 2.5%,#ffffff00 5%,#00000010 7%,transparent 9%)}
+ .book-cover-stage .book-cover,.shelf-book:hover .book-cover{transition:none}
+ .book-cover-stage .book-cover::before{transition:none}
 }

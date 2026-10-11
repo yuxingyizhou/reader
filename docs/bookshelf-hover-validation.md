@@ -12,7 +12,7 @@ Inspected the actual delivered JavaScript and CSS of [Atharva's Shelf](https://r
 - Covers use 900px perspective; horizontal pointer position produces ±8° rotation and vertical position ±6° rotation.
 - A diagonal 115° soft-light reflection moves with the horizontal pointer, with an 18% fade on either side.
 
-Our implementation measures a stationary wrapper, clamps pointer values, updates CSS variables once per animation frame and cancels pending frames on leave, cancellation or unmount. It resets smoothly and supports genuine cover images and text fallbacks. Reduced-motion preference disables the rotations and lift; touch pointers do not initiate tilt. Keyboard detail opening and focus indication remain available.
+Our implementation measures a stationary wrapper, clamps pointer values, updates CSS variables once per animation frame and cancels pending frames on leave, cancellation or unmount. It resets smoothly and supports genuine cover images and text fallbacks. Reduced-motion preference cancels animated transitions while retaining direct mouse-controlled rotations, lift and reflection, matching the reference behavior. Touch pointers do not initiate tilt. Keyboard detail opening and focus indication remain available.
 
 ## Verification
 
