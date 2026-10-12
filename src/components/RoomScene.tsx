@@ -8,6 +8,8 @@ import * as THREE from 'three';
 import type { Avatar, Seat } from '../lib/types';
 import RoomFallback, { SeatButton } from './RoomFallback';
 import type { RoomSceneProps } from './RoomFallback';
+import { SoloSunroom, soloSeat } from './room/SoloSunroom';
+import SunroomEffects from './room/SunroomEffects';
 import './scene.css';
 
 export type { RoomSceneProps } from './RoomFallback';
@@ -20,7 +22,7 @@ const wood = '#a87951';
 const brass = '#b39661';
 
 function seatLayout(capacity: number): SeatLocation[] {
-  if (capacity === 1) return [{ seatNo: 1, position: [0.65, 0, 0.7], rotation: -0.15 }];
+  if (capacity === 1) return [soloSeat];
   const columns = Math.min(5, capacity);
   const rows = Math.ceil(capacity / columns);
   return Array.from({ length: capacity }, (_, i) => ({
@@ -315,17 +317,18 @@ function SceneLifecycle({ lowPower, locations, occupiedNos, onProject, onContext
   const { camera, size, invalidate, gl } = useThree();
   useEffect(() => {
     const ortho = camera as THREE.OrthographicCamera;
-    ortho.zoom = Math.min(size.width / (solo ? 11.8 : 17), size.height / (solo ? 9.8 : 12.9));
+    gl.toneMappingExposure = solo ? 1.04 : 1.12;
+    ortho.zoom = Math.min(size.width / (solo ? 10.6 : 17), size.height / (solo ? 8.9 : 12.9));
     ortho.position.set(12, 10.5, 14);
     ortho.lookAt(solo ? 0 : -0.2, 1.6, 0);
     ortho.updateProjectionMatrix(); ortho.updateMatrixWorld();
     onProject(locations.map(l => {
       const occupied = occupiedNos.includes(l.seatNo);
-      const p = new THREE.Vector3(l.position[0], occupied ? 2.47 : 1.84, l.position[2] + (occupied ? 0.02 : -0.12)).project(ortho);
+      const p = new THREE.Vector3(l.position[0], solo ? (occupied ? 3.0 : 2.3) : occupied ? 2.47 : 1.84, l.position[2] + (occupied ? 0.02 : -0.12)).project(ortho);
       return { seatNo: l.seatNo, x: (p.x + 1) * 50, y: (1 - p.y) * 50 };
     }));
     invalidate();
-  }, [camera, size.width, size.height, locations, occupiedNos, onProject, invalidate, solo]);
+  }, [camera, gl, size.width, size.height, locations, occupiedNos, onProject, invalidate, solo]);
 
   useEffect(() => {
     const lost = (event: Event) => { event.preventDefault(); onContextLoss(); };
@@ -371,17 +374,26 @@ export default function RoomScene(props: RoomSceneProps) {
       <Canvas
         className="mekuru-room-canvas"
         orthographic camera={{ position: [12, 10.5, 14], zoom: 45, near: 0.1, far: 80 }}
-        frameloop="demand" dpr={lowPower ? 1 : [1, 1.5]} shadows={!lowPower}
+        frameloop="demand" dpr={lowPower ? 1 : [1, 1.5]} shadows={lowPower ? false : { enabled: true, type: THREE.PCFShadowMap }}
         gl={{ antialias: !lowPower, alpha: true, powerPreference: lowPower ? 'low-power' : 'default' }}
-        onCreated={({ gl }) => { gl.setClearColor('#000000', 0); gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.12; gl.shadowMap.type = THREE.PCFShadowMap; }}
+        onCreated={({ gl }) => { gl.setClearColor('#000000', 0); gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = capacity === 1 ? 1.04 : 1.12; gl.shadowMap.type = THREE.PCFShadowMap; }}
       >
         <SceneLifecycle lowPower={lowPower} locations={locations} occupiedNos={occupiedNos} onProject={onProject} onContextLoss={onContextLoss} solo={capacity === 1} />
-        <ambientLight intensity={1.05} color="#fff0d7" />
-        <hemisphereLight intensity={1.1} color="#ffefd6" groundColor="#9b8569" />
-        <directionalLight position={[3, 8, 4]} intensity={2.5} color="#ffe7bd" castShadow={!lowPower} shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-camera-left={-9} shadow-camera-right={9} shadow-camera-top={8} shadow-camera-bottom={-8} shadow-camera-near={0.5} shadow-camera-far={30} shadow-bias={-0.0007} shadow-normalBias={0.035} shadow-radius={3} />
-        <directionalLight position={[-5, 4, 6]} intensity={0.5} color="#d9e4d3" />
-        <RoomArchitecture solo={capacity === 1} lowPower={lowPower} />
-        {locations.map(location => <Chair key={location.seatNo} location={location} seat={seats.find(s => s.seatNo === location.seatNo)} onSeat={onSeat} currentUserId={currentUserId} currentUserBookTint={currentUserBookTint} lowPower={lowPower} />)}
+        {capacity === 1 ? <>
+          <ambientLight intensity={0.5} color="#fff0d7" />
+          <hemisphereLight intensity={0.7} color="#fff0d4" groundColor="#a78e73" />
+          <directionalLight position={[1.5, 6, -2.1]} intensity={3.4} color="#ffe0a3" castShadow={!lowPower} shadow-mapSize-width={2048} shadow-mapSize-height={2048} shadow-camera-left={-6} shadow-camera-right={6} shadow-camera-top={6} shadow-camera-bottom={-6} shadow-camera-near={0.5} shadow-camera-far={25} shadow-bias={-0.0006} shadow-normalBias={0.025} shadow-radius={12} />
+          <directionalLight position={[3, 4, 6]} intensity={1.0} color="#fbe5c1" />
+          <SoloSunroom seat={seats.find(s => s.seatNo === 1)} onSeat={onSeat} currentUserId={currentUserId} currentUserBookTint={currentUserBookTint} lowPower={lowPower} />
+          <SunroomEffects lowPower={lowPower} />
+        </> : <>
+          <ambientLight intensity={1.05} color="#fff0d7" />
+          <hemisphereLight intensity={1.1} color="#ffefd6" groundColor="#9b8569" />
+          <directionalLight position={[3, 8, 4]} intensity={2.5} color="#ffe7bd" castShadow={!lowPower} shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-camera-left={-9} shadow-camera-right={9} shadow-camera-top={8} shadow-camera-bottom={-8} shadow-camera-near={0.5} shadow-camera-far={30} shadow-bias={-0.0007} shadow-normalBias={0.035} shadow-radius={3} />
+          <directionalLight position={[-5, 4, 6]} intensity={0.5} color="#d9e4d3" />
+          <RoomArchitecture solo={false} lowPower={lowPower} />
+          {locations.map(location => <Chair key={location.seatNo} location={location} seat={seats.find(s => s.seatNo === location.seatNo)} onSeat={onSeat} currentUserId={currentUserId} currentUserBookTint={currentUserBookTint} lowPower={lowPower} />)}
+        </>}
       </Canvas>
       <div role="group" aria-label="阅读座位">
         {locations.map((location, i) => {
