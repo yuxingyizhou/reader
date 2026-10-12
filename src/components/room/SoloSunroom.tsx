@@ -8,15 +8,15 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Avatar, Seat } from '../../lib/types';
 
-type Vec = [number, number, number];
+export type Vec = [number, number, number];
 type Finish = 'wood' | 'matte' | 'fabric' | 'fur';
-type Parts = Partial<Record<Finish, THREE.BufferGeometry>>;
+export type Parts = Partial<Record<Finish, THREE.BufferGeometry>>;
 const palette = { wood: '#ad8057', darkWood: '#76523b', cream: '#eee2cc', sage: '#889577', clay: '#b57b59', leaf: '#7d9160', ink: '#493b31' };
 const bookColors = ['#8d9675', '#ac8861', '#d0b88f', '#eee2c9', '#75836e', '#ba936f'];
 export const soloSeat = { seatNo: 1, position: [-0.3, 0, -0.4] as Vec, rotation: 0.48 };
 
 // Static objects share a draw call per finish, including their individual colors.
-class Model {
+export class Model {
   private parts: Record<Finish, THREE.BufferGeometry[]> = { wood: [], matte: [], fabric: [], fur: [] };
   add(geometry: THREE.BufferGeometry, color: string, finish: Finish = 'matte', position: Vec = [0, 0, 0], rotation: Vec = [0, 0, 0], scale: Vec = [1, 1, 1]) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
@@ -67,7 +67,7 @@ class Model {
   }
 }
 
-function makeTexture(kind: Finish | 'rug' | 'plaid' | 'view') {
+export function makeTexture(kind: Finish | 'rug' | 'plaid' | 'plaid-green' | 'view') {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 512;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas textures unavailable');
@@ -99,9 +99,9 @@ function makeTexture(kind: Finish | 'rug' | 'plaid' | 'view') {
       ctx.fillStyle = '#a6af90';
       for (let x = 28; x < size - 28; x += 112) for (let y = 28; y < size - 28; y += 112) if ((Math.floor(x / 112) + Math.floor(y / 112)) % 2 === 0) ctx.fillRect(x, y, 112, 112);
     }
-    if (kind === 'plaid') {
-      ctx.fillStyle = '#ca9a71'; ctx.fillRect(0, 0, size, size);
-      for (let i = 0; i < size; i += 48) { ctx.fillStyle = '#f0dbb1'; ctx.fillRect(i, 0, 5, size); ctx.fillRect(0, i, size, 5); ctx.fillStyle = '#9e775780'; ctx.fillRect(i + 9, 0, 2, size); ctx.fillRect(0, i + 9, size, 2); }
+    if (kind === 'plaid'||kind==='plaid-green') {
+      ctx.fillStyle = kind==='plaid-green'?'#9daa86':'#ca9a71'; ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < size; i += 48) { ctx.fillStyle = '#f0dbb1'; ctx.fillRect(i, 0, 5, size); ctx.fillRect(0, i, size, 5); ctx.fillStyle = kind==='plaid-green'?'#72816180':'#9e775780'; ctx.fillRect(i + 9, 0, 2, size); ctx.fillRect(0, i + 9, size, 2); }
     }
     if (kind !== 'matte' && kind !== 'fur') for (let x = 0; x < size; x += 8) for (let y = 0; y < size; y += 8) {
       ctx.strokeStyle = `rgba(90,75,50,${0.07 + rand() * 0.12})`; ctx.lineWidth = kind === 'fabric' ? 1.3 : 1.6;
@@ -115,7 +115,7 @@ function makeTexture(kind: Finish | 'rug' | 'plaid' | 'view') {
   return texture;
 }
 
-function useFinishes() {
+export function useFinishes() {
   const materials = useMemo(() => {
     const wood = makeTexture('wood'), fabric = makeTexture('fabric'), plaster = makeTexture('matte'), fur = makeTexture('fur');
     return {
@@ -128,12 +128,12 @@ function useFinishes() {
   useEffect(() => () => { Object.values(materials).forEach(m => { m.map?.dispose(); if (m.bumpMap !== m.map) m.bumpMap?.dispose(); m.dispose(); }); }, [materials]);
   return materials;
 }
-type Materials = ReturnType<typeof useFinishes>;
-function ModelMeshes({ parts, materials }: { parts: Parts; materials: Materials }) {
+export type Materials = ReturnType<typeof useFinishes>;
+export function ModelMeshes({ parts, materials }: { parts: Parts; materials: Materials }) {
   return <>{(Object.keys(parts) as Finish[]).map(finish => <mesh key={finish} geometry={parts[finish]} material={materials[finish]} dispose={null} castShadow receiveShadow />)}</>;
 }
 
-function addShelf(m: Model, origin: Vec, width: number, height: number, rotation = 0, rows = 4) {
+export function addShelf(m: Model, origin: Vec, width: number, height: number, rotation = 0, rows = 4) {
   const local = new Model();
   local.box([width, height, 0.12], [0, height / 2, -0.22], palette.darkWood);
   for (const side of [-1, 1]) local.box([0.13, height + 0.06, 0.64], [side * width / 2, height / 2, 0], palette.wood);
@@ -167,7 +167,7 @@ function addShelf(m: Model, origin: Vec, width: number, height: number, rotation
 }
 
 // Use a separate helper to preserve all vertex colors when merging subassemblies.
-function append(m: Model, parts: Parts, origin: Vec, rotation: Vec = [0, 0, 0], scale: Vec = [1, 1, 1]) {
+export function append(m: Model, parts: Parts, origin: Vec, rotation: Vec = [0, 0, 0], scale: Vec = [1, 1, 1]) {
   for (const finish of Object.keys(parts) as Finish[]) {
     m.add(parts[finish]!, '#fff', finish, origin, rotation, scale);
   }
@@ -185,7 +185,7 @@ function leaf(m: Model, position: Vec, size: Vec, color: string, rotation: Vec) 
   append(m, local.build(), position, rotation);
 }
 
-function plant(m: Model, origin: Vec, scale = 1, trailing = false) {
+export function plant(m: Model, origin: Vec, scale = 1, trailing = false) {
   const local = new Model();
   local.cylinder([0, 0.18, 0], 0.19, 0.34, '#c29b72', 'matte', 0.25);
   local.cylinder([0, 0.365, 0], 0.205, 0.025, '#6b5740', 'matte');
@@ -209,7 +209,7 @@ function plant(m: Model, origin: Vec, scale = 1, trailing = false) {
   append(m, local.build(), origin, [0, 0, 0], [scale, scale, scale]);
 }
 
-function arch(radius: number, bottom: number, spring: number, cx = 0) {
+export function arch(radius: number, bottom: number, spring: number, cx = 0) {
   const shape = new THREE.Shape(); shape.moveTo(cx - radius, bottom); shape.lineTo(cx + radius, bottom); shape.lineTo(cx + radius, spring);
   shape.absarc(cx, spring, radius, 0, Math.PI, false); shape.lineTo(cx - radius, bottom); return shape;
 }
@@ -327,7 +327,7 @@ function roomModel() {
   return m.build();
 }
 
-function TexturedRug() {
+export function TexturedRug() {
   const map = useMemo(() => makeTexture('rug'), []);
   const pile = useMemo(() => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(-0.025, 0, 0), new THREE.Vector3(0, 0.032, 0.014), new THREE.Vector3(0.025, 0, 0)]), 6, 0.015, 5, false), []);
   const tufts = useRef<THREE.InstancedMesh>(null);
@@ -384,7 +384,7 @@ function SoftFibers({ surfaces, fox = false }: { surfaces: FuzzSurface[]; fox?: 
 
 const sleepingFur: FuzzSurface[] = [{ position: [-1.05, 0.18, 0.85], radii: [0.36, 0.17, 0.24], color: '#dfc9ab', count: 4500 }, { position: [-0.78, 0.19, 0.96], radii: [0.19, 0.17, 0.18], color: '#e9dbc2', count: 3000, face: true }];
 
-function UpholsteryNap({ surface }: { surface: THREE.BufferGeometry }) {
+export function UpholsteryNap({ surface }: { surface: THREE.BufferGeometry }) {
   const mesh = useRef<THREE.InstancedMesh>(null), count = 22000;
   const geometry = useMemo(() => new THREE.ConeGeometry(0.0018, 0.014, 3, 1, true), []);
   useEffect(() => {
@@ -415,7 +415,7 @@ function UpholsteryNap({ surface }: { surface: THREE.BufferGeometry }) {
   return <instancedMesh ref={mesh} args={[geometry, undefined, count]} receiveShadow><meshPhysicalMaterial roughness={1} sheen={1} sheenColor="#d9dbc3" sheenRoughness={1} /></instancedMesh>;
 }
 
-function GroundContact() {
+export function GroundContact() {
   const texture = useMemo(() => {
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
     const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('Canvas textures unavailable');
@@ -450,7 +450,7 @@ export function SoloSunroom(props: SoloSeatProps) {
   </group>;
 }
 
-function chairModel() {
+function chairModel(cream = false) {
   const m = new Model();
   for (const x of [-0.49, 0.49]) for (const z of [-0.34, 0.38]) m.cylinder([x, 0.17, z], 0.065, 0.32, '#94704b');
   m.cushion([1.32, 0.40, 1.23], [0, 0.47, 0.015], '#849171');
@@ -461,10 +461,15 @@ function chairModel() {
   // Upholstery piping follows the cushion edges instead of drawing flat lines on them.
   m.tube([[-0.43, 0.82, 0.49], [0, 0.83, 0.55], [0.43, 0.82, 0.49]], 0.012, '#84906f', 'fabric');
   for (const side of [-1, 1]) m.tube([[side * 0.65, 1.07, -0.39], [side * 0.65, 1.1, 0.08], [side * 0.65, 1.03, 0.56]], 0.012, '#758460', 'fabric');
-  return m.build();
+  const parts = m.build();
+  if (cream && parts.fabric) {
+    const colors = parts.fabric.getAttribute('color'), target = new THREE.Color('#d8cbb0');
+    for (let i = 0; i < colors.count; i++) colors.setXYZ(i, target.r, target.g, target.b);
+  }
+  return parts;
 }
 
-function clothGeometry() {
+export function clothGeometry() {
   const g = new THREE.PlaneGeometry(0.82, 0.94, 28, 28), pos = g.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
     const u = (pos.getX(i) + 0.41) / 0.82, v = (pos.getY(i) + 0.47) / 0.94;
@@ -476,7 +481,8 @@ function clothGeometry() {
 }
 
 function plushModel(avatar: Avatar, head: boolean) {
-  const m = new Model(), fox = avatar === 'fox', fur = fox ? '#efe2ce' : '#aa876a', cream = '#f1e2c6';
+  const m = new Model(), fox = avatar === 'fox', bear=avatar==='bear', panda=avatar==='panda', sheep=avatar==='sheep', dog=avatar==='dog', rabbit=avatar==='rabbit';
+  const fur = bear ? '#aa876a' : '#efe2ce', cream = '#f1e2c6', sweater=fox||rabbit?'#bd8b59':panda||bear?'#879276':dog?'#c7b591':'#ba9166';
   if (head) {
     const head = new THREE.SphereGeometry(1, 48, 32), pos = head.getAttribute('position'), colors = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) { const patch = fox && pos.getX(i) < -0.20 && pos.getY(i) > 0.13 && pos.getZ(i) > 0.20; const c = new THREE.Color(patch ? '#caa276' : fur); colors.set([c.r, c.g, c.b], i * 3); }
@@ -488,7 +494,10 @@ function plushModel(avatar: Avatar, head: boolean) {
         m.add(new THREE.ExtrudeGeometry(ear, { depth: 0.10, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 4, curveSegments: 12 }), '#d7b58c', 'fur', [side * 0.275, 0.285, -0.035], [0, 0, side * -0.24], [0.83, 0.83, 0.83]);
         m.ball([side * 0.275, 0.34, 0.077], [0.053, 0.07, 0.012], '#d9ad99');
       }
-      else { m.ball([side * 0.275, 0.265, -0.03], [0.125, 0.14, 0.075], fur, 'fur'); m.ball([side * 0.275, 0.265, 0.04], [0.065, 0.075, 0.015], '#d5b28e'); }
+      else if(rabbit){m.ball([side*.15,.48,-.045],[.088,.28,.09],fur,'fur',[0,0,side*-.10]);m.ball([side*.15,.49,.035],[.040,.20,.014],'#d9bca8');}
+      else if(dog){m.ball([side*.35,.02,-.015],[.15,.23,.115],'#c9a075','fur',[0,0,side*.15]);}
+      else { m.ball([side * (panda?.31:.275), panda?.34:.265, -0.03], [0.125, 0.14, 0.075], panda?'#36362f':fur, 'fur'); if(!panda&&!sheep)m.ball([side * 0.275, 0.265, 0.04], [0.065, 0.075, 0.015], '#d5b28e'); }
+      if(panda)m.ball([side*.15,.025,.311],[.10,.13,.034],'#36362f','fur',[0,0,side*-.30]);
       m.ball([side * 0.14, 0.010, 0.333], [0.039, 0.043, 0.015], '#513a2b');
       m.ball([side * 0.14 + 0.010, 0.025, 0.348], [0.008, 0.009, 0.003], '#fff2d9');
       m.ball([side * 0.235, -0.075, 0.294], [0.036, 0.013, 0.004], '#dcb49e');
@@ -498,13 +507,14 @@ function plushModel(avatar: Avatar, head: boolean) {
     m.add(new THREE.ExtrudeGeometry(nose, { depth: 0.008, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.003, bevelSegments: 2 }), '#b5856a', 'matte', [0, -0.083, 0.36]);
     m.tube([[0, -0.106, 0.363], [0, -0.122, 0.364], [-0.019, -0.129, 0.359]], 0.003, '#ad8a6d');
     m.tube([[0, -0.122, 0.364], [0.012, -0.130, 0.359], [0.020, -0.125, 0.356]], 0.003, '#ad8a6d');
+    if(sheep){for(let i=0;i<90;i++){const y=1-2*(i+.5)/90,a=i*2.4,r=Math.sqrt(1-y*y),z=Math.sin(a)*r;if(z>.48&&y<.45)continue;m.ball([Math.cos(a)*.42*r,y*.38,z*.35],[.067,.067,.063],'#f2e7d1','fur');}for(const side of [-1,1])m.ball([side*.37,-.045,.035],[.15,.085,.08],'#d3b491','fur',[0,0,side*.15]);}
   } else {
-    m.ball([0, 1.08, 0.10], [0.37, 0.34, 0.31], fox ? '#bd8b59' : '#879276', 'fabric');
-    m.cylinder([0, 1.32, 0.09], 0.24, 0.10, fox ? '#c99b67' : '#9ca386', 'fabric');
+    m.ball([0, 1.08, 0.10], [0.37, 0.34, 0.31], sweater, 'fabric');
+    m.cylinder([0, 1.32, 0.09], 0.24, 0.10, sweater, 'fabric');
     for (let i = 0; i < 17; i++) { const a = i * Math.PI * 2 / 17; m.tube([[Math.cos(a) * 0.255, 1.31, 0.09 + Math.sin(a) * 0.255], [Math.cos(a) * 0.27, 1.35, 0.09 + Math.sin(a) * 0.27], [Math.cos(a) * 0.255, 1.37, 0.09 + Math.sin(a) * 0.255]], 0.012, fox ? '#d4a879' : '#a3ab8c', 'fabric'); }
     for (const side of [-1, 1]) {
       m.ball([side * 0.23, 0.86, 0.43], [0.14, 0.13, 0.17], cream, 'fur', [-0.3, 0, side * -0.08]);
-      m.ball([side * 0.32, 1.12, 0.32], [0.13, 0.18, 0.13], fox ? '#c49563' : '#879276', 'fabric', [-0.65, 0, side * 0.15]);
+      m.ball([side * 0.32, 1.12, 0.32], [0.13, 0.18, 0.13], sweater, 'fabric', [-0.65, 0, side * 0.15]);
       m.ball([side * 0.29, 1.17, 0.51], [0.09, 0.075, 0.08], cream, 'fur');
     }
     if (fox) m.ball([0.36, 0.78, -0.07], [0.15, 0.28, 0.19], fur, 'fur', [0, 0, -0.6]);
@@ -512,15 +522,16 @@ function plushModel(avatar: Avatar, head: boolean) {
   return m.build();
 }
 
-function PlushReader({ seat, lowPower, materials, tint }: { seat: Seat; lowPower: boolean; materials: Materials; tint?: string }) {
+export function PlushReader({ seat, lowPower, materials, tint }: { seat: Seat; lowPower: boolean; materials: Materials; tint?: string }) {
   const head = useRef<THREE.Group>(null), breathing = useRef<THREE.Group>(null), page = useRef<THREE.Group>(null);
   const resting = seat.state !== 'reading';
   const headParts = useMemo(() => plushModel(seat.avatar, true), [seat.avatar]), bodyParts = useMemo(() => plushModel(seat.avatar, false), [seat.avatar]);
-  const book = useMemo(() => { const m = new Model(); for (const side of [-1, 1]) { m.box([0.29, 0.023, 0.48], [side * 0.145, 0, 0], tint || '#77866a', 'matte', 0.008, [0, 0, side * 0.12]); m.box([0.26, 0.035, 0.45], [side * 0.145, 0.026, 0], '#f3e7cd', 'matte', 0.004, [0, 0, side * 0.12]); for (let i = 0; i < 7; i++) m.box([0.19, 0.001, 0.007], [side * 0.145, 0.062, -0.16 + i * 0.045], '#bdad8e', 'matte', 0); } m.box([0.025, 0.04, 0.48], [0, 0, 0], tint || '#77866a', 'matte', 0.008); return m.build(); }, [tint]);
+  const bookColor=tint||(seat.avatar==='dog'?'#b8795d':'#77866a');
+  const book = useMemo(() => { const m = new Model(); for (const side of [-1, 1]) { m.box([0.29, 0.023, 0.48], [side * 0.145, 0, 0], bookColor, 'matte', 0.008, [0, 0, side * 0.12]); m.box([0.26, 0.035, 0.45], [side * 0.145, 0.026, 0], '#f3e7cd', 'matte', 0.004, [0, 0, side * 0.12]); for (let i = 0; i < 7; i++) m.box([0.19, 0.001, 0.007], [side * 0.145, 0.062, -0.16 + i * 0.045], '#bdad8e', 'matte', 0); } m.box([0.025, 0.04, 0.48], [0, 0, 0], bookColor, 'matte', 0.008); return m.build(); }, [bookColor]);
   useEffect(() => () => Object.values(headParts).forEach(g => g?.dispose()), [headParts]);
   useEffect(() => () => Object.values(bodyParts).forEach(g => g?.dispose()), [bodyParts]);
   useEffect(() => () => Object.values(book).forEach(g => g?.dispose()), [book]);
-  const fur = useMemo<FuzzSurface[]>(() => [{ position: [0, 0, 0], radii: [0.43, 0.39, 0.36], color: seat.avatar === 'fox' ? '#efe2ce' : '#aa876a', count: 14000, face: true }], [seat.avatar]);
+  const fur = useMemo<FuzzSurface[]>(() => [{ position: [0, 0, 0], radii: [0.43, 0.39, 0.36], color: seat.avatar === 'bear' ? '#aa876a' : '#efe2ce', count: 14000, face: true }], [seat.avatar]);
   useFrame(({ clock }) => {
     if (lowPower || document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const t = clock.elapsedTime + seat.seatNo * 1.77;
@@ -536,17 +547,19 @@ function PlushReader({ seat, lowPower, materials, tint }: { seat: Seat; lowPower
   </group>;
 }
 
-function SoloArmchair({ seat, onSeat, currentUserId, lowPower, currentUserBookTint, materials }: SoloSeatProps & { materials: Materials }) {
-  const parts = useMemo(chairModel, []), plaid = useMemo(() => makeTexture('plaid'), []), [hover, setHover] = useState(false);
+export function SoloArmchair({ seat, onSeat, currentUserId, lowPower, currentUserBookTint, materials, location = soloSeat, cream = false, scale = 1.28 }: SoloSeatProps & { materials: Materials; location?: { seatNo: number; position: Vec; rotation: number }; cream?: boolean; scale?: number }) {
+  const parts = useMemo(() => chairModel(cream), [cream]), plaid = useMemo(() => makeTexture(cream?'plaid-green':'plaid'), [cream]), [hover, setHover] = useState(false);
   const blanket = useMemo(clothGeometry, []), pillow = useMemo(() => new RoundedBoxGeometry(0.48, 0.50, 0.20, 4, 0.09), []);
   const mine = seat?.userId === currentUserId && !!seat;
   useEffect(() => () => { Object.values(parts).forEach(g => g?.dispose()); plaid.dispose(); blanket.dispose(); pillow.dispose(); }, [parts, plaid, blanket, pillow]);
   const over = (e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); if (!seat) setHover(true); };
-  return <group position={soloSeat.position} rotation={[0, soloSeat.rotation, 0]} scale={1.28} onPointerOver={over} onPointerOut={() => setHover(false)} onClick={e => { e.stopPropagation(); if (!seat) onSeat(1); }}>
+  return <group name={`seat-${location.seatNo}`} position={location.position} rotation={[0, location.rotation, 0]} scale={scale}>
+    {/* Raycast the chair envelope, never tens of thousands of individual fibres. */}
+    <mesh visible={false} position={[0,.9,0]} onPointerOver={over} onPointerOut={()=>setHover(false)} onClick={e=>{e.stopPropagation();if(!seat)onSeat(location.seatNo);}}><boxGeometry args={[1.75,1.8,1.5]}/><meshBasicMaterial/></mesh>
     <ModelMeshes parts={parts} materials={materials} />
     {parts.fabric && <UpholsteryNap surface={parts.fabric} />}
-    <mesh geometry={blanket} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.03} roughness={1} side={THREE.DoubleSide} /></mesh>
-    <mesh geometry={pillow} position={[-0.32, 1.25, -0.02]} rotation={[-0.17, 0, 0.11]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.025} roughness={1} /></mesh>
+    <mesh geometry={blanket} scale={[cream?-1:1,1,1]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.03} roughness={1} side={THREE.DoubleSide} /></mesh>
+    <mesh geometry={pillow} position={[cream?0.32:-0.32, 1.25, -0.02]} rotation={[-0.17, 0, cream?-0.11:0.11]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.025} roughness={1} /></mesh>
     <mesh position={[0, 0.023, 0.07]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.89, 0.92, 48]} /><meshBasicMaterial color={mine ? '#69865f' : '#a6b394'} transparent opacity={mine ? 0.46 : hover ? 0.44 : 0} depthWrite={false} /></mesh>
     {seat ? <PlushReader seat={seat} lowPower={lowPower} materials={materials} tint={mine ? currentUserBookTint : undefined} /> : <mesh position={[0.05, 0.91, 0.19]} rotation={[0, 0.18, 0]}><boxGeometry args={[0.33, 0.055, 0.42]} /><meshStandardMaterial color="#ad8e69" roughness={1} /></mesh>}
   </group>;

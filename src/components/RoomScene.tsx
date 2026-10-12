@@ -9,12 +9,13 @@ import type { Avatar, Seat } from '../lib/types';
 import RoomFallback, { SeatButton } from './RoomFallback';
 import type { RoomSceneProps } from './RoomFallback';
 import { SoloSunroom, soloSeat } from './room/SoloSunroom';
+import { SharedSunroom, duoSeats, groupSeats } from './room/SharedSunroom';
 import SunroomEffects from './room/SunroomEffects';
 import './scene.css';
 
 export type { RoomSceneProps } from './RoomFallback';
 type Vec = [number, number, number];
-type SeatLocation = { seatNo: number; position: Vec; rotation: number };
+type SeatLocation = { seatNo: number; position: Vec; rotation: number; labelHeight?: number; readerX?: number; scale?: number };
 type SeatProjection = { seatNo: number; x: number; y: number };
 
 const bookColors = ['#728579', '#b7775b', '#ddc392', '#87959a', '#8d7867', '#caa583', '#576c67'];
@@ -23,6 +24,8 @@ const brass = '#b39661';
 
 function seatLayout(capacity: number): SeatLocation[] {
   if (capacity === 1) return [soloSeat];
+  if (capacity === 2) return duoSeats;
+  if (capacity === 6) return groupSeats;
   const columns = Math.min(5, capacity);
   const rows = Math.ceil(capacity / columns);
   return Array.from({ length: capacity }, (_, i) => ({
@@ -313,22 +316,26 @@ function RoomArchitecture({ solo, lowPower }: { solo: boolean; lowPower: boolean
   </group>;
 }
 
-function SceneLifecycle({ lowPower, locations, occupiedNos, onProject, onContextLoss, solo }: { lowPower: boolean; locations: SeatLocation[]; occupiedNos: number[]; onProject: (p: SeatProjection[]) => void; onContextLoss: () => void; solo: boolean }) {
+function SceneLifecycle({ lowPower, locations, seats, onProject, onContextLoss, capacity }: { lowPower: boolean; locations: SeatLocation[]; seats: Seat[]; onProject: (p: SeatProjection[]) => void; onContextLoss: () => void; capacity: number }) {
   const { camera, size, invalidate, gl } = useThree();
   useEffect(() => {
     const ortho = camera as THREE.OrthographicCamera;
-    gl.toneMappingExposure = solo ? 1.04 : 1.12;
-    ortho.zoom = Math.min(size.width / (solo ? 10.6 : 17), size.height / (solo ? 8.9 : 12.9));
+    const solo=capacity===1, shared=capacity===2||capacity===6;
+    gl.toneMappingExposure = solo||shared ? 1.04 : 1.12;
+    const span=solo?[10.6,8.9]:capacity===2?[12.2,9.7]:capacity===6?[14.2,11.0]:[17,12.9];
+    ortho.zoom = Math.min(size.width/span[0],size.height/span[1]);
     ortho.position.set(12, 10.5, 14);
-    ortho.lookAt(solo ? 0 : -0.2, 1.6, 0);
+    ortho.lookAt(solo||shared ? 0 : -0.2, shared?1.85:1.6, 0);
     ortho.updateProjectionMatrix(); ortho.updateMatrixWorld();
     onProject(locations.map(l => {
-      const occupied = occupiedNos.includes(l.seatNo);
-      const p = new THREE.Vector3(l.position[0], solo ? (occupied ? 3.0 : 2.3) : occupied ? 2.47 : 1.84, l.position[2] + (occupied ? 0.02 : -0.12)).project(ortho);
+      const occupant=seats.find(s=>s.seatNo===l.seatNo),occupied=!!occupant;
+      const height=(l.labelHeight!==undefined?l.labelHeight-(occupied?0:.38):solo?(occupied?3.0:2.3):occupied?2.47:1.84)+(occupant?.avatar==='rabbit'?.48:0);
+      const offset=occupied?(l.readerX||0)*(l.scale||1):0;
+      const p = new THREE.Vector3(l.position[0]+Math.cos(l.rotation)*offset, height, l.position[2]-Math.sin(l.rotation)*offset+(occupied ? 0.02 : -0.12)).project(ortho);
       return { seatNo: l.seatNo, x: (p.x + 1) * 50, y: (1 - p.y) * 50 };
     }));
     invalidate();
-  }, [camera, gl, size.width, size.height, locations, occupiedNos, onProject, invalidate, solo]);
+  }, [camera, gl, size.width, size.height, locations, seats, onProject, invalidate, capacity]);
 
   useEffect(() => {
     const lost = (event: Event) => { event.preventDefault(); onContextLoss(); };
@@ -362,7 +369,6 @@ class SceneBoundary extends Component<{ children: ReactNode; fallback: ReactNode
 export default function RoomScene(props: RoomSceneProps) {
   const { seats, capacity, onSeat, lowPower, currentUserId, currentUserBookTint } = props;
   const locations = useMemo(() => seatLayout(capacity), [capacity]);
-  const occupiedNos = useMemo(() => seats.map(seat => seat.seatNo), [seats]);
   const [projections, setProjections] = useState<SeatProjection[]>([]);
   const [contextLost, setContextLost] = useState(false);
   const onProject = useCallback((positions: SeatProjection[]) => setProjections(positions), []);
@@ -378,13 +384,13 @@ export default function RoomScene(props: RoomSceneProps) {
         gl={{ antialias: !lowPower, alpha: true, powerPreference: lowPower ? 'low-power' : 'default' }}
         onCreated={({ gl }) => { gl.setClearColor('#000000', 0); gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = capacity === 1 ? 1.04 : 1.12; gl.shadowMap.type = THREE.PCFShadowMap; }}
       >
-        <SceneLifecycle lowPower={lowPower} locations={locations} occupiedNos={occupiedNos} onProject={onProject} onContextLoss={onContextLoss} solo={capacity === 1} />
-        {capacity === 1 ? <>
+        <SceneLifecycle lowPower={lowPower} locations={locations} seats={seats} onProject={onProject} onContextLoss={onContextLoss} capacity={capacity} />
+        {capacity === 1||capacity === 2||capacity === 6 ? <>
           <ambientLight intensity={0.5} color="#fff0d7" />
           <hemisphereLight intensity={0.7} color="#fff0d4" groundColor="#a78e73" />
           <directionalLight position={[1.5, 6, -2.1]} intensity={3.4} color="#ffe0a3" castShadow={!lowPower} shadow-mapSize-width={2048} shadow-mapSize-height={2048} shadow-camera-left={-6} shadow-camera-right={6} shadow-camera-top={6} shadow-camera-bottom={-6} shadow-camera-near={0.5} shadow-camera-far={25} shadow-bias={-0.0006} shadow-normalBias={0.025} shadow-radius={12} />
           <directionalLight position={[3, 4, 6]} intensity={1.0} color="#fbe5c1" />
-          <SoloSunroom seat={seats.find(s => s.seatNo === 1)} onSeat={onSeat} currentUserId={currentUserId} currentUserBookTint={currentUserBookTint} lowPower={lowPower} />
+          {capacity===1?<SoloSunroom seat={seats.find(s => s.seatNo === 1)} onSeat={onSeat} currentUserId={currentUserId} currentUserBookTint={currentUserBookTint} lowPower={lowPower} />:<SharedSunroom key={capacity} capacity={capacity} seats={seats} onSeat={onSeat} currentUserId={currentUserId} currentUserBookTint={currentUserBookTint} lowPower={lowPower}/>}
           <SunroomEffects lowPower={lowPower} />
         </> : <>
           <ambientLight intensity={1.05} color="#fff0d7" />

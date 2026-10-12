@@ -69,7 +69,17 @@ export function useReading(){
   return()=>{clearInterval(timer);clearInterval(turns);if(blurTimer)clearTimeout(blurTimer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('blur',blur);window.removeEventListener('focus',focus);window.removeEventListener('pointerdown',input);window.removeEventListener('keydown',input);window.removeEventListener('online',online);};
  },[visitId,send]);
  async function leave(note:string){const epoch=identityEpoch.current;setBusy(true);try{let seconds=0;const c=controller.current;if(c?.value.snapshot?.visit){await send('leave',undefined,note);seconds=c.value.snapshot?.visitSeconds||0;}else{const v=lastVisit.current;if(!v)throw new Error('VISIT_ENDED');const ended=await readingApi.command(v.id,v.epoch,v.seq+1,'leave',undefined,false,note);seconds=ended.visitSeconds;}if(epoch!==identityEpoch.current)throw new Error('UNAUTHENTICATED');clearReading();await reload();if(epoch!==identityEpoch.current)throw new Error('UNAUTHENTICATED');return seconds;}catch(e){if(epoch===identityEpoch.current)setError(bookError(e));throw e;}finally{if(epoch===identityEpoch.current)setBusy(false);}}
- async function create(name:string,visibility:'public'|'invite'){setBusy(true);try{await initialize();const room=await readingApi.create(name,visibility);await reload();return room;}catch(e){setError(friendlyError(e));}finally{setBusy(false);}}
- async function updateProfile(nickname:string,avatar:string){const epoch=identityEpoch.current;const profile=await readingApi.profile(nickname,avatar);if(epoch!==identityEpoch.current)return;setIdentity(v=>v?{...v,profile}:v);resetIdentity();await reload();}
- return {identity,rooms,myRooms,summary,reading,busy,error,setError,takeover,setTakeover,bookRequest,setBookRequest,open,send,leave,reload,create,updateProfile,clearReading,setWritingNote:(value:boolean)=>writingNote.current=value,setPageSound:(enabled:boolean)=>sound.current=enabled};
+ async function create(name:string,visibility:'public'|'invite',capacity:number){setBusy(true);try{await initialize();const room=await readingApi.create(name,visibility,capacity);await reload();return room;}catch(e){setError(friendlyError(e));}finally{setBusy(false);}}
+ async function resizeRoom(capacity:number){
+  const c=controller.current,s=c?.value.snapshot;if(!c||!s)throw new Error('VISIT_ENDED');
+  const epoch=identityEpoch.current,token=generation.current;setBusy(true);
+  try{
+   await readingApi.room(s.room.id,s.room.visibility,s.room.name,capacity);
+   const updated=await readingApi.snapshot(s.room.id);
+   if(epoch!==identityEpoch.current||token!==generation.current)throw new Error('UNAUTHENTICATED');
+   c.resync(updated);await reload();
+  }finally{if(epoch===identityEpoch.current)setBusy(false);}
+ }
+ async function updateProfile(nickname:string,avatar:string){const epoch=identityEpoch.current;const profile=await readingApi.profile(nickname,avatar);if(epoch!==identityEpoch.current)return;setIdentity(v=>v?{...v,profile}:v);resetIdentity();await reload();const c=controller.current,s=c?.value.snapshot;if(c&&s){const updated=await readingApi.snapshot(s.room.id);if(epoch===identityEpoch.current&&c===controller.current)c.resync(updated);}}
+ return {identity,rooms,myRooms,summary,reading,busy,error,setError,takeover,setTakeover,bookRequest,setBookRequest,open,send,leave,reload,create,resizeRoom,updateProfile,clearReading,setWritingNote:(value:boolean)=>writingNote.current=value,setPageSound:(enabled:boolean)=>sound.current=enabled};
 }

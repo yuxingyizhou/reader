@@ -1,4 +1,5 @@
-export type Avatar = 'fox' | 'bear';
+import type {Avatar} from './avatars';
+export type {Avatar} from './avatars';
 export type ReadingState = 'reading' | 'resting' | 'prompt';
 export type Room = { id: string; name: string; capacity: number; visibility: 'public' | 'invite' | 'private'; ownerId: string | null; occupied: number };
 export type Seat = { seatNo: number; userId: string; nickname: string; avatar: Avatar; state: ReadingState; leaseUntil: string };

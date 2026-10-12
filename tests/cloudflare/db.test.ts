@@ -6,10 +6,10 @@ import {SerialQueue} from '../../src/server/cloudflare/queue';
 describe('real D1 transactions',()=>{
  let h:Awaited<ReturnType<typeof createHarness>>;
  beforeAll(async()=>{h=await createHarness();});afterAll(async()=>{await h?.dispose();});
- it('replays migrations without duplicating the default ten-seat room',async()=>{
+ it('replays migrations without duplicating the default six-seat room',async()=>{
   await h.migrate();
   const rooms=await read<{capacity:number}>(h.db,{sql:'SELECT capacity FROM rooms WHERE id=?',params:['00000000-0000-4000-8000-000000000001']});
-  expect(rooms).toEqual([{capacity:10}]);
+  expect(rooms).toEqual([{capacity:6}]);
  });
  it('binds text without treating it as SQL',async()=>{
   const input="x'; DROP TABLE rooms;--";

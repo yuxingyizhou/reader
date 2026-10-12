@@ -8,6 +8,7 @@ import {canonical,checkedReceipt} from './receipts';
 import {creditStatements} from './ledger';
 import {rateStatement} from './rate-limits';
 import {MIN_READING_SECONDS} from '../../lib/reading-policy';
+import {avatars} from '../../lib/avatars';
 export async function write(db:D1Database,statements:Statement[],base?:number){if(statements.length)await commit(db,{scope:'business',version:base??await version(db,'business'),statements,result:null,events:[]});}
 async function profile(db:D1Database,id:string):Promise<Profile>{const p=await one<Profile>(db,"SELECT id,nickname,avatar,(SELECT COALESCE(SUM(seconds),0) FROM daily_totals WHERE user_id=profiles.id) AS totalSeconds FROM profiles WHERE id=?",[id]);if(!p)fail('PROFILE_REQUIRED');return p;}
 export async function bootstrapProfile(db:D1Database,actor:Actor,now:number):Promise<Bootstrap>{
@@ -26,17 +27,29 @@ export async function executeReading(db:D1Database,actor:Actor,input:ApiRequest,
  const event=(r:string,e:RoomEvent['event']='snapshot_changed')=>onEvents?.([{roomId:r,event:e,serverNow:iso(now)}]);
  if(method==='bootstrap_profile')return bootstrapProfile(db,actor,now);
  if(method==='list_open_rooms'||method==='list_my_rooms'){
-  const rows=await read<RoomRow&{occupied:number}>(db,{sql:`SELECT r.*,(SELECT COUNT(*) FROM reading_visits v WHERE v.room_id=r.id AND v.ended_at IS NULL AND v.lease_until>? AND NOT(v.state='resting' AND v.rest_started_at+300000<=?) AND NOT(v.state='prompt' AND v.idle_prompt_at+900000<=?)) AS occupied FROM rooms r WHERE ${method==='list_open_rooms'?"r.visibility='public'":"r.owner_id=? AND r.capacity>1"} ORDER BY r.created_at,r.id`,params:method==='list_open_rooms'?[now,now,now]:[now,now,now,actor.userId]});return rows.map(r=>publicRoom(r,r.occupied));
+  // Retire the old ten-seat option only when no live occupant would lose a seat.
+  // Existing visits can finish normally, then the same room becomes six-seat.
+  const legacy=await read<RoomRow>(db,{sql:"SELECT * FROM rooms WHERE capacity=10 AND (visibility='public' OR owner_id=?)",params:[actor.userId]});
+  // One lookup regardless of room count: D1's free request query budget is small.
+  const highSeats=legacy.length?await read<VisitRow>(db,{sql:'SELECT * FROM reading_visits WHERE ended_at IS NULL AND seat_no>6 AND room_id IN (SELECT value FROM json_each(?))',params:[JSON.stringify(legacy.map(r=>r.id))]}):[];
+  const held=new Set(highSeats.filter(v=>maintained(v,now).ended_at===null).map(v=>v.room_id));
+  const retired=legacy.filter(r=>!held.has(r.id)).map(r=>r.id);
+  if(retired.length){await persist([statement('UPDATE rooms SET capacity=6 WHERE id IN (SELECT value FROM json_each(?))',JSON.stringify(retired))]);retired.forEach(id=>event(id));}
+  const rows=await read<RoomRow&{occupied:number}>(db,{sql:`SELECT r.*,(SELECT COUNT(*) FROM reading_visits v WHERE v.room_id=r.id AND v.ended_at IS NULL AND v.lease_until>? AND NOT(v.state='resting' AND v.rest_started_at+300000<=?) AND NOT(v.state='prompt' AND v.idle_prompt_at+900000<=?)) AS occupied FROM rooms r WHERE ${method==='list_open_rooms'?"r.visibility='public' AND r.capacity IN (2,6)":"r.owner_id=? AND r.capacity>1"} ORDER BY r.created_at,r.id`,params:method==='list_open_rooms'?[now,now,now]:[now,now,now,actor.userId]});return rows.map(r=>publicRoom(r,r.occupied));
  }
  if(method==='reading_summary'){const days=await read<{day:string;seconds:number}>(db,{sql:'SELECT day,seconds FROM daily_totals WHERE user_id=? ORDER BY day DESC LIMIT 366',params:[actor.userId]});return {totalSeconds:(await profile(db,actor.userId)).totalSeconds,todaySeconds:days.find(d=>d.day===splitShanghai(now,now+1)[0].day)?.seconds||0,days} satisfies Summary;}
  if(method==='update_profile'){
-  if(typeof a.p_nickname!=='string'||!a.p_nickname.trim()||Array.from(a.p_nickname.trim()).length>24)fail('INVALID_NICKNAME');if(!['fox','bear'].includes(String(a.p_avatar)))fail('INVALID_INPUT');
-  await persist([statement('UPDATE profiles SET nickname=?,avatar=? WHERE id=?',a.p_nickname.trim(),a.p_avatar,actor.userId)]);return profile(db,actor.userId);
+  if(typeof a.p_nickname!=='string'||!a.p_nickname.trim()||Array.from(a.p_nickname.trim()).length>24)fail('INVALID_NICKNAME');if(!avatars.some(v=>v.id===a.p_avatar))fail('INVALID_INPUT');
+  await persist([statement('UPDATE profiles SET nickname=?,avatar=? WHERE id=?',a.p_nickname.trim(),a.p_avatar,actor.userId)]);
+  const active=await one<{room_id:string}>(db,'SELECT room_id FROM reading_visits WHERE user_id=? AND ended_at IS NULL',[actor.userId]);if(active)event(active.room_id);
+  return profile(db,actor.userId);
  }
  if(method==='create_room'){
-  if(await one(db,'SELECT id FROM rooms WHERE owner_id=? AND capacity=10',[actor.userId]))fail('ROOM_LIMIT');
+  if(await one(db,'SELECT id FROM rooms WHERE owner_id=? AND capacity>1',[actor.userId]))fail('ROOM_LIMIT');
+  const capacity=a.p_capacity===undefined?6:a.p_capacity;
+  if(![2,6].includes(capacity as number))fail('INVALID_INPUT');
   if(typeof a.p_name!=='string'||!a.p_name.trim()||Array.from(a.p_name).length>40||!['public','invite','private'].includes(String(a.p_visibility)))fail('INVALID_INPUT');
-  const r:RoomRow={id:crypto.randomUUID(),name:a.p_name.trim(),capacity:10,visibility:a.p_visibility as RoomRow['visibility'],owner_id:actor.userId,invite_hash:null,permission_version:0,created_at:now};
+  const r:RoomRow={id:crypto.randomUUID(),name:a.p_name.trim(),capacity:capacity as number,visibility:a.p_visibility as RoomRow['visibility'],owner_id:actor.userId,invite_hash:null,permission_version:0,created_at:now};
   await persist([statement('INSERT INTO rooms(id,name,capacity,visibility,owner_id,created_at) VALUES(?,?,?,?,?,?)',r.id,r.name,r.capacity,r.visibility,r.owner_id,now)]);return publicRoom(r,0);
  }
  if(['rotate_invite','revoke_invite','set_room_visibility'].includes(method)){
@@ -44,7 +57,12 @@ export async function executeReading(db:D1Database,actor:Actor,input:ApiRequest,
   let token:string|null=null,sql:Statement;
   if(method==='set_room_visibility'){
    if(!['public','invite','private'].includes(String(a.p_visibility))||typeof a.p_name!=='string'||!a.p_name.trim()||Array.from(a.p_name).length>40)fail('INVALID_INPUT');
-   sql=statement('UPDATE rooms SET visibility=?,name=?,invite_hash=NULL,permission_version=permission_version+1 WHERE id=?',a.p_visibility,a.p_name.trim(),r.id);
+   const capacity=a.p_capacity===undefined?r.capacity:a.p_capacity;
+   if(a.p_capacity!==undefined&&(r.capacity===1||![2,6].includes(capacity as number)))fail('INVALID_INPUT');
+   if((await visits(db,r.id)).some(v=>maintained(v,now).ended_at===null&&v.seat_no>Number(capacity)))fail('ROOM_SIZE_OCCUPIED',409);
+   sql=a.p_visibility===r.visibility
+    ?statement('UPDATE rooms SET name=?,capacity=? WHERE id=?',a.p_name.trim(),capacity,r.id)
+    :statement('UPDATE rooms SET visibility=?,name=?,capacity=?,invite_hash=NULL,permission_version=permission_version+1 WHERE id=?',a.p_visibility,a.p_name.trim(),capacity,r.id);
   }else{token=method==='rotate_invite'?`${crypto.randomUUID()}${crypto.randomUUID()}`:null;sql=statement('UPDATE rooms SET invite_hash=?,permission_version=permission_version+1 WHERE id=?',token?await hashInvite(token):null,r.id);}
   await persist([sql]);event(r.id);return method==='set_room_visibility'?publicRoom(await roomRow(db,r.id),(await visits(db,r.id)).filter(v=>!maintained(v,now).ended_at).length):token;
  }

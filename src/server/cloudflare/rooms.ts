@@ -1,5 +1,5 @@
 import type {Actor,Statement} from './protocol';
-import type {Room,Snapshot} from '../../lib/types';
+import type {Room,Snapshot,Avatar} from '../../lib/types';
 import {read,one,statement} from './db';
 import {fail} from './errors';
 import {iso,REST_MS,IDLE_MS,PROMPT_MS} from './clock';
@@ -33,7 +33,7 @@ export function publicRoom(r:RoomRow,occupied:number):Room{return {id:r.id,name:
 export async function snapshot(db:D1Database,actor:Actor,r:RoomRow,now:number,override?:VisitRow):Promise<Snapshot>{
  let raw=await visits(db,r.id);if(override){raw=raw.filter(v=>v.id!==override.id);raw.push(override);}
  const live=raw.map(v=>maintained(v,now)).filter(v=>v.ended_at===null);
- const users=await read<{id:string;nickname:string;avatar:'fox'|'bear'}>(db,{sql:'SELECT id,nickname,avatar FROM profiles WHERE id IN (SELECT value FROM json_each(?))',params:[JSON.stringify(live.map(v=>v.user_id))]});
+ const users=await read<{id:string;nickname:string;avatar:Avatar}>(db,{sql:'SELECT id,nickname,avatar FROM profiles WHERE id IN (SELECT value FROM json_each(?))',params:[JSON.stringify(live.map(v=>v.user_id))]});
  const own=live.find(v=>v.user_id===actor.userId),bookId=override?.book_id??own?.book_id;
  const book=bookId?await one<{id:string;title:string;author:string}>(db,'SELECT id,title,author FROM books WHERE id=?',[bookId]):null;
  return {room:publicRoom(r,live.length),seats:live.sort((a,b)=>a.seat_no-b.seat_no).map(v=>({seatNo:v.seat_no,userId:v.user_id,nickname:users.find(u=>u.id===v.user_id)?.nickname||'读者',avatar:users.find(u=>u.id===v.user_id)?.avatar||'fox',state:v.state,leaseUntil:iso(v.lease_until)})),visit:own?{id:own.id,epoch:own.epoch,seq:own.seq,seatNo:own.seat_no,state:own.state,lastActivityAt:iso(own.last_activity),idlePromptAt:own.idle_prompt_at===null?null:iso(own.idle_prompt_at),seconds:own.seconds}:null,serverNow:iso(now),visitSeconds:override?.seconds??own?.seconds??0,book};
