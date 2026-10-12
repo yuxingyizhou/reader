@@ -10,6 +10,8 @@
 - 独立审查四项 Important 已先复现再修复，完整回归通过；一个错误码规范小项暂缓，见 [审查记录](netease-music-review.md)。
 - 上游匿名 GET `/search`、POST `/cloudsearch` 曾返回 HTTP 200；后续公开播放探测超时。完整真实音乐链路仍待用户配置 Secret 并在页面扫码确认。
 - 配置操作见 [网易云音乐](netease-music.md)。本地 Cloudflare CLI 无认证，不读取或替换正式加密 Secret。
+- 已上传提交 `4d88a46fc0731ac3552b9b5a487fb5c0b176b634`，main 不变。正式站只读检查 HTTP 200、schema 6、首页 15 个脚本均与本地构建一致，音乐入口及三种房型可见；未创建正式测试账号。音乐状态 `enabled:false`，加密 Secret 仍待配置。
+- Cloudflare 检查标记失败的日志已确认来自 `npx wrangler preview`，缺少分支预览 `previews` 块。已记录正式分支与关闭预览的操作；设置变更及真实音乐扫码需用户在后台和页面完成。正式资源更新与预览检查失败分别记录，不将静态页面可用当作音乐迁移/播放验收。
 
 ## 微信读书再次同步验收（2026-10-11）
 

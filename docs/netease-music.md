@@ -6,6 +6,23 @@
 
 使用原来的 `reader-rebuild-preview` Worker 和 `reader-rebuild` D1，不需新容器。迁移 `0008_music.sql` 必须先执行，正常 `npm run deploy:cloudflare` 会先应用迁移。
 
+### 先确认自动构建的分支设置
+
+2026-10-12 用户提供的失败日志实际执行 `npx wrangler preview`，错误为缺少 `previews` 块。这是分支预览流程；正式站只读检查已返回新版资源、音乐连接接口和单人/双人/六人选择。它不能证明音乐迁移已完成，仍应按下列正式部署脚本执行一次。
+
+在 Worker **Settings → Build → Branch control** 把生产分支设为 `cloudflare-rebuild`，关闭 **Enable Preview Builds**。Worker 名称虽然带 `preview`，当前绑定的是网站使用的数据库，应按生产部署操作。[Cloudflare 分支设置](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/)
+
+在 **Settings → Build** 确认：
+
+| 设置 | 值 |
+| --- | --- |
+| 根目录 | `/` |
+| Build command | `npm run build:cloudflare` |
+| Deploy command | `npm run deploy:cloudflare` |
+| 生产分支 | `cloudflare-rebuild` |
+
+设置保存后触发新的生产构建。日志应执行 `npm run deploy:cloudflare`，先应用 D1 迁移，再发布 Worker。预览命令字段可保留默认值，关闭预览后不会运行；以后需要分支预览时另行配置隔离 D1、DO、Origin 和 Secret。当前不要把正式 D1 填进错误提示的 `<REPLACE_ME>` 来凑出预览配置。[Cloudflare 构建命令说明](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)
+
 在 [Cloudflare 控制台](https://dash.cloudflare.com/) → Workers & Pages → `reader-rebuild-preview` → Settings → Variables and Secrets：
 
 | 名称 | 类型 | 值 |
