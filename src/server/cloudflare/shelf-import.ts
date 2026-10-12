@@ -7,8 +7,9 @@ import {fail} from './errors';
 import {canonical} from './receipts';
 import {hashInvite} from './rooms';
 import {allEntries,candidateInput,metadataInput,shelfIdentity,shelfItem,statusInput,checkLinkedMetadata,type ShelfRow} from './shelf-store';
+import {openLibraryKeys} from '../../lib/bookshelf/open-library';
 type Source={provider:string;external_id:string;entry_id:string};
-const candidateMetadata=(c:ImportBatchRow['candidate']):ShelfMetadata=>({title:c.title,author:c.author,isbn:c.isbn,coverUrl:c.coverUrl,intro:c.intro,sourceUrl:c.sourceUrl});
+const candidateMetadata=(c:ImportBatchRow['candidate']):ShelfMetadata=>({...Object.fromEntries(openLibraryKeys.filter(k=>k in c).map(k=>[k,c[k]])),title:c.title,author:c.author,isbn:c.isbn,coverUrl:c.coverUrl,intro:c.intro,sourceUrl:c.sourceUrl});
 export async function executeShelfImport(db:D1Database,actor:Actor,input:ApiRequest,now:number){
  const a=input.args,base=await version(db,'business');if(!Array.isArray(a.p_rows))fail('INVALID_INPUT');if(a.p_rows.length>500)fail('TOO_MANY_ITEMS');
  const sources=await read<Source>(db,{sql:'SELECT provider,external_id,entry_id FROM shelf_sources WHERE user_id=?',params:[actor.userId]});const entries=await allEntries(db,actor);

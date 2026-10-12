@@ -1,5 +1,6 @@
 import type {ImportCandidate,ShelfSource,ShelfStatus} from './types';
 import {safeCoverUrl,safeSourceUrl} from './urls';
+import {readOpenLibraryFields,type OpenLibraryFields} from './open-library';
 const text=(v:unknown)=>typeof v==='string'?v.trim():typeof v==='number'&&Number.isFinite(v)?String(v):'';
 export function validIsbn(s:string){if(/^\d{13}$/.test(s))return [...s].reduce((n,c,i)=>n+Number(c)*(i%2?3:1),0)%10===0;if(/^\d{9}[\dX]$/.test(s))return [...s].reduce((n,c,i)=>n+(c==='X'?10:Number(c))*(10-i),0)%11===0;return false;}
 function identity(t:string,a:string,isbn:string|null){const s=JSON.stringify([t.toLowerCase().replace(/\s+/g,''),a.toLowerCase().replace(/\s+/g,''),isbn]);return [2166136261,2246822519,3266489917,668265263].map(seed=>{let h=seed;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return (h>>>0).toString(16).padStart(8,'0');}).join('');}
@@ -16,5 +17,6 @@ export function normalizeCandidate(raw:unknown,source:ShelfSource,index:number):
  const date=get('externalReadAt','Date Read','最后阅读');let externalReadAt:string|null=null;
  if(date!=null&&text(date)){const d=new Date(text(date));if(Number.isFinite(d.getTime()))externalReadAt=d.toISOString();}
  const progress=get('externalProgress'),p=typeof progress==='number'&&Number.isFinite(progress)&&progress>=0&&progress<=100?progress:null;
- return {rowId:String(index),provider,externalId,title,author,isbn,intro,status:statuses[st]||null,coverUrl:safeCoverUrl(get('coverUrl','cover','封面')),sourceUrl:safeSourceUrl(get('sourceUrl','readerLink','链接')),externalReadAt,externalProgress:p,sourcePrivate:get('sourcePrivate','secret')===true||get('sourcePrivate','secret')===1,issues};
+ let library:OpenLibraryFields={};try{library=readOpenLibraryFields(r);}catch{issues.push('Open Library 标识无效');}
+ return {...library,rowId:String(index),provider,externalId,title,author,isbn,intro,status:statuses[st]||null,coverUrl:safeCoverUrl(get('coverUrl','cover','封面')),sourceUrl:safeSourceUrl(get('sourceUrl','readerLink','链接')),externalReadAt,externalProgress:p,sourcePrivate:get('sourcePrivate','secret')===true||get('sourcePrivate','secret')===1,issues};
 }

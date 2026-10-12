@@ -25,6 +25,8 @@ export class AuthRuntime extends DurableObject<Env>{
  }
  async resolveActor(request:Request):Promise<Actor|null>{const s=await this.validated(request);return s?{userId:s.user.id,sessionId:s.session.id,isAnonymous:!!s.user.isAnonymous,role:s.user.role==='admin'?'admin':'user'}:null;}
  async consumeMusicRate(userId:string,action:string,limit:number,window:number){return this.rate.claim(`music:${userId}:${action}`,limit,Date.now(),window);}
+ async consumeBookLookupRate(userId:string){return this.rate.claim(`isbn:${userId}`,20,Date.now(),60000);}
+ async claimOpenLibraryRequest(){return this.rate.claim('open-library:upstream',1,Date.now(),1000);}
  async session(request:Request):Promise<SessionView>{const s=await this.validated(request);return s?{user:{id:s.user.id,email:s.user.isAnonymous?null:s.user.email,emailVerified:s.user.emailVerified,isAnonymous:!!s.user.isAnonymous,role:s.user.role==='admin'?'admin':'user'},expiresAt:new Date(s.session.expiresAt).toISOString()}:null;}
  async fetch(request:Request):Promise<Response>{
   try{

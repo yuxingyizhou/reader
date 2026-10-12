@@ -1,9 +1,11 @@
 import {rpc} from '../api';
 import type {Book} from '../types';
 import type {WereadTarget} from '../weread/types';
+import {openLibraryKeys,type OpenLibraryResult} from './open-library';
 import type {ShelfItem,ShelfMetadata,ShelfStatus,ShelfQuery,ShelfPage,ImportCandidate,ImportMatch,ImportBatchRow,ImportBatchResult} from './types';
-const editableMetadata=(m:ShelfMetadata):ShelfMetadata=>({title:m.title,author:m.author,isbn:m.isbn,coverUrl:m.coverUrl,intro:m.intro,sourceUrl:m.sourceUrl});
+const editableMetadata=(m:ShelfMetadata):ShelfMetadata=>({...Object.fromEntries(openLibraryKeys.filter(k=>k in m).map(k=>[k,m[k]])),title:m.title,author:m.author,isbn:m.isbn,coverUrl:m.coverUrl,intro:m.intro,sourceUrl:m.sourceUrl});
 export const shelfApi={
+ lookupIsbn:async(isbn:string,signal?:AbortSignal):Promise<OpenLibraryResult>=>{const r=await fetch('/api/bookshelf/isbn',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({isbn}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000)});const data=await r.json() as OpenLibraryResult&{error?:{code:string}};if(!r.ok)throw Error(data.error?.code||'OPEN_LIBRARY_UNAVAILABLE');return data;},
  wereadTargets:()=>rpc<WereadTarget[]>('my_weread_sync_targets'),
  get:(id:string)=>rpc<ShelfItem>('get_personal_shelf_entry',{p_entry_id:id}),
  removed:(page=1)=>rpc<ShelfPage>('my_removed_shelf',{p_page:page}),

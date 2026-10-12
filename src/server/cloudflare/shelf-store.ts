@@ -5,8 +5,9 @@ import {normalizeCandidate,validIsbn} from '../../lib/bookshelf/normalize';
 import {read,one} from './db';
 import {fail} from './errors';
 import {iso} from './clock';
+import {openLibraryKeys,readOpenLibraryFields,type OpenLibraryFields} from '../../lib/bookshelf/open-library';
 export const SOURCES=['manual','file','goodreads','weread','site'] as const;
-const metadataKeys=['title','author','isbn','coverUrl','intro','sourceUrl'];
+const metadataKeys=['title','author','isbn','coverUrl','intro','sourceUrl',...openLibraryKeys];
 export function metadataInput(value:unknown):ShelfMetadata{
  if(!value||typeof value!=='object'||Array.isArray(value))fail('INVALID_INPUT');const v=value as Record<string,unknown>;
  if(Object.keys(v).some(k=>!metadataKeys.includes(k)))fail('INVALID_INPUT');
@@ -17,7 +18,8 @@ export function metadataInput(value:unknown):ShelfMetadata{
  const intro=v.intro===null||v.intro===undefined||v.intro===''?null:typeof v.intro==='string'?v.intro.trim():'';
  if(intro!==null&&(!intro||Array.from(intro).length>4000))fail('INVALID_INPUT');
  if(v.coverUrl!==null&&v.coverUrl!==undefined&&!safeCoverUrl(v.coverUrl)||v.sourceUrl!==null&&v.sourceUrl!==undefined&&!safeSourceUrl(v.sourceUrl))fail('INVALID_INPUT');
- return {title,author,isbn,intro,coverUrl:safeCoverUrl(v.coverUrl),sourceUrl:safeSourceUrl(v.sourceUrl)};
+ let library:OpenLibraryFields;try{library=readOpenLibraryFields(v);}catch{fail('INVALID_INPUT');}
+ return {...library,title,author,isbn,intro,coverUrl:safeCoverUrl(v.coverUrl),sourceUrl:safeSourceUrl(v.sourceUrl)};
 }
 export function shelfIdentity(m:ShelfMetadata){return JSON.stringify([m.title.toLowerCase().replace(/\s+/g,''),m.author.toLowerCase().replace(/\s+/g,''),m.isbn]);}
 export function statusInput(value:unknown):ShelfStatus{if(!['want','reading','read'].includes(String(value)))fail('INVALID_INPUT');return value as ShelfStatus;}
@@ -25,7 +27,7 @@ export function candidateInput(value:unknown):ImportCandidate{
  if(!value||typeof value!=='object'||Array.isArray(value))fail('INVALID_INPUT');const v=value as Record<string,unknown>;
  if(Object.keys(v).some(k=>![...metadataKeys,'rowId','provider','externalId','status','externalReadAt','externalProgress','sourcePrivate','issues'].includes(k)))fail('INVALID_INPUT');
  if(typeof v.rowId!=='string'||!v.rowId||v.rowId.length>200||typeof v.externalId!=='string'||!v.externalId||v.externalId.length>200||!SOURCES.includes(v.provider as ShelfSource))fail('INVALID_INPUT');
- const m=metadataInput(Object.fromEntries(metadataKeys.map(k=>[k,v[k]??null])));
+ const m=metadataInput(Object.fromEntries(metadataKeys.filter(k=>k in v).map(k=>[k,v[k]??null])));
  if(v.status!==null&&v.status!==undefined)statusInput(v.status);
  if(v.externalProgress!==null&&v.externalProgress!==undefined&&(typeof v.externalProgress!=='number'||!Number.isFinite(v.externalProgress)||v.externalProgress<0||v.externalProgress>100))fail('INVALID_INPUT');
  if(v.externalReadAt!==null&&v.externalReadAt!==undefined&&(typeof v.externalReadAt!=='string'||!Number.isFinite(Date.parse(v.externalReadAt))))fail('INVALID_INPUT');
