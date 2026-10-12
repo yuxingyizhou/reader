@@ -25,3 +25,10 @@ it('rejects malformed Cover IDs/OLIDs rather than allowing arbitrary image paths
  expect(()=>metadataInput({...base,openLibraryCoverId:-1})).toThrow('INVALID_INPUT');
  expect(()=>metadataInput({...base,openLibraryEditionId:'https://evil.com'})).toThrow('INVALID_INPUT');
 });
+it('applies a validated Jisu cover URL without losing private metadata or linked book identity',()=>{
+ const jisu={...found,openLibraryCoverId:null,openLibraryEditionId:null,openLibraryWorkId:null,provider:'jisu' as const,coverUrl:'https://pic1.jisuapi.cn/isbn/upload/1b/book.jpg'};
+ const old={...base,coverUrl:null,openLibraryCoverId:15152634},result=applyOpenLibraryMetadata(old,jisu,true);
+ expect(result).toMatchObject({title:base.title,author:base.author,intro:base.intro,sourceUrl:base.sourceUrl,coverUrl:jisu.coverUrl,openLibraryCoverId:null});
+ expect(metadataInput(result)).toEqual(result);expect(normalizeCandidate(result,'manual',0)).toMatchObject(result);
+ expect(applyOpenLibraryMetadata(old,{...jisu,coverUrl:'https://evil.test/private'},true)).toMatchObject({openLibraryCoverId:15152634,coverUrl:null});
+});

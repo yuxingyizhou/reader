@@ -10,6 +10,7 @@ export interface Env{
  RESEND_API_KEY?:string;
  EMAIL_FROM?:string;
  WEREAD_IMPORT_ENABLED?:string;
+ ISBN_JISU_APPCODE?:string;
  MUSIC_ENABLED?:string;
  MUSIC_CREDENTIAL_KEY?:string;
  NETEASE_API_BASE?:string;

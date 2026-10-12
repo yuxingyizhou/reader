@@ -5,6 +5,7 @@ import {validIsbn} from '../../lib/bookshelf/normalize';
 import {authRuntime} from './auth';
 import {assertOrigin,body} from './security';
 import {DomainError,fail,json} from './errors';
+import {lookupJisu} from './isbn-jisu';
 
 const origin='https://openlibrary.org',MONTH=28*86400000;
 function object(value:unknown):Record<string,unknown>{return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
@@ -64,11 +65,27 @@ export async function lookupOpenLibrary(env:Env,isbn:string):Promise<OpenLibrary
  // Partial author results can be retried sooner. Saving a book does not requery its metadata.
  await cacheWrite(env,key,result,warnings.length?3600000:MONTH);return result;
 }
+export async function lookupIsbn(env:Env,isbn:string):Promise<OpenLibraryResult>{
+ if(!env.ISBN_JISU_APPCODE?.trim())return lookupOpenLibrary(env,isbn);
+ const key='isbn:jisu-v1:'+isbn,cached=await cacheRead<OpenLibraryResult>(env,key);if(cached)return cached;
+ let primary:OpenLibraryResult|undefined;
+ try{primary=await lookupOpenLibrary(env,isbn);}catch(error){if(!(error instanceof DomainError)||!/^OPEN_LIBRARY_(UNAVAILABLE|BUSY|INVALID)$/.test(error.code))throw error;}
+ if(primary?.found&&primary.author&&primary.openLibraryCoverId)return {...primary,provider:'openlibrary'};
+ let secondary:OpenLibraryResult;
+ try{secondary=await lookupJisu(env,isbn);}catch(error){if(primary?.found)return {...primary,provider:'openlibrary',warnings:[...primary.warnings,'兜底资料暂时无法取得，可保留当前结果并手动补充。']};throw error;}
+ if(!secondary.found){if(primary?.found)return primary;const missing={found:false as const,isbn};await cacheWrite(env,key,missing,3600000);return missing;}
+ const result:OpenLibraryResult=primary?.found?{...primary,author:primary.author||secondary.author,coverUrl:primary.openLibraryCoverId?null:secondary.coverUrl,provider:'openlibrary+jisu',warnings:primary.warnings.filter(w=>!(w.startsWith('作者资料')&&!primary.author&&secondary.author)&&!w.startsWith('此版本暂无'))}:secondary;
+ result.warnings.push('已使用极速数据兜底资料，请确认书籍版本一致。');
+ if(!result.author&&!result.warnings.some(w=>w.startsWith('作者资料')))result.warnings.push('作者资料不完整，请核对或手动补充。');
+ if(!result.openLibraryCoverId&&!result.coverUrl)result.warnings.push('此版本暂无封面，将保留原封面或使用文字封面。');
+ if(result.coverUrl)result.warnings.push('兜底封面由第三方提供，链接可能过期；加载失败时使用文字封面。');
+ await cacheWrite(env,key,result,result.author&&!result.warnings.some(w=>w.startsWith('作者资料'))&&(result.openLibraryCoverId||result.coverUrl)?MONTH:3600000);return result;
+}
 export async function routeIsbnLookup(request:Request,env:Env):Promise<Response>{
  if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);
  const actor=await authRuntime(env).resolveActor(new Request(request.url,{headers:request.headers}));if(!actor)fail('UNAUTHENTICATED',401);
  const input=await body<Record<string,unknown>>(request,512);if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>k!=='isbn'))fail('INVALID_INPUT');
  const isbn=typeof input.isbn==='string'?input.isbn.replace(/[\s-]/g,'').toUpperCase():'';if(!validIsbn(isbn))fail('INVALID_ISBN');
  const rate=await authRuntime(env).consumeBookLookupRate(actor.userId);if(!rate.allowed){const response=json({error:{code:'RATE_LIMITED',message:'RATE_LIMITED',retryable:true,retryAfterSeconds:rate.retryAfterSeconds}},429);response.headers.set('retry-after',String(rate.retryAfterSeconds));return response;}
- return json(await lookupOpenLibrary(env,isbn));
+ return json(await lookupIsbn(env,isbn));
 }

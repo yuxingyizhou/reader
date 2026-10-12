@@ -3,6 +3,8 @@ AUTH_SECRET=replace-with-a-random-secret-at-least-32-characters
 ADMIN_BOOTSTRAP_SECRET=replace-with-a-different-random-bootstrap-secret
 MAIL_ENABLED=false
 WEREAD_IMPORT_ENABLED=false
+# Optional Aliyun/Jisu ISBN fallback, server-only Secret; never NEXT_PUBLIC:
+# ISBN_JISU_APPCODE=replace-with-your-appcode
 MUSIC_ENABLED=false
 NETEASE_API_BASE=https://music-api.yuxingyizhou.top
 # Generate a random 32-byte base64 key; Worker Secret, never NEXT_PUBLIC:

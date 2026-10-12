@@ -27,8 +27,10 @@ export function toPlayback(value:unknown):Playback{const r=object(value),url=med
 export async function netease(env:Env,action:NeteaseAction,params:Record<string,string|number>,cookie?:string):Promise<unknown>{
  const config=actions[action];if(!config||Object.keys(params).some(k=>!(config.keys as readonly string[]).includes(k)))fail('MUSIC_INVALID_ACTION');
  const base=musicApiBase(env.NETEASE_API_BASE);
- const url=base.href.replace(/\/$/,'')+config.path,form=new URLSearchParams();for(const [k,v]of Object.entries(params))form.set(k,String(v));
- form.set('timestamp',String(Date.now()));
+ // Upstream caches POST responses by URL, ignoring the body (including Cookie and IDs).
+ // Keep credentials in the body, and isolate even simultaneous requests with a public nonce.
+ const url=new URL(base.href.replace(/\/$/,'')+config.path),form=new URLSearchParams();for(const [k,v]of Object.entries(params))form.set(k,String(v));
+ const timestamp=String(Date.now());url.searchParams.set('timestamp',timestamp);url.searchParams.set('_reader_request',crypto.randomUUID());form.set('timestamp',timestamp);
  if(cookie)form.set('cookie',cookie);
  if(action==='qrCreate')form.set('qrimg','true');
  if(action==='search'){form.set('limit','30');form.set('type','1');}
@@ -36,7 +38,7 @@ export async function netease(env:Env,action:NeteaseAction,params:Record<string,
  if(action==='playback')form.set('level','standard');
  const headers:Record<string,string>={};if(env.NETEASE_ACCESS_CLIENT_ID&&env.NETEASE_ACCESS_CLIENT_SECRET){headers['CF-Access-Client-Id']=env.NETEASE_ACCESS_CLIENT_ID;headers['CF-Access-Client-Secret']=env.NETEASE_ACCESS_CLIENT_SECRET;}
  try{
-  const response=await fetch(url,{method:'POST',body:form,headers,redirect:'manual',signal:AbortSignal.timeout(8000)});
+  const response=await fetch(url.href,{method:'POST',body:form,headers,redirect:'manual',signal:AbortSignal.timeout(8000)});
   if(!response.ok){await response.body?.cancel();fail(response.status===404?'MUSIC_UPSTREAM_NOT_FOUND':'MUSIC_UPSTREAM_UNAVAILABLE',502,true);}
   const reader=response.body?.getReader();if(!reader)fail('MUSIC_UPSTREAM_INVALID',502);
   const chunks:Uint8Array[]=[];let size=0;

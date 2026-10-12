@@ -17,7 +17,7 @@ it.each([
  ['NETEASE_API_BASE','http://music-api.example.com','MUSIC_API_BASE_INVALID'],
  ['NETEASE_API_BASE','https://music-api.example.com/?token=private','MUSIC_API_BASE_INVALID'],
 ])('reports invalid %s before attempting QR generation or consuming quota',async(field,value,code)=>{
- const db=database(),env={...valid,[field]:value,DB:db},upstream=vi.fn(async(input:string)=>Response.json({code:200,data:input.endsWith('/login/qr/key')?{unikey:'PRIVATE_UPSTREAM_KEY'}:{qrimg:'data:image/png;base64,aGVsbG8='}}));vi.stubGlobal('fetch',upstream);
+ const db=database(),env={...valid,[field]:value,DB:db},upstream=vi.fn(async(input:string)=>Response.json({code:200,data:new URL(input).pathname==='/login/qr/key'?{unikey:'PRIVATE_UPSTREAM_KEY'}:{qrimg:'data:image/png;base64,aGVsbG8='}}));vi.stubGlobal('fetch',upstream);
  const state=await (await call(env,'connection')).json();expect(state).toEqual({enabled:false,connected:false,requiresLogin:false,configurationError:code});
  for(let i=0;i<6;i++){const response=await call(env,'qr');expect(response.status).toBe(503);expect(await response.json()).toMatchObject({error:{code,retryable:false}});}
  expect(rate).not.toHaveBeenCalled();expect(upstream).not.toHaveBeenCalled();expect(db.batch).not.toHaveBeenCalled();if(value)expect(JSON.stringify(state)).not.toContain(value);
@@ -29,6 +29,6 @@ it('keeps disconnect available while configuration is invalid',async()=>{
 it('accepts a valid 32-byte key and terminal boundary whitespace without exposing configuration',async()=>{
  const env={...valid,MUSIC_CREDENTIAL_KEY:'\uFEFF  '+valid.MUSIC_CREDENTIAL_KEY+'\r\n',DB:database()};
  expect(await (await call(env,'connection')).json()).toEqual({enabled:true,connected:false,requiresLogin:false});
- const upstream=vi.fn(async(input:string)=>Response.json({code:200,data:input.endsWith('/login/qr/key')?{unikey:'PRIVATE_UPSTREAM_KEY'}:{qrimg:'data:image/png;base64,aGVsbG8='}}));vi.stubGlobal('fetch',upstream);
+ const upstream=vi.fn(async(input:string)=>Response.json({code:200,data:new URL(input).pathname==='/login/qr/key'?{unikey:'PRIVATE_UPSTREAM_KEY'}:{qrimg:'data:image/png;base64,aGVsbG8='}}));vi.stubGlobal('fetch',upstream);
  const response=await call(env,'qr');expect(response.status).toBe(200);expect(await response.text()).not.toContain('PRIVATE_UPSTREAM_KEY');expect(upstream).toHaveBeenCalledTimes(2);
 });

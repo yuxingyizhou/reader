@@ -3,6 +3,18 @@ import {netease,toTrack,toPlaylist,toPlayback} from '../../src/server/cloudflare
 const env={NETEASE_API_BASE:'https://music-api.yuxingyizhou.top'} as any;
 afterEach(()=>vi.unstubAllGlobals());
 describe('music upstream boundary',()=>{
+ it('isolates POST responses by URL so a URL-only upstream cache cannot pin songs or playlists',async()=>{
+  const cache=new Map<string,unknown>(),urls:string[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,opts:RequestInit)=>{
+   urls.push(url);const form=opts.body as URLSearchParams,path=new URL(url).pathname;
+   if(!cache.has(url))cache.set(url,path==='/song/url/v1'?{code:200,data:[{id:form.get('id'),url:'https://m701.music.126.net/'+form.get('id')+'.mp3'}]}:{code:200,songs:[{id:form.get('id')}]});
+   return Response.json(cache.get(url));
+  }));
+  const a=await netease(env,'playback',{id:'1'},'PRIVATE_COOKIE_A') as any,b=await netease(env,'playback',{id:'2'},'PRIVATE_COOKIE_B') as any;
+  expect(a.data[0].id).toBe('1');expect(b.data[0].id).toBe('2');expect(b.data[0].url).not.toBe(a.data[0].url);
+  const first=await netease(env,'tracks',{id:'3',offset:0},'PRIVATE_COOKIE_A') as any,second=await netease(env,'tracks',{id:'4',offset:0},'PRIVATE_COOKIE_B') as any;
+  expect(first.songs[0].id).toBe('3');expect(second.songs[0].id).toBe('4');expect(new Set(urls).size).toBe(4);expect(urls.join(' ')).not.toContain('PRIVATE_COOKIE');
+ });
  it('drops account fields and validates media URLs',()=>{
   const raw={id:1,name:'Song',ar:[{name:'Artist',id:987}],al:{name:'Album',picUrl:'http://p1.music.126.net/a.jpg'},dt:120000,cookie:'PRIVATE',profile:{userId:99}};
   expect(toTrack(raw)).toEqual({id:'1',title:'Song',artists:['Artist'],album:'Album',coverUrl:'https://p1.music.126.net/a.jpg',durationMs:120000});

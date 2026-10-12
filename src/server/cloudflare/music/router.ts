@@ -53,7 +53,8 @@ export async function routeMusic(request:Request,env:Env):Promise<Response>{
   const source=Array.isArray(r.playlist)?r.playlist:[];return json({items:source.slice(0,20).map(toPlaylist).filter(Boolean),page:n,hasMore:!!r.more||source.length>20});
  }
  if(action==='playback'){
-  const r=successful(await netease(env,'playback',{id:id(input.id)},connection.cookie));return json(toPlayback(Array.isArray(r.data)?r.data[0]:null));
+  const requested=id(input.id),r=successful(await netease(env,'playback',{id:requested},connection.cookie)),rows=Array.isArray(r.data)?r.data:[],song=rows.find(row=>musicId(object(row).id)===requested);
+  if(rows.length&&!song)fail('MUSIC_PLAYBACK_MISMATCH',502,true);return json(toPlayback(song));
  }
  if(action==='details'){
   if(!Array.isArray(input.ids)||!input.ids.length||input.ids.length>50)fail('INVALID_INPUT');
