@@ -1,0 +1,4 @@
+'use client';
+import {Music2,Pause,Play,SkipBack,SkipForward} from 'lucide-react';
+import {useMusic} from './MusicProvider';
+export default function MusicDock(){const m=useMusic();return <aside className="music-dock" aria-label="音乐播放器"><button className="music-open" onClick={()=>m.setOpen(!m.open)} aria-expanded={m.open} aria-label="打开音乐面板"><Music2 size={19}/><span>{m.currentTrack?m.currentTrack.title:'音乐'}<small>{m.currentTrack?m.currentTrack.artists.join(' / '):'陪你读一会儿'}</small></span></button>{m.currentTrack&&<div className="music-dock-controls"><button aria-label="上一首" onClick={()=>void m.previous()}><SkipBack size={16}/></button><button aria-label={m.playing?'暂停音乐':'播放音乐'} disabled={m.loading} onClick={()=>{if(m.playing)m.pause();else void m.resume();}}>{m.playing?<Pause size={18}/>:<Play size={18}/>}</button><button aria-label="下一首" onClick={()=>void m.next()}><SkipForward size={16}/></button></div>}</aside>;}

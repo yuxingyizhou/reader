@@ -16,5 +16,7 @@
   "APP_ORIGIN": "https://read.yuxingyizhou.top",
   "MAIL_ENABLED": "false",
   "WEREAD_IMPORT_ENABLED": "true"
+  ,"MUSIC_ENABLED": "true"
+  ,"NETEASE_API_BASE": "https://music-api.yuxingyizhou.top"
 }
 }

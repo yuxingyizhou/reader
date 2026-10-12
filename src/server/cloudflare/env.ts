@@ -10,4 +10,9 @@ export interface Env{
  RESEND_API_KEY?:string;
  EMAIL_FROM?:string;
  WEREAD_IMPORT_ENABLED?:string;
+ MUSIC_ENABLED?:string;
+ MUSIC_CREDENTIAL_KEY?:string;
+ NETEASE_API_BASE?:string;
+ NETEASE_ACCESS_CLIENT_ID?:string;
+ NETEASE_ACCESS_CLIENT_SECRET?:string;
 }

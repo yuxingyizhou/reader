@@ -1,4 +1,5 @@
 'use client';
+import {useRouter} from 'next/navigation';
 import {useEffect,useRef,useState} from 'react';
 import {booksApi,bookError} from '@/lib/books';
 import type {ShelfBook,JournalEntry,JournalPage,Book} from '@/lib/types';
@@ -17,7 +18,8 @@ function Pager({data,busy,className,onPage}:{data:JournalPage;busy:boolean;class
  return <nav className={`record-pagination ${className}`} aria-label={className==='history-pagination'?'阅读记录分页':'一句话分页'}><button disabled={busy||data.page<=1} onClick={()=>onPage(data.page-1)}>上一页</button><span>第 {data.page} / {data.pages} 页 · 共 {data.total} 条</span><button disabled={busy||data.page>=data.pages} onClick={()=>onPage(data.page+1)}>下一页</button></nav>;
 }
 
-export default function JournalPanel({userId,initialBook,bookOnly=false,onRecordDeleted}:{userId:string;initialBook?:Book;bookOnly?:boolean;onRecordDeleted?:()=>void|Promise<unknown>}){
+export default function JournalPanel({userId,initialBook,bookOnly=false,onRecordDeleted,onNavigate}:{userId:string;initialBook?:Book;bookOnly?:boolean;onRecordDeleted?:()=>void|Promise<unknown>;onNavigate?:(path:string)=>void}){
+ const router=useRouter();
  const [shelf,setShelf]=useState<ShelfBook[]>([]),[history,setHistory]=useState<JournalPage>(emptyPage),[oneLines,setOneLines]=useState<JournalPage>(emptyPage);
  const entries=history.items,lines=oneLines.items;
  const [selected,setSelected]=useState<Book|null>(null),[edit,setEdit]=useState<JournalEntry|null>(null),[removing,setRemoving]=useState<string|null>(null);
@@ -58,7 +60,7 @@ export default function JournalPanel({userId,initialBook,bookOnly=false,onRecord
   {!lines.length&&!busy&&<p className="empty-copy">还没有留下文字。阅读结束时可以写一句，也可以直接结束。</p>}
   <Pager data={oneLines} busy={busy} className="one-line-pagination" onPage={page=>void load(selected,history.page,page)}/>
   <h3>书籍与琥珀</h3><p className="small-copy">每本书累计阅读五小时，留下一枚琥珀。微信读书与本站时长取较大值；点击查看笔记或书籍详情。</p>
-  <div className="amber-grid">{shelf.map(item=><Amber key={item.book.id} item={item} onOpen={()=>{if(!busy){if(item.shelfEntryId)location.assign(`/bookshelf?entry=${encodeURIComponent(item.shelfEntryId)}`);else void load(item.book);}}}/>)}</div>
+  <div className="amber-grid">{shelf.map(item=><Amber key={item.book.id} item={item} onOpen={()=>{if(!busy){if(item.shelfEntryId)(onNavigate||router.push)(`/bookshelf?entry=${encodeURIComponent(item.shelfEntryId)}`);else void load(item.book);}}}/>)}</div>
   {!shelf.length&&!busy&&<p className="empty-copy">选择一本真实的书开始阅读，它会出现在这里。</p>}</>}
   <div className="journal-heading"><h3>{selected?`《${selected.title}》的记录`:'每一次阅读'}</h3>{selected&&!bookOnly&&<button className="text-button" disabled={busy} onClick={()=>void load()}>查看全部</button>}</div>
   <p className="small-copy">单次实际阅读满 10 分钟才保存记录并计入累计时长；休息时间不计入。</p>

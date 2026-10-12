@@ -3,6 +3,13 @@ AUTH_SECRET=replace-with-a-random-secret-at-least-32-characters
 ADMIN_BOOTSTRAP_SECRET=replace-with-a-different-random-bootstrap-secret
 MAIL_ENABLED=false
 WEREAD_IMPORT_ENABLED=false
+MUSIC_ENABLED=false
+NETEASE_API_BASE=https://music-api.yuxingyizhou.top
+# Generate a random 32-byte base64 key; Worker Secret, never NEXT_PUBLIC:
+# MUSIC_CREDENTIAL_KEY=replace-with-generated-key
+# Optional only if the upstream enforces Cloudflare Access:
+# NETEASE_ACCESS_CLIENT_ID=your-service-token-id
+# NETEASE_ACCESS_CLIENT_SECRET=your-service-token-secret
 # Optional future mail configuration, server only:
 # RESEND_API_KEY=re_xxxxxxxxx
 # EMAIL_FROM=阅读书房 <reader@your-verified-domain.example>

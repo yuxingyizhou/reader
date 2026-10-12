@@ -10,9 +10,11 @@ export async function apiFetch<T>(path:string,init?:RequestInit):Promise<T>{
 }
 let epoch=0,tail:Promise<unknown>=Promise.resolve(),channel:BroadcastChannel|null=null,refreshTicket=0;
 const listeners=new Set<(session:SessionView)=>void>();
+const invalidations=new Set<()=>void>();
+export function subscribeIdentityInvalidation(listener:()=>void){invalidations.add(listener);return()=>{invalidations.delete(listener);};}
 export function identityVersion(){return epoch;}
 async function refresh(broadcast:boolean){
- const ticket=++refreshTicket;epoch++;const session=await getSession();if(ticket!==refreshTicket)return;
+ const ticket=++refreshTicket;epoch++;for(const listener of invalidations)listener();const session=await getSession();if(ticket!==refreshTicket)return;
  for(const listener of listeners)listener(session);if(broadcast)channel?.postMessage({type:'invalidate'});
 }
 function ensureChannel(){

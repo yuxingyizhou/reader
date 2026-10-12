@@ -1,0 +1,38 @@
+import {chromium} from '@playwright/test';
+import assert from 'node:assert/strict';
+import {startLocalCloudflare} from './cloudflare-local.mjs';
+const server=await startLocalCloudflare(),browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+try{
+ const context=await browser.newContext({viewport:{width:1440,height:1000}});await context.addInitScript(()=>localStorage.setItem('reading-low-power','true'));
+ const headers={origin:server.base,'x-bootstrap-secret':'isolated-browser-bootstrap'};
+ assert.equal((await context.request.post(server.base+'/api/admin/bootstrap',{headers,data:{email:'music-browser@example.com',name:'Reader',password:'Music-browser-password-123'}})).status(),201);
+ assert.equal((await context.request.post(server.base+'/api/auth/sign-in/email',{headers,data:{email:'music-browser@example.com',password:'Music-browser-password-123'}})).status(),200);
+ let connected=false,qrPolls=0;const song={id:'1',title:'Quiet Piano',artists:['Composer'],album:'Reading',coverUrl:null,durationMs:120000},page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const wav=Buffer.alloc(44+1920000);wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
+ await page.route('https://m701.music.126.net/**',r=>r.fulfill({status:200,contentType:'audio/wav',body:wav}));
+ await page.route('**/api/music/netease/**',async r=>{const path=new URL(r.request().url()).pathname.split('/netease/')[1];let data;
+  if(path==='connection')data={enabled:true,connected,requiresLogin:!(await context.request.get(server.base+'/api/session')).ok()};
+  else if(path==='qr')data={id:'00000000-0000-4000-8000-000000000123',image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',expiresAt:new Date(Date.now()+300000).toISOString()};
+  else if(path==='qr/check'){qrPolls++;connected=true;data={state:'connected'};}
+  else if(path==='playlists')data={items:[{id:'3',title:'My reading playlist',coverUrl:null,trackCount:1}],page:1,hasMore:false};
+  else if(path==='tracks'||path==='search')data={items:[song],page:1,hasMore:false};
+  else if(path==='playback')data={url:'https://m701.music.126.net/test.wav',trial:false,expiresAt:null};
+  else if(path==='disconnect'){connected=false;data={ok:true};}
+  await r.fulfill({json:data});
+ });
+ await page.goto(server.base);await page.getByRole('button',{name:'打开音乐面板'}).click();await page.getByRole('button',{name:'生成连接二维码'}).click();await page.getByText('已连接网易云',{exact:true}).waitFor();assert.equal(qrPolls,1);
+ await page.getByRole('button',{name:/My reading playlist/}).click();await page.getByRole('button',{name:'播放 Quiet Piano',exact:true}).click();await page.waitForFunction(()=>{const a=document.querySelector('[data-music-audio]');return a&&!a.paused&&a.currentTime>0;});
+ await page.evaluate(()=>window.__musicNode=document.querySelector('[data-music-audio]'));const before=await page.locator('audio').evaluate(a=>a.currentTime);
+ await page.getByRole('dialog',{name:'网易云音乐'}).getByRole('button',{name:'关闭',exact:true}).click();await page.getByRole('link',{name:'我的书架',exact:true}).click();await page.getByRole('heading',{name:'我的书架',exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.__musicNode===document.querySelector('[data-music-audio]')),true,'Bookshelf navigation must preserve audio element.');
+ await page.getByRole('link',{name:'匿名讨论',exact:true}).click();await page.getByRole('heading',{name:'读过之后，留下几句话。',exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.__musicNode===document.querySelector('[data-music-audio]')),true);
+ await page.getByRole('link',{name:'共读书房',exact:true}).click();await page.getByRole('heading',{name:/独自阅读/}).waitFor();assert.equal(await page.evaluate(()=>window.__musicNode===document.querySelector('[data-music-audio]')),true);assert.ok(await page.locator('audio').evaluate(a=>a.currentTime)>before);assert.equal(await page.locator('audio').evaluate(a=>a.paused),false);
+ await page.getByRole('button',{name:'打开音乐面板'}).click();await page.getByRole('button',{name:'搜索',exact:true}).click();await page.getByRole('textbox',{name:'搜索音乐'}).fill('piano');await page.getByRole('dialog',{name:'网易云音乐'}).getByRole('button',{name:'搜索',exact:true}).last().click();await page.getByRole('button',{name:'播放 Quiet Piano',exact:true}).waitFor();
+ await page.screenshot({path:server.root+'/music-panel.png'});await page.getByRole('dialog',{name:'网易云音乐'}).getByRole('button',{name:'关闭',exact:true}).click();
+ const rpc=async(method,args={})=>{const r=await context.request.post(server.base+'/api/rpc',{headers:{origin:server.base},data:{method,args}});assert.equal(r.status(),200);return (await r.json()).data;};await rpc('bootstrap_profile');const book=await rpc('add_book',{p_title:'音乐导航回归',p_author:'测试'});
+ await page.getByRole('button',{name:/进入公共书房/}).click();await page.getByRole('button',{name:'六人阅读客厅',exact:true}).click();await page.getByRole('button',{name:'进入 窗边共读书房',exact:true}).click();await page.getByRole('button',{name:book.title,exact:false}).click();await page.getByRole('heading',{name:'窗边共读书房',exact:true}).waitFor();
+ const fakeShelf=async route=>{if(route.request().postDataJSON()?.method==='my_book_shelf')await route.fulfill({json:{data:[{book,seconds:18000,amberCreatedAt:new Date().toISOString(),shelfEntryId:'00000000-0000-4000-8000-000000000456'}]}});else await route.continue();};await page.route('**/api/rpc',fakeShelf);await page.getByRole('button',{name:'个人资料',exact:true}).click();await page.getByRole('button',{name:'查看《音乐导航回归》的琥珀',exact:true}).click();await page.getByRole('heading',{name:'结束这次阅读',exact:true}).waitFor({timeout:5000});assert.equal(new URL(page.url()).pathname,'/');await page.getByRole('button',{name:'返回阅读',exact:true}).click();await page.unroute('**/api/rpc',fakeShelf);
+ await page.getByRole('button',{name:'我的账户',exact:false}).click();await page.getByRole('link',{name:'管理用户账户 →',exact:true}).click();await page.getByRole('heading',{name:'结束这次阅读',exact:true}).waitFor({timeout:5000});assert.equal(new URL(page.url()).pathname,'/');await page.getByRole('button',{name:'返回阅读',exact:true}).click();await page.getByRole('link',{name:'我的书架',exact:true}).click();await page.getByRole('button',{name:'返回阅读',exact:true}).click();assert.equal(new URL(page.url()).pathname,'/');assert.equal(await page.locator('audio').evaluate(a=>a.paused),false);
+ await page.getByRole('link',{name:'我的书架',exact:true}).click();await page.getByRole('button',{name:'直接结束阅读',exact:true}).click();await page.getByRole('heading',{name:'我的书架',exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.__musicNode===document.querySelector('[data-music-audio]')),true);assert.equal(await page.locator('audio').evaluate(a=>a.paused),false);
+ await page.getByRole('button',{name:'我的账户',exact:false}).click();await page.getByRole('button',{name:'退出登录',exact:true}).click();await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.paused&&!a.getAttribute('src');});
+ const storage=await page.evaluate(()=>JSON.stringify({local:{...localStorage},session:{...sessionStorage}}));assert.ok(!storage.includes('PRIVATE_COOKIE'));assert.deepEqual(errors,[]);console.log('PASS QR flow, private playlists/search, real audio playback, client navigation preserves audio, account logout stops playback. '+server.root);
+}finally{await browser.close();await server.stop();}

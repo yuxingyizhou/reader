@@ -24,6 +24,7 @@ export class AuthRuntime extends DurableObject<Env>{
   return session;
  }
  async resolveActor(request:Request):Promise<Actor|null>{const s=await this.validated(request);return s?{userId:s.user.id,sessionId:s.session.id,isAnonymous:!!s.user.isAnonymous,role:s.user.role==='admin'?'admin':'user'}:null;}
+ async consumeMusicRate(userId:string,action:string,limit:number,window:number){this.rate.consume(`music:${userId}:${action}`,limit,Date.now(),window);}
  async session(request:Request):Promise<SessionView>{const s=await this.validated(request);return s?{user:{id:s.user.id,email:s.user.isAnonymous?null:s.user.email,emailVerified:s.user.emailVerified,isAnonymous:!!s.user.isAnonymous,role:s.user.role==='admin'?'admin':'user'},expiresAt:new Date(s.session.expiresAt).toISOString()}:null;}
  async fetch(request:Request):Promise<Response>{
   try{
@@ -61,7 +62,7 @@ export class AuthRuntime extends DurableObject<Env>{
       fail('AUTH_CHANGE_EXPIRED',409,true);
      }
      // Better Auth's handler body contains a token; the browser only needs cookies and status.
-     if(response.ok){await coordinator(this.env).closeSessions(previousIds.map(s=>s.id));const headers=new Headers(response.headers);headers.set('cache-control','no-store');return new Response(JSON.stringify({ok:true}),{status:response.status,headers});}
+     if(response.ok){if(previous)await this.env.DB.batch([this.env.DB.prepare('DELETE FROM music_generations WHERE user_id=?').bind(previous.userId),this.env.DB.prepare('DELETE FROM music_challenges WHERE user_id=?').bind(previous.userId)]);await coordinator(this.env).closeSessions(previousIds.map(s=>s.id));const headers=new Headers(response.headers);headers.set('cache-control','no-store');return new Response(JSON.stringify({ok:true}),{status:response.status,headers});}
      return response;
     }finally{if(reservation)await coordinator(this.env).finishAccountChange(reservation.userId,reservation.nonce);}
    });
