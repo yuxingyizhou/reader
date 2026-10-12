@@ -7,6 +7,11 @@ const actions={
  search:{path:'/cloudsearch',keys:['keywords','offset']},details:{path:'/song/detail',keys:['ids']},playback:{path:'/song/url/v1',keys:['id']}
 } as const;
 export type NeteaseAction=keyof typeof actions;
+export function musicApiBase(value:string|undefined):URL{
+ let base:URL;try{base=new URL(value||'');}catch{fail('MUSIC_API_BASE_INVALID',503);}
+ if(base.protocol!=='https:'||base.username||base.password||base.search||base.hash)fail('MUSIC_API_BASE_INVALID',503);
+ return base;
+}
 export function object(value:unknown):Record<string,any>{return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,any>:{};}
 export function musicId(value:unknown):string|null{const s=String(value??'');return /^[1-9][0-9]{0,17}$/.test(s)?s:null;}
 function text(value:unknown,max=300){return typeof value==='string'?value.slice(0,max):'';}
@@ -21,8 +26,7 @@ export function toPlaylist(value:unknown):MusicPlaylist|null{const r=object(valu
 export function toPlayback(value:unknown):Playback{const r=object(value),url=mediaUrl(r.url);if(!url)fail('MUSIC_UNPLAYABLE',422);return {url,trial:!!r.freeTrialInfo,expiresAt:Number(r.expi)>0?new Date(Date.now()+Math.min(86400,Number(r.expi))*1000).toISOString():null};}
 export async function netease(env:Env,action:NeteaseAction,params:Record<string,string|number>,cookie?:string):Promise<unknown>{
  const config=actions[action];if(!config||Object.keys(params).some(k=>!(config.keys as readonly string[]).includes(k)))fail('MUSIC_INVALID_ACTION');
- let base:URL;try{base=new URL(env.NETEASE_API_BASE||'');}catch{fail('MUSIC_UNCONFIGURED',503);}
- if(base.protocol!=='https:'||base.username||base.password||base.search||base.hash)fail('MUSIC_UNCONFIGURED',503);
+ const base=musicApiBase(env.NETEASE_API_BASE);
  const url=base.href.replace(/\/$/,'')+config.path,form=new URLSearchParams();for(const [k,v]of Object.entries(params))form.set(k,String(v));
  form.set('timestamp',String(Date.now()));
  if(cookie)form.set('cookie',cookie);

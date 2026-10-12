@@ -41,6 +41,20 @@ node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('b
 
 本分支 `wrangler.jsonc` 已将 `MUSIC_ENABLED` 设为 `true`，但没有加密 Secret 时仍保持不可连接；添加 Secret 后才可扫码。控制台修改开关时，也同步修改仓库的变量，避免下次部署恢复源代码里的值。本地调试使用 `.dev.vars`，只放测试密钥。
 
+### 二维码提示配置错误
+
+`GET /api/music/netease/connection` 会验证实际 Worker 的地址和 AES-GCM 密钥可用性，而非仅检查字段存在。响应只返回固定诊断代码，不返回密钥、解码内容、Cookie 或账号资料：
+
+| `configurationError` | 处理方式 |
+| --- | --- |
+| `MUSIC_UNCONFIGURED` | 当前 Worker 的 `MUSIC_ENABLED` 应为文本 `true` |
+| `MUSIC_CREDENTIAL_KEY_MISSING` | 在当前 Worker 添加 `MUSIC_CREDENTIAL_KEY` Secret，保存并部署 |
+| `MUSIC_CREDENTIAL_KEY_INVALID` | Secret 只粘贴上面命令的生成结果，不包含命令、变量名或引号；必须解码为 32 字节 |
+| `MUSIC_API_BASE_MISSING` | 设置当前 Worker 的 `NETEASE_API_BASE` 并部署 |
+| `MUSIC_API_BASE_INVALID` | API 地址须为 HTTPS，不含账号、密码、查询参数或锚点 |
+
+生成二维码之前执行相同校验；配置错误不消耗二维码额度，不访问上游，也不修改已有二维码。复制终端结果时首尾的空白和 BOM 会被清理，但不会修复错误的密钥。正常配置下 `enabled:true` 且没有 `configurationError`；这仍不等于完整个人账号扫码和播放验证成功。
+
 ## 上游检查与保护
 
 这是用户自建的第三方 API，不是网易云官方开放接口。本次只读探测确认 GET `/search` 与 POST `/cloudsearch` 返回 HTTP 200；`/version` 返回 404，因此不能用该端点判断整个服务无效。完整个人扫码、私人歌单和真实歌曲试听仍需用户在部署后的页面验证，隔离 fixture 的成功不等于真实账号联调成功。
@@ -56,7 +70,7 @@ node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('b
 - 访客不能连接音乐，需要管理员创建的邮箱账号。
 - 二维码有效 5 分钟，关闭面板停止轮询；同账号新二维码使旧二维码失效。
 - 二维码生成每账号 10 分钟最多 5 次；轮询至少间隔 2 秒；搜索等动作每账号每分钟最多 30 次。
-- 创建失败也占用本次生成额度，防止对故障上游反复请求。达到额度时，接口返回 `429`、`retryable:true`、`retryAfterSeconds` 和 `Retry-After`；面板按实际剩余时间显示倒计时并禁用生成按钮，到期后由用户再次点击，不自动重试。刷新页面、重新登录和重复请求不会清空或延长当前限流窗口。
+- 上游创建失败也占用本次生成额度，防止对故障上游反复请求；配置校验失败不占用额度。达到额度时，接口返回 `429`、`retryable:true`、`retryAfterSeconds` 和 `Retry-After`；面板按实际剩余时间显示倒计时并禁用生成按钮，到期后由用户再次点击，不自动重试。刷新页面、重新登录和重复请求不会清空或延长当前限流窗口。
 - 搜索每页 30 首；歌单每页 20 个；歌单歌曲每页 50 首。标准音质，不解灰，不绕过会员或版权，试播如实提示。
 - 音频直接从已校验的网易 CDN 播放，凭证不随音频请求发送，不经过 Worker 音频中转。
 - 退出/切换纸间账号后停止播放并清空队列。阅读中的跳转仍先确认结束，取消后继续阅读与听歌。

@@ -4,6 +4,7 @@ import {assertOrigin,body} from '../security';
 import {fail,json} from '../errors';
 import {netease,object,musicId,toTrack,toPlaylist,toPlayback} from './upstream';
 import {beginChallenge,createChallenge,claimPoll,openMusic,saveConnection,disconnectMusic,readConnection} from './vault';
+import {musicConfiguration} from './configuration';
 const inputs:Record<string,string[]>={qr:[],'qr/check':['id'],disconnect:[],search:['q','page'],playlists:['page'],tracks:['id','page'],details:['ids'],playback:['id']};
 function page(value:unknown){if(value===undefined)return 1;if(!Number.isInteger(value)||Number(value)<1||Number(value)>200)fail('INVALID_INPUT');return Number(value);}
 function id(value:unknown){const n=musicId(value);if(!n)fail('INVALID_INPUT');return n;}
@@ -13,17 +14,18 @@ async function limitMusic(env:Env,userId:string,action:string,limit:number,windo
  const response=json({error:{code:'RATE_LIMITED',message:'RATE_LIMITED',retryable:true,retryAfterSeconds:rate.retryAfterSeconds}},429);response.headers.set('Retry-After',String(rate.retryAfterSeconds));return response;
 }
 export async function routeMusic(request:Request,env:Env):Promise<Response>{
- const action=new URL(request.url).pathname.slice('/api/music/netease/'.length),enabled=env.MUSIC_ENABLED==='true'&&!!env.MUSIC_CREDENTIAL_KEY&&!!env.NETEASE_API_BASE;
+ const action=new URL(request.url).pathname.slice('/api/music/netease/'.length);
  if(action==='connection'){
   if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);
+  const configuration=await musicConfiguration(env);
   const actor=await authRuntime(env).resolveActor(request),requiresLogin=!actor||actor.isAnonymous;
-  const connected=enabled&&!requiresLogin&&!!await env.DB.prepare('SELECT 1 FROM music_connections WHERE user_id=?').bind(actor!.userId).first();return json({enabled,connected,requiresLogin});
+  const connected=configuration.enabled&&!requiresLogin&&!!await env.DB.prepare('SELECT 1 FROM music_connections WHERE user_id=?').bind(actor!.userId).first();return json({...configuration,connected,requiresLogin});
  }
  if(!(action in inputs))fail('NOT_FOUND',404);if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);
  const actor=await authRuntime(env).resolveActor(new Request(request.url,{headers:request.headers}));if(!actor)fail('UNAUTHENTICATED',401);if(actor.isAnonymous)fail('MUSIC_ACCOUNT_REQUIRED',403);
  const raw=await body<unknown>(request,4096),input=object(raw);if(!raw||Array.isArray(raw)||typeof raw!=='object'||Object.keys(input).some(k=>!inputs[action].includes(k)))fail('INVALID_INPUT');
  if(action==='disconnect'){await disconnectMusic(env.DB,actor.userId);return json({ok:true});}
- if(!enabled)fail('MUSIC_UNCONFIGURED',503);
+ const configuration=await musicConfiguration(env);if(!configuration.enabled)fail(configuration.configurationError||'MUSIC_UNCONFIGURED',503);
  if(action==='qr'){
   const limited=await limitMusic(env,actor.userId,'qr',5,600000);if(limited)return limited;
   const generation=await beginChallenge(env,actor,Date.now());
