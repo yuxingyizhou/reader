@@ -8,6 +8,10 @@ const inputs:Record<string,string[]>={qr:[],'qr/check':['id'],disconnect:[],sear
 function page(value:unknown){if(value===undefined)return 1;if(!Number.isInteger(value)||Number(value)<1||Number(value)>200)fail('INVALID_INPUT');return Number(value);}
 function id(value:unknown){const n=musicId(value);if(!n)fail('INVALID_INPUT');return n;}
 function successful(value:unknown){const r=object(value);if(r.code&&r.code!==200)fail(r.code===301?'MUSIC_RECONNECT_REQUIRED':'MUSIC_UPSTREAM_UNAVAILABLE',r.code===301?409:502);return r;}
+async function limitMusic(env:Env,userId:string,action:string,limit:number,window:number):Promise<Response|null>{
+ const rate=await authRuntime(env).consumeMusicRate(userId,action,limit,window);if(rate.allowed)return null;
+ const response=json({error:{code:'RATE_LIMITED',message:'RATE_LIMITED',retryable:true,retryAfterSeconds:rate.retryAfterSeconds}},429);response.headers.set('Retry-After',String(rate.retryAfterSeconds));return response;
+}
 export async function routeMusic(request:Request,env:Env):Promise<Response>{
  const action=new URL(request.url).pathname.slice('/api/music/netease/'.length),enabled=env.MUSIC_ENABLED==='true'&&!!env.MUSIC_CREDENTIAL_KEY&&!!env.NETEASE_API_BASE;
  if(action==='connection'){
@@ -21,7 +25,7 @@ export async function routeMusic(request:Request,env:Env):Promise<Response>{
  if(action==='disconnect'){await disconnectMusic(env.DB,actor.userId);return json({ok:true});}
  if(!enabled)fail('MUSIC_UNCONFIGURED',503);
  if(action==='qr'){
-  await authRuntime(env).consumeMusicRate(actor.userId,'qr',5,600000);
+  const limited=await limitMusic(env,actor.userId,'qr',5,600000);if(limited)return limited;
   const generation=await beginChallenge(env,actor,Date.now());
   const key=object(successful(await netease(env,'qrKey',{})).data).unikey;if(typeof key!=='string'||!key||key.length>512)fail('MUSIC_UPSTREAM_INVALID',502);
   const image=object(successful(await netease(env,'qrCreate',{key})).data).qrimg;
@@ -40,7 +44,7 @@ export async function routeMusic(request:Request,env:Env):Promise<Response>{
   if(!await saveConnection(env,actor,input.id,r.cookie,uid,Date.now()))fail('MUSIC_QR_EXPIRED',410);
   return json({state:'connected'});
  }
- await authRuntime(env).consumeMusicRate(actor.userId,action,30,60000);
+ const limited=await limitMusic(env,actor.userId,action,30,60000);if(limited)return limited;
  const connection=await readConnection(env,actor.userId);if(!connection)fail('MUSIC_RECONNECT_REQUIRED',409);
  if(action==='playlists'){
   const n=page(input.page),r=successful(await netease(env,'playlists',{uid:connection.uid,offset:(n-1)*20},connection.cookie));
