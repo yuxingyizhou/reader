@@ -19,3 +19,12 @@
 .room-choice-card .button{width:auto;flex-shrink:0;margin:0;padding:11px 16px;min-height:42px;font-size:13px}.room-choice-actions{display:flex;gap:8px}
 .room-picker-empty{background:#f2f3e9;border-radius:10px;padding:18px}.room-picker-empty .button{margin-bottom:0}
 @media(max-width:650px){.room-type-options{gap:6px}.room-type-options>button{padding:10px}.room-type-options>button strong{font-size:13px}.room-type-options>button small{font-size:10px}.room-choice-card{flex-wrap:wrap}.room-choice-card .button{margin-left:auto}}
+
+/* Reserve footer space instead of painting the home caption over the room. */
+.hero-scene{margin-left:0;margin-right:0}
+.hero-scene>.mekuru-room-scene,.hero-scene>.mekuru-room-fallback{height:calc(100% - 86px);min-height:0}
+@media(max-width:800px){
+ .hero{grid-template-columns:1fr;min-height:0;gap:0}
+ .hero-scene{height:clamp(390px,105vw,528px)}
+ .active-scene{height:clamp(390px,110vw,570px)}
+}

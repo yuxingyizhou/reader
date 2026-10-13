@@ -474,7 +474,11 @@ export function clothGeometry() {
   for (let i = 0; i < pos.count; i++) {
     const u = (pos.getX(i) + 0.41) / 0.82, v = (pos.getY(i) + 0.47) / 0.94;
     const x = -0.86 + u * 0.54;
-    const y = u < 0.32 ? 0.37 + u / 0.32 * 0.73 : 1.1 - (u - 0.32) * 0.16;
+    // Climb the outer arm, follow its crown, then settle onto the seat.
+    // The inner edge used to stop above the seat and look suspended.
+    const y = u < 0.32 ? 0.37 + u / 0.32 * 0.73
+      : u < 0.66 ? 1.1 - (u - 0.32) * 0.06
+      : 1.0796 - (u - 0.66) / 0.34 * 0.19;
     pos.setXYZ(i, x, y + Math.sin(v * Math.PI * 10) * (u < 0.32 ? 0.026 : 0.008), -0.4 + v * 1.04);
   }
   g.computeVertexNormals(); return g;
@@ -559,7 +563,7 @@ export function SoloArmchair({ seat, onSeat, currentUserId, lowPower, currentUse
     <ModelMeshes parts={parts} materials={materials} />
     {parts.fabric && <UpholsteryNap surface={parts.fabric} />}
     <mesh geometry={blanket} scale={[cream?-1:1,1,1]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.03} roughness={1} side={THREE.DoubleSide} /></mesh>
-    <mesh geometry={pillow} position={[cream?0.32:-0.32, 1.25, -0.02]} rotation={[-0.17, 0, cream?-0.11:0.11]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.025} roughness={1} /></mesh>
+    <mesh geometry={pillow} position={[cream?0.32:-0.32, 1.135, -0.02]} rotation={[-0.17, 0, cream?-0.11:0.11]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.025} roughness={1} /></mesh>
     <mesh position={[0, 0.023, 0.07]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.89, 0.92, 48]} /><meshBasicMaterial color={mine ? '#69865f' : '#a6b394'} transparent opacity={mine ? 0.46 : hover ? 0.44 : 0} depthWrite={false} /></mesh>
     {seat ? <PlushReader seat={seat} lowPower={lowPower} materials={materials} tint={mine ? currentUserBookTint : undefined} /> : <mesh position={[0.05, 0.91, 0.19]} rotation={[0, 0.18, 0]}><boxGeometry args={[0.33, 0.055, 0.42]} /><meshStandardMaterial color="#ad8e69" roughness={1} /></mesh>}
   </group>;

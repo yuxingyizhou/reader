@@ -58,7 +58,8 @@ export function SeatButton({ seatNo, seat, onSeat, currentUserId, style, fallbac
 }
 
 export default function RoomFallback({ seats, capacity, onSeat, currentUserId, currentUserBookTint }: RoomSceneProps) {
-  return <div className={`mekuru-room-fallback ${capacity === 1 ? 'mekuru-room-solo' : ''}`} data-testid="room-fallback">
+  return <div className={`mekuru-room-fallback ${capacity === 1 ? 'mekuru-room-solo' : capacity === 2 ? 'mekuru-room-duo' : capacity === 6 ? 'mekuru-room-group' : ''}`} data-testid="room-fallback">
+    <div className="mekuru-fallback-viewport">
     <svg className="mekuru-fallback-decoration" viewBox="0 0 900 600" aria-hidden="true">
       <defs>
         <linearGradient id="mekuru-fallback-sunset" x2="0" y2="1"><stop stopColor="#dca59d" /><stop offset="1" stopColor="#f9dca6" /></linearGradient>
@@ -88,6 +89,7 @@ export default function RoomFallback({ seats, capacity, onSeat, currentUserId, c
         const seat = seats.find(s => s.seatNo === i + 1);
         return <SeatButton key={i + 1} fallback seatNo={i + 1} seat={seat} onSeat={onSeat} currentUserId={currentUserId} bookTint={seat?.userId === currentUserId ? currentUserBookTint : undefined} />;
       })}
+    </div>
     </div>
     <p className="mekuru-fallback-note">静静坐下，翻开手边的书。<span>简约书房 · 每个座位都可以使用</span></p>
   </div>;

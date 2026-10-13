@@ -1,6 +1,6 @@
 'use client';
 
-import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import type { ThreeEvent } from '@react-three/fiber';
@@ -371,12 +371,50 @@ export default function RoomScene(props: RoomSceneProps) {
   const locations = useMemo(() => seatLayout(capacity), [capacity]);
   const [projections, setProjections] = useState<SeatProjection[]>([]);
   const [contextLost, setContextLost] = useState(false);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [labelPositions, setLabelPositions] = useState<SeatProjection[]>([]);
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!element || contextLost || !projections.length) return;
+    const arrange = () => {
+      const { width, height } = element.getBoundingClientRect();
+      if (!width || !height) return;
+      const labels = projections.map(anchor => {
+        const button = element.querySelector<HTMLButtonElement>(`[data-seat-number="${anchor.seatNo}"]`);
+        const bounds = button?.getBoundingClientRect();
+        return { anchor, width: bounds?.width || 32, height: bounds?.height || 24 };
+      }).sort((a, b) => b.anchor.y - a.anchor.y);
+      const placed: { left: number; right: number; top: number; bottom: number }[] = [];
+      const next = labels.map(label => {
+        const x = Math.max(label.width / 2 + 4, Math.min(width - label.width / 2 - 4, label.anchor.x * width / 100));
+        const left = x - label.width / 2, right = x + label.width / 2;
+        let bottom = label.anchor.y * height / 100;
+        // Start with the lowest labels. Lift any collision above its neighbour,
+        // so a name is never pushed down onto the reader's face.
+        for (let pass = 0; pass < placed.length; pass++) {
+          const blockers = placed.filter(box => right + 2 > box.left && left - 2 < box.right
+            && bottom + 4 > box.top && bottom - label.height - 4 < box.bottom);
+          if (!blockers.length) break;
+          bottom = Math.min(...blockers.map(box => box.top - 4));
+        }
+        placed.push({ left, right, top: bottom - label.height, bottom });
+        return { seatNo: label.anchor.seatNo, x: x / width * 100, y: bottom / height * 100 };
+      });
+      setLabelPositions(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+    };
+    arrange();
+    const observer = new ResizeObserver(arrange);
+    observer.observe(element);
+    element.querySelectorAll('[data-seat-number]').forEach(button => observer.observe(button));
+    return () => observer.disconnect();
+  }, [projections, seats, contextLost]);
   const onProject = useCallback((positions: SeatProjection[]) => setProjections(positions), []);
   const onContextLoss = useCallback(() => setContextLost(true), []);
   const fallback = <RoomFallback {...props} />;
   if (contextLost) return fallback;
   return <SceneBoundary fallback={fallback}>
-    <div className="mekuru-room-scene" data-testid="reading-room-scene" aria-label={capacity === 1 ? '独自阅读的温暖书房' : '安静的共同阅读书房'}>
+    <div className="mekuru-room-scene" data-capacity={capacity} data-testid="reading-room-scene" aria-label={capacity === 1 ? '独自阅读的温暖书房' : '安静的共同阅读书房'}>
+      <div className="mekuru-room-viewport" ref={viewport}>
       <Canvas
         className="mekuru-room-canvas"
         orthographic camera={{ position: [12, 10.5, 14], zoom: 45, near: 0.1, far: 80 }}
@@ -403,9 +441,10 @@ export default function RoomScene(props: RoomSceneProps) {
       </Canvas>
       <div role="group" aria-label="阅读座位">
         {locations.map((location, i) => {
-          const projected = projections.find(p => p.seatNo === location.seatNo);
+          const projected = labelPositions.find(p => p.seatNo === location.seatNo) || projections.find(p => p.seatNo === location.seatNo);
           return <SeatButton key={location.seatNo} seatNo={location.seatNo} seat={seats.find(s => s.seatNo === location.seatNo)} onSeat={onSeat} currentUserId={currentUserId} style={{ left: `${projected?.x ?? (50 + (i - (locations.length - 1) / 2) * 4)}%`, top: `${projected?.y ?? 72}%` }} />;
         })}
+      </div>
       </div>
       <p className="mekuru-scene-instruction">{capacity === 1 ? '一盏灯，一本书，一段属于你的时间。' : '选一个空位，让阅读慢下来。'}</p>
     </div>

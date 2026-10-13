@@ -132,7 +132,7 @@ function SharedChair({location,seat,materials,onSeat,currentUserId,lowPower,curr
   <ModelMeshes parts={parts} materials={materials}/>{parts.fabric&&<UpholsteryNap surface={parts.fabric}/>}
   {location.kind==='sofa'&&<SofaThrow materials={materials}/>}
   <mesh position={[0,0.025,0]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[.79,.83,48]}/><meshBasicMaterial color={mine?'#69865f':'#a6b394'} transparent opacity={mine ? .46 : hover ? .44 : 0} depthWrite={false}/></mesh>
-  {seat?<group position={[location.readerX||0,location.readerOffset||0,0]}><PlushReader seat={seat} materials={materials} lowPower={lowPower} tint={mine?currentUserBookTint:undefined}/></group>:<mesh position={[0,location.kind==='beanbag'?.68:.95,.19]} rotation={[0,.12,0]}><boxGeometry args={[.33,.055,.42]}/><meshStandardMaterial color="#aa8f6b" roughness={1}/></mesh>}
+  {seat?<group position={[location.readerX||0,location.readerOffset||0,0]}><PlushReader seat={seat} materials={materials} lowPower={lowPower} tint={mine?currentUserBookTint:undefined}/></group>:<mesh position={[location.readerX||0,location.kind==='beanbag'?.68:.925,.19]} rotation={[0,.12,0]}><boxGeometry args={[.33,.055,.42]}/><meshStandardMaterial color="#aa8f6b" roughness={1}/></mesh>}
  </group>;
 }
 
