@@ -35,7 +35,7 @@ export function SeatButton({ seatNo, seat, onSeat, currentUserId, style, fallbac
       data-occupied={!!seat}
       data-current-reader={isCurrent}
       aria-label={`座位 ${seatNo}，${seat ? `${seat.nickname}，${status}` : '空位，点击入座'}`}
-      title={seat ? `${seat.nickname} · ${status}${isCurrent ? ' · 你的座位' : ''}` : `在 ${seatNo} 号座位坐下`}
+      title={seat ? seat.nickname : `在 ${seatNo} 号座位坐下`}
       style={style}
       onClick={() => onSeat(seatNo)}
     >
@@ -52,7 +52,7 @@ export function SeatButton({ seatNo, seat, onSeat, currentUserId, style, fallbac
       </span>}
       <span className="mekuru-seat-dot" aria-hidden="true" />
       <span className="mekuru-seat-name">{seat ? seat.nickname : String(seatNo).padStart(2, '0')}</span>
-      <span className="mekuru-seat-status">{isCurrent ? '你的座位' : seat ? status : '点击入座'}</span>
+      {!seat && <span className="mekuru-seat-status">点击入座</span>}
     </button>
   );
 }

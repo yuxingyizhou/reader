@@ -119,7 +119,7 @@ function furniture(kind:Kind):Parts {
 }
 
 function SofaThrow({materials}:{materials:Materials}){
- const cloth=useMemo(clothGeometry,[]),map=useMemo(()=>makeTexture('plaid'),[]),fringe=useMemo(()=>{const m=new Model();for(let i=0;i<21;i++){const z=-.4+i*.052;m.tube([[-.86,.37,z],[-.87,.28,z-.01],[-.88,.20,z]],.013,'#dfbd91','fabric');}return m.build();},[]);
+ const cloth=useMemo(()=>clothGeometry(true),[]),map=useMemo(()=>makeTexture('plaid'),[]),fringe=useMemo(()=>{const m=new Model(),p=cloth.attributes.position,uv=cloth.attributes.uv;for(let i=0;i<p.count;i++){if(uv.getX(i)>0.001)continue;const x=p.getX(i),y=p.getY(i),z=p.getZ(i);m.tube([[x,y,z],[x-.01,y-.07,z-.01],[x-.02,y-.13,z]],.009,'#dfbd91','fabric');}return m.build();},[cloth]);
  useEffect(()=>()=>{cloth.dispose();map.dispose();Object.values(fringe).forEach(g=>g?.dispose());},[cloth,map,fringe]);
  return <group position={[-.55,0,0]}><mesh geometry={cloth} castShadow receiveShadow><meshStandardMaterial map={map} bumpMap={map} bumpScale={.035} roughness={1} side={THREE.DoubleSide}/></mesh><ModelMeshes parts={fringe} materials={materials}/></group>;
 }

@@ -26,6 +26,9 @@ describe('the accessible reading room', () => {
   it('marks the current reader from their user ID rather than avatar choice', () => {
     const html = renderToStaticMarkup(createElement(RoomFallback, { seats: [occupied], capacity: 3, onSeat: () => {}, lowPower: false, avatar: 'fox', currentUserId: 'reader-a' }));
     expect(html).toContain('data-current-reader="true"');
-    expect(html).toContain('你的座位');
+    expect(html).not.toContain('你的座位');
+    const current = html.match(/<button[^>]*data-current-reader="true"[\s\S]*?<\/button>/)?.[0];
+    expect(current).toBeDefined();
+    expect(current).not.toContain('mekuru-seat-status');
   });
 });

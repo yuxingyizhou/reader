@@ -469,17 +469,23 @@ function chairModel(cream = false) {
   return parts;
 }
 
-export function clothGeometry() {
+// Follow the same superellipsoid cross-section as the upholstered arm.
+// Keep the throw in front of the backrest and outside the reader's seat.
+export function clothGeometry(sofa = false) {
   const g = new THREE.PlaneGeometry(0.82, 0.94, 28, 28), pos = g.getAttribute('position');
+  const cx = sofa ? -0.65 : -0.64, cy = sofa ? 0.80 : 0.77;
+  const rx = sofa ? 0.22 : 0.225, ry = sofa ? 0.33 : 0.325, cz = sofa ? 0.03 : 0.06;
   for (let i = 0; i < pos.count; i++) {
     const u = (pos.getX(i) + 0.41) / 0.82, v = (pos.getY(i) + 0.47) / 0.94;
-    const x = -0.86 + u * 0.54;
-    // Climb the outer arm, follow its crown, then settle onto the seat.
-    // The inner edge used to stop above the seat and look suspended.
-    const y = u < 0.32 ? 0.37 + u / 0.32 * 0.73
-      : u < 0.66 ? 1.1 - (u - 0.32) * 0.06
-      : 1.0796 - (u - 0.66) / 0.34 * 0.19;
-    pos.setXYZ(i, x, y + Math.sin(v * Math.PI * 10) * (u < 0.32 ? 0.026 : 0.008), -0.4 + v * 1.04);
+    const z = 0.18 + v * 0.40;
+    const slice = Math.pow(Math.sqrt(1 - Math.pow(Math.abs((z - cz) / 0.62), 2 / 0.47)), 0.47);
+    const theta = Math.PI - Math.max(0, (u - 0.2) / 0.8) * (Math.PI - 0.95);
+    const c = Math.cos(theta), h = Math.sin(theta);
+    const offset = 0.008 + 0.001 * (1 + Math.sin(v * Math.PI * 10));
+    const x = cx + Math.sign(c) * Math.pow(Math.abs(c), 0.47) * rx * slice + c * offset;
+    const y = u < 0.2 ? cy - 0.40 + u / 0.2 * 0.40
+      : cy + Math.pow(Math.max(0, h), 0.47) * ry * slice + h * offset;
+    pos.setXYZ(i, x, y, z);
   }
   g.computeVertexNormals(); return g;
 }
@@ -521,7 +527,7 @@ function plushModel(avatar: Avatar, head: boolean) {
       m.ball([side * 0.32, 1.12, 0.32], [0.13, 0.18, 0.13], sweater, 'fabric', [-0.65, 0, side * 0.15]);
       m.ball([side * 0.29, 1.17, 0.51], [0.09, 0.075, 0.08], cream, 'fur');
     }
-    if (fox) m.ball([0.36, 0.78, -0.07], [0.15, 0.28, 0.19], fur, 'fur', [0, 0, -0.6]);
+    if (fox) m.ball([0.26, 0.78, -0.07], [0.15, 0.28, 0.19], fur, 'fur', [0, 0, -0.6]);
   }
   return m.build();
 }
@@ -553,7 +559,7 @@ export function PlushReader({ seat, lowPower, materials, tint }: { seat: Seat; l
 
 export function SoloArmchair({ seat, onSeat, currentUserId, lowPower, currentUserBookTint, materials, location = soloSeat, cream = false, scale = 1.28 }: SoloSeatProps & { materials: Materials; location?: { seatNo: number; position: Vec; rotation: number }; cream?: boolean; scale?: number }) {
   const parts = useMemo(() => chairModel(cream), [cream]), plaid = useMemo(() => makeTexture(cream?'plaid-green':'plaid'), [cream]), [hover, setHover] = useState(false);
-  const blanket = useMemo(clothGeometry, []), pillow = useMemo(() => new RoundedBoxGeometry(0.48, 0.50, 0.20, 4, 0.09), []);
+  const blanket = useMemo(() => clothGeometry(), []), pillow = useMemo(() => new RoundedBoxGeometry(0.48, 0.50, 0.20, 4, 0.09), []);
   const mine = seat?.userId === currentUserId && !!seat;
   useEffect(() => () => { Object.values(parts).forEach(g => g?.dispose()); plaid.dispose(); blanket.dispose(); pillow.dispose(); }, [parts, plaid, blanket, pillow]);
   const over = (e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); if (!seat) setHover(true); };
@@ -563,8 +569,8 @@ export function SoloArmchair({ seat, onSeat, currentUserId, lowPower, currentUse
     <ModelMeshes parts={parts} materials={materials} />
     {parts.fabric && <UpholsteryNap surface={parts.fabric} />}
     <mesh geometry={blanket} scale={[cream?-1:1,1,1]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.03} roughness={1} side={THREE.DoubleSide} /></mesh>
-    <mesh geometry={pillow} position={[cream?0.32:-0.32, 1.135, -0.02]} rotation={[-0.17, 0, cream?-0.11:0.11]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.025} roughness={1} /></mesh>
+    <mesh geometry={pillow} position={seat ? [cream ? 0.64 : -0.64, 1.20, -0.12] : [cream ? 0.13 : -0.13, 1.155, 0.24]} rotation={seat ? [-Math.PI / 2, 0, 0] : [-0.17, 0, cream ? -0.11 : 0.11]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.025} roughness={1} /></mesh>
     <mesh position={[0, 0.023, 0.07]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.89, 0.92, 48]} /><meshBasicMaterial color={mine ? '#69865f' : '#a6b394'} transparent opacity={mine ? 0.46 : hover ? 0.44 : 0} depthWrite={false} /></mesh>
-    {seat ? <PlushReader seat={seat} lowPower={lowPower} materials={materials} tint={mine ? currentUserBookTint : undefined} /> : <mesh position={[0.05, 0.91, 0.19]} rotation={[0, 0.18, 0]}><boxGeometry args={[0.33, 0.055, 0.42]} /><meshStandardMaterial color="#ad8e69" roughness={1} /></mesh>}
+    {seat ? <group scale={[0.9, 1, 1]}><PlushReader seat={seat} lowPower={lowPower} materials={materials} tint={mine ? currentUserBookTint : undefined} /></group> : <mesh position={[cream ? -0.25 : 0.25, 0.915, 0.26]} rotation={[0, cream ? -0.18 : 0.18, 0]}><boxGeometry args={[0.33, 0.055, 0.42]} /><meshStandardMaterial color="#ad8e69" roughness={1} /></mesh>}
   </group>;
 }
