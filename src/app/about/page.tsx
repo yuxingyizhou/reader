@@ -11,6 +11,7 @@ export const metadata: Metadata = {
 const chapters = [
   ['purpose', '为什么做纸间'],
   ['features', '现在可以做什么'],
+  ['timing', '计时是怎样记录的'],
   ['start', '第一次来，怎样开始'],
   ['privacy', '哪些会被别人看到'],
   ['next', '接下来，准备往哪里走'],
@@ -119,8 +120,21 @@ export default function AboutPage() {
               </div>
             </section>
 
+            <section id="timing" aria-labelledby="timing-title">
+              <div className={styles.chapterNumber}>03 / 关于时间</div>
+              <h2 id="timing-title">计时是怎样记录的</h2>
+              <p>纸间目前根据书房页面的状态计时。我们无法知道你是否真正读进去了，也无法看到你在其他软件里做什么。这些数字可以帮你回顾阅读，仍然需要你自己诚实地使用。</p>
+              <p>页面保持在前台时，不需要反复点击来维持计时。切到其他标签页、最小化窗口等操作使页面进入后台，会立即暂停；窗口失去焦点超过 15 秒，也会暂停。回到纸间后，仍在进行的会话会尝试继续计时。</p>
+              <p>连续两小时没有点击或键盘操作，会询问你是否还在阅读，确认后才能继续；十五分钟未回应会结束这次阅读。休息满五分钟会释放座位，连接中断也可能结束会话。回来后，请看一眼计时状态，确认阅读是否仍在进行。</p>
+              <p>如果你切出去用微信读书、PDF 阅读器或其他软件读书，这段时间目前不会计入书房记录。微信读书的累计时长可以在“我的书架”中另行同步，用于更新这本书的累计数据和琥珀进度；它不会补成本次书房阅读记录。其他软件目前还没有自动补记功能。</p>
+              <div className={styles.note}>
+                <h3>在这里，对自己忠诚就好</h3>
+                <p>想休息就暂停，离开时就结束。读得慢、只读了几页，或者今天没有留下笔记，都没关系。让记录尽量贴近真正读书的那段时间，不必为了数字好看而凑时长。这里没有排行榜，读过的书和留下的理解，都属于你自己。</p>
+              </div>
+            </section>
+
             <section id="start" aria-labelledby="start-title">
-              <div className={styles.chapterNumber}>03 / 从这里开始</div>
+              <div className={styles.chapterNumber}>04 / 从这里开始</div>
               <h2 id="start-title">第一次来，可以这样开始</h2>
               <ol className={styles.steps}>
                 <li><h3>先让这里认得你</h3><p>在个人资料里取一个名字，选一个喜欢的人物。已有账户可以用邮箱和密码登录；目前公开注册还未开放。</p></li>
@@ -132,7 +146,7 @@ export default function AboutPage() {
             </section>
 
             <section id="privacy" aria-labelledby="privacy-title">
-              <div className={styles.chapterNumber}>04 / 关于公开与私人</div>
+              <div className={styles.chapterNumber}>05 / 关于公开与私人</div>
               <h2 id="privacy-title">哪些会被别人看到</h2>
               <p>私人书架、阅读历史和一句话属于你。把书用于阅读或讨论时，会登记书名和作者到公共书目；书架来源、个人状态和私人笔记不会随之公开。</p>
               <p>在共读房间里，别人可以看到你的名字和当下的阅读状态。匿名总结只有在你主动发表后才会公开，每本书使用各自的匿名身份。</p>
@@ -143,7 +157,7 @@ export default function AboutPage() {
             </section>
 
             <section id="next" aria-labelledby="next-title">
-              <div className={styles.chapterNumber}>05 / 以后</div>
+              <div className={styles.chapterNumber}>06 / 以后</div>
               <h2 id="next-title">接下来，准备往哪里走</h2>
               <p>眼下先把房间、计时和同步做稳定，听听实际使用的人在哪一步卡住。后面的方向围绕同一件事：让读过的东西更容易接着读，也更容易找回来。</p>
               <p className={styles.planNotice}>下面是后续方向，尚未上线，也没有承诺日期。</p>
