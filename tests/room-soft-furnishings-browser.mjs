@@ -34,6 +34,25 @@ window.furnishingClips=()=>{
    if(armClips)out.push({seat:chair.name,readerVerticesInside:armClips,object:'chair arm'});
   }
   if(pillow){let readerVerticesInside=0;
+   // Both tilted backrest volumes can swallow a cushion parked on the rear arm.
+   const backrests=[{center:[0,1.08,-.42],radii:[.75,.68,.285]},{center:[0,1.17,-.15],radii:[.525,.465,.17]}];
+   const toChair=new THREE.Matrix4().copy(chair.matrixWorld).invert().multiply(pillow.matrixWorld);
+   const positions=pillow.geometry.attributes.position;let backrestClips=0;
+   for(let i=0;i<positions.count;i+=3){const p=new THREE.Vector3().fromBufferAttribute(positions,i).applyMatrix4(toChair);
+    for(const b of backrests){const v=p.clone().sub(new THREE.Vector3(...b.center)).applyAxisAngle(new THREE.Vector3(1,0,0),.12);
+     const sum=Math.pow(Math.abs(v.x/b.radii[0]),2/.47)+Math.pow(Math.abs(v.y/b.radii[1]),2/.47)+Math.pow(Math.abs(v.z/b.radii[2]),2/.47);
+     if(sum<.985){backrestClips++;break;}
+    }
+   }
+   if(backrestClips)out.push({seat:chair.name,readerVerticesInside:backrestClips,object:'pillow inside backrest'});
+   if(Math.abs(pillow.rotation.x)>1){
+    let bottom=Infinity;for(let i=0;i<positions.count;i++){bottom=Math.min(bottom,new THREE.Vector3().fromBufferAttribute(positions,i).applyMatrix4(toChair).y);}
+    const center=new THREE.Vector3().setFromMatrixPosition(toChair),start=chair.localToWorld(new THREE.Vector3(center.x,3,center.z));
+    const hit=new THREE.Raycaster(start,new THREE.Vector3(0,-1,0)).intersectObject(fabric,false)[0];
+    const gap=hit?bottom-chair.worldToLocal(hit.point.clone()).y:null;
+    if(gap===null||gap>.025||gap<-.008)out.push({seat:chair.name,readerVerticesInside:1,object:'pillow not resting on arm',gap});
+   }
+
    const looseBook=chair.children.find(o=>o.isMesh&&o.geometry.parameters?.height===.055);
    if(looseBook){const inv=pillow.matrixWorld.clone().invert(),g=looseBook.geometry,a=g.attributes.position;let intersections=0;for(let i=0;i<(g.index?.count||a.count);i+=3){const vertices=[0,1,2].map(j=>new THREE.Vector3().fromBufferAttribute(a,g.index?g.index.getX(i+j):i+j));const probes=[...vertices,vertices[0].clone().add(vertices[1]).add(vertices[2]).divideScalar(3)];for(const p of probes){p.applyMatrix4(looseBook.matrixWorld).applyMatrix4(inv);if(insidePillow(p))intersections++}}if(intersections)out.push({seat:chair.name,readerVerticesInside:intersections,object:'empty book'})}
 
@@ -70,5 +89,5 @@ try {
   }
  }
  assert.deepEqual(errors,[]);if(failures.length)console.log(JSON.stringify(failures.slice(0,8)));assert.equal(failures.length,0);
- console.log('PASS: all room throws remain outside upholstery, pillows clear readers, occupied labels show only names');
+ console.log('PASS: all room throws remain outside upholstery, pillows rest on arms and clear backrests/readers, occupied labels show only names');
 } finally {await browser?.close();await server.close();}

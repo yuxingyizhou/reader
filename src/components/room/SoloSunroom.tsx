@@ -569,7 +569,8 @@ export function SoloArmchair({ seat, onSeat, currentUserId, lowPower, currentUse
     <ModelMeshes parts={parts} materials={materials} />
     {parts.fabric && <UpholsteryNap surface={parts.fabric} />}
     <mesh geometry={blanket} scale={[cream?-1:1,1,1]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.03} roughness={1} side={THREE.DoubleSide} /></mesh>
-    <mesh geometry={pillow} position={seat ? [cream ? 0.64 : -0.64, 1.20, -0.12] : [cream ? 0.13 : -0.13, 1.155, 0.24]} rotation={seat ? [-Math.PI / 2, 0, 0] : [-0.17, 0, cream ? -0.11 : 0.11]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.025} roughness={1} /></mesh>
+    {/* Park the occupied cushion on the front arm, clear of the tilted backrest. */}
+    <mesh geometry={pillow} position={seat ? [cream ? 0.64 : -0.64, 1.195, 0.28] : [cream ? 0.13 : -0.13, 1.155, 0.24]} rotation={seat ? [-Math.PI / 2, 0, 0] : [-0.17, 0, cream ? -0.11 : 0.11]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.025} roughness={1} /></mesh>
     <mesh position={[0, 0.023, 0.07]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.89, 0.92, 48]} /><meshBasicMaterial color={mine ? '#69865f' : '#a6b394'} transparent opacity={mine ? 0.46 : hover ? 0.44 : 0} depthWrite={false} /></mesh>
     {seat ? <group scale={[0.9, 1, 1]}><PlushReader seat={seat} lowPower={lowPower} materials={materials} tint={mine ? currentUserBookTint : undefined} /></group> : <mesh position={[cream ? -0.25 : 0.25, 0.915, 0.26]} rotation={[0, cream ? -0.18 : 0.18, 0]}><boxGeometry args={[0.33, 0.055, 0.42]} /><meshStandardMaterial color="#ad8e69" roughness={1} /></mesh>}
   </group>;
