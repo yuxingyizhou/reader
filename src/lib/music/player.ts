@@ -16,7 +16,7 @@ export class MusicPlayer{
  private async load(track:MusicTrack,queue:MusicTrack[]){
   this.abort?.abort();const abort=this.abort=new AbortController(),token=++this.generation,identity=this.identity();this.wanted=true;this.audio.pause();this.audio.removeAttribute('src');this.audio.load();this.update({currentTrack:track,queue:queue.some(x=>x.id===track.id)?queue:[track,...queue],loading:true,playing:false,error:'',currentTime:0,duration:0,trial:false});
   const valid=()=>token===this.generation&&identity===this.identity()&&!abort.signal.aborted;
-  try{const result=await this.resolve(track.id,abort.signal);if(!valid())return;requestAudioFocus('music');this.audio.src=result.url;this.audio.load();this.update({trial:result.trial});try{await this.audio.play();}catch{if(valid())this.update({error:'PLAY_DENIED',playing:false});return;}if(valid())this.update({playing:true});else this.audio.pause();}
+  try{const result=await this.resolve(track.id,abort.signal);if(!valid())return;requestAudioFocus('music');this.audio.src=result.url;this.audio.load();this.update({trial:result.trial});try{await this.audio.play();}catch{if(valid())this.update({error:'PLAY_DENIED',playing:false});return;}if(valid())this.update({playing:true});}
   catch(e){if(valid())this.update({error:e instanceof Error?e.message:'MUSIC_UNPLAYABLE',playing:false});}
   finally{if(valid())this.update({loading:false});}
  }
