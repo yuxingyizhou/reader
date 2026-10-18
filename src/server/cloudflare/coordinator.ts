@@ -15,6 +15,8 @@ import {write} from './reading';
 import {rateStatement} from './rate-limits';
 import {handleWereadRequest,handleWereadSyncRequest} from './weread';
 import {reserveChange,releaseChange,revokeVisits} from './account-control';
+import {requireAdmin} from './auth-guard';
+import {deletePublicBook,deleteUserAccount} from './admin-delete';
 export class ReadingCoordinator extends DurableObject<Env>{
  readonly queue=new SerialQueue();
  private sockets=new RoomSockets(this.ctx,this.env);
@@ -47,7 +49,7 @@ export class ReadingCoordinator extends DurableObject<Env>{
    const actor=await authRuntime(this.env).resolveActor(request);if(!actor)fail('UNAUTHENTICATED',401);
    const events:RoomEvent[]=[];
    try{
-    const books=new Set(['catalog_books','add_book','get_book','my_book_shelf','my_reading_history','save_reading_note','delete_reading_note','delete_reading_record','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page','discussion_list','publish_summary','edit_summary','delete_summary']);
+    const books=new Set(['catalog_books','catalog_books_page','add_book','get_book','my_book_shelf','my_reading_history','save_reading_note','delete_reading_note','delete_reading_record','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page','discussion_list','publish_summary','edit_summary','delete_summary']);
     const shelf=new Set(['get_personal_shelf_entry','my_removed_shelf','my_personal_shelf','add_shelf_entry','update_shelf_entry','hide_shelf_entry','delete_shelf_entries','restore_shelf_entry','register_shelf_book','shelf_reading_context','preview_shelf_import','import_shelf_batch','my_weread_sync_targets']);
     const result=shelf.has(input.method)?await executeShelf(this.env.DB,actor,input,Date.now()):books.has(input.method)?await executeBooks(this.env.DB,actor,input,Date.now()):await executeReading(this.env.DB,actor,input,Date.now(),e=>events.push(...e));
     await this.emitAuthorized(events);return result;
@@ -68,4 +70,15 @@ export class ReadingCoordinator extends DurableObject<Env>{
  async verifyAccountChange(userId:string,nonce:string){return !!await one(this.env.DB,'SELECT user_id FROM account_change_locks WHERE user_id=? AND nonce=? AND expires_at>?',[userId,nonce,Date.now()]);}
  async finishAccountChange(userId:string,nonce:string){await this.queue.enqueue(()=>releaseChange(this.env.DB,userId,nonce));}
  async revokeUser(userId:string){await this.queue.enqueue(()=>revokeVisits(this.env.DB,userId,Date.now()));}
+ async adminDelete(request:Request,kind:'books'|'users',id:string,confirmation:unknown){return this.queue.enqueue(async()=>{
+  for(let attempt=0;attempt<3;attempt++){
+   const actor=requireAdmin(await authRuntime(this.env).resolveActor(request));
+   try{
+    if(kind==='books')return await deletePublicBook(this.env.DB,actor,id,confirmation,Date.now());
+    const now=Date.now(),{sessions,rooms}=await deleteUserAccount(this.env.DB,actor,id,confirmation,now);this.sockets.closeSessions(sessions);
+    await this.emitAuthorized(rooms.map(roomId=>({roomId,event:'snapshot_changed',serverNow:new Date(now).toISOString()})));return {ok:true};
+   }catch(error){if(error instanceof Error&&error.message==='VERSION_CONFLICT'&&attempt<2)continue;throw error;}
+  }
+  fail('BUSY',503,true);
+ });}
 }

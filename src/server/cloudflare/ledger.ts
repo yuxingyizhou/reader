@@ -4,9 +4,10 @@ import type {VisitRow} from './rooms';
 import {splitShanghai} from './clock';
 import {MIN_READING_SECONDS} from '../../lib/reading-policy';
 // Every confirmed segment is at most 20 seconds and can straddle at most two days.
-export function dailyPieces(where:string){
+export function dailyPieces(where:string,includeUser=false){
  const boundary='(CAST((started_at+28800000)/86400000 AS INTEGER)+1)*86400000-28800000';
- return `SELECT date(started_at/1000,'unixepoch','+8 hours') day,(min(ended_at,${boundary})-started_at)/1000.0 seconds FROM reading_segments WHERE ${where} UNION ALL SELECT date(ended_at/1000,'unixepoch','+8 hours') day,(ended_at-(${boundary}))/1000.0 seconds FROM reading_segments WHERE ${where} AND ended_at>(${boundary})`;
+ const user=includeUser?'user_id,':'';
+ return `SELECT ${user}date(started_at/1000,'unixepoch','+8 hours') day,(min(ended_at,${boundary})-started_at)/1000.0 seconds FROM reading_segments WHERE ${where} UNION ALL SELECT ${user}date(ended_at/1000,'unixepoch','+8 hours') day,(ended_at-(${boundary}))/1000.0 seconds FROM reading_segments WHERE ${where} AND ended_at>(${boundary})`;
 }
 export function rebuildDailyStatements(userId:string):Statement[]{
  const pieces=dailyPieces(`user_id=? AND visit_id IN (SELECT id FROM reading_visits WHERE seconds>=${MIN_READING_SECONDS})`);

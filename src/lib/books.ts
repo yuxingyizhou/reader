@@ -3,6 +3,7 @@ import type {Book,ShelfBook,JournalEntry,JournalPage,Discussion,DiscussionPost} 
 export const booksApi={
  get:(id:string)=>rpc<Book>('get_book',{p_book_id:id}),
  catalog:(query='',offset=0)=>rpc<Book[]>('catalog_books',{p_query:query,p_offset:offset}),
+ catalogPage:(query='',page=1)=>rpc<{items:Book[];total:number;page:number;pages:number;pageSize:number}>('catalog_books_page',{p_query:query,p_page:page}),
  add:(title:string,author:string)=>rpc<Book>('add_book',{p_title:title,p_author:author}),
  shelf:()=>rpc<ShelfBook[]>('my_book_shelf'),
  history:(bookId?:string,offset=0)=>rpc<JournalEntry[]>('my_reading_history',{p_book_id:bookId||null,p_offset:offset}),

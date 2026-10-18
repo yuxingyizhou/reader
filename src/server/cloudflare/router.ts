@@ -20,8 +20,8 @@ export async function route(request:Request,env:Env):Promise<Response>{try{
  if(path==='/api/rpc'||path==='/api/bookshelf/weread/preview'||/^\/api\/bookshelf\/weread\/sync\/(preview|commit)$/.test(path)){if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);return await coordinator(env).fetch(request);}
  if(/^\/api\/ws\/rooms\/[^/]+$/.test(path)){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);return await coordinator(env).fetch(request);}
  if(path.startsWith('/api/auth/')){if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);return await authRuntime(env).fetch(request);}
- if(/^\/api\/admin\/(bootstrap|users(?:\/[^/]+\/(?:status|password))?)$/.test(path)){
-  const list=path==='/api/admin/users'&&request.method==='GET';if(!list&&request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);if(!list)assertOrigin(request,env);return await authRuntime(env).adminAction(request);
+ if(/^\/api\/admin\/(bootstrap|users(?:\/[^/]+\/(?:status|password|delete))?|books(?:\/[^/]+\/delete)?)$/.test(path)){
+  const list=['/api/admin/users','/api/admin/books'].includes(path)&&request.method==='GET';if(!list&&request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);if(!list)assertOrigin(request,env);return await authRuntime(env).adminAction(request);
  }
  fail('NOT_FOUND',404);
  }catch(e){return errorResponse(e);}}

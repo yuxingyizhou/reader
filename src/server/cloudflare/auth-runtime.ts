@@ -5,7 +5,7 @@ import {createAuth,coordinator} from './auth';
 import {SerialQueue} from './queue';
 import {AuthRate} from './auth-rate';
 import {requireAdmin} from './auth-guard';
-import {accountInput} from './admin';
+import {accountInput,adminBooksPage} from './admin';
 import {one,read} from './db';
 import {body,assertOrigin} from './security';
 import {fail,json,errorResponse} from './errors';
@@ -84,6 +84,14 @@ export class AuthRuntime extends DurableObject<Env>{
     return json({id:user.id,email:user.email},201);
    }
    const actor=requireAdmin(await this.resolveActor(request));
+   if(path==='/api/admin/books'&&request.method==='GET')return json(await adminBooksPage(this.env.DB,new URL(request.url)));
+   const deletion=/^\/api\/admin\/(books|users)\/([^/]+)\/delete$/.exec(path);
+   if(deletion&&request.method==='POST'){
+    const input=await body<Record<string,unknown>>(request);
+    const result=await coordinator(this.env).adminDelete(new Request(request.url,{headers:request.headers}),deletion[1] as 'books'|'users',deletion[2],input.confirmation);
+    if(deletion[1]==='users')this.rate.forgetUser(deletion[2],String(input.confirmation));
+    return json(result);
+   }
    if(path==='/api/admin/users'&&request.method==='GET'){
     const page=Math.max(1,Math.min(10000,Number(new URL(request.url).searchParams.get('page'))||1));
     const users=await read(this.env.DB,{sql:'SELECT id,email,name,role,banned AS disabled FROM user WHERE COALESCE(isAnonymous,0)=0 ORDER BY createdAt,id LIMIT 20 OFFSET ?',params:[(page-1)*20]});

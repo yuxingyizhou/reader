@@ -1,0 +1,45 @@
+.journal-panel,.amber-collection,.book-picks{min-width:0;max-width:100%}
+.amber-collection{scroll-margin-top:18px}
+.amber-collection-count{font-size:11px;color:var(--muted);margin-top:18px}
+.amber-collection .amber-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:12px;margin-top:12px}
+.amber-collection .amber-card{min-width:0;display:flex;flex-direction:column;align-items:stretch;padding:10px 10px 16px}
+.amber-collection .amber-poster-view{min-height:0;flex:none;width:100%;aspect-ratio:600/470}
+.amber-collection .amber-card h3{font-size:14px;line-height:1.65;font-weight:500;min-height:3.3em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.amber-collection .amber-card>small{margin-top:auto;padding-top:5px;line-height:1.7}
+.amber-collection .amber-card>p{overflow-wrap:anywhere}
+.collection-pagination{display:flex;align-items:center;justify-content:center;gap:16px;margin:20px 0;font-size:11px;flex-wrap:wrap;max-width:100%}
+.collection-pagination>button{padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:#fafaf2;color:#64725b;font-size:11px}
+.collection-pagination>button:disabled{opacity:.4;cursor:default}
+.avatar-picker{border:0;padding:0;min-width:0;margin:20px 0}
+.avatar-picker>legend{font-size:11px;color:#7d8874;padding:0;margin-bottom:10px}
+.avatar-picker>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.avatar-picker button{position:relative;min-width:0;border:1px solid #e1e3d6;border-radius:10px;background:#f2f0e6;padding:4px 4px 9px;display:flex;flex-direction:column;align-items:center;gap:0}
+.avatar-picker img{width:100%;height:108px;object-fit:contain;border-radius:7px}
+.avatar-picker button>span{font-size:11px;color:#7d8874}
+.avatar-picker button[aria-pressed=true]{border-color:#82956f;box-shadow:0 0 0 1px #82956f;background:#e8eddf}
+.avatar-picker button[aria-pressed=true]>span{color:#52664b}
+.avatar-selected{position:absolute;right:6px;top:6px;border-radius:50%;background:#65765a;color:#fff;padding:2px;width:18px;height:18px}
+.book-picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.book-picks .book-pick{min-width:0;max-width:100%;text-align:left}
+.book-pick strong{overflow-wrap:anywhere;font-weight:500;line-height:1.6}
+.book-picker-status{font-size:11px;color:var(--muted);margin:10px 0 12px}
+.admin-user-actions{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.admin-danger-text{color:#9b5945!important}
+.admin-book-section{border-top:1px solid var(--line);margin-top:36px;padding-top:28px}
+.admin-section-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px}
+.admin-section-heading>h2{font-family:var(--serif);font-weight:500;font-size:25px}
+.admin-section-heading>span{color:var(--muted);font-size:12px}
+.admin-book-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.admin-book-list article{display:flex;justify-content:space-between;align-items:center;gap:18px;min-width:0;border:1px solid var(--line);border-radius:9px;padding:18px;background:#fbfaf3}
+.admin-book-list article>div{min-width:0}
+.admin-book-list h3{font-family:var(--serif);font-size:17px;font-weight:500;overflow-wrap:anywhere}
+.admin-book-list p{font-size:11px;color:var(--muted);margin-top:8px}
+.admin-book-list button{flex-shrink:0;font-size:11px}
+.admin-delete-dialog .admin-delete-target{font-family:var(--serif);font-size:20px;overflow-wrap:anywhere;margin:18px 0}
+.admin-delete-dialog .small-copy{line-height:1.9;overflow-wrap:anywhere}
+.admin-delete-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:22px}
+.admin-danger{background:#965e4c;color:#fffaf2}
+.admin-danger:hover{background:#814d3d}
+.shelf-dialog a[href='/admin/users']{display:inline-flex;align-items:center;gap:10px;padding:12px 16px;margin:12px 0 8px;border:1px solid #dce1d1;border-radius:7px;background:#eef1e6;font-size:13px;color:#52664b}
+@media(max-width:700px){.admin-book-list{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.amber-collection .amber-grid{gap:8px}.amber-collection .amber-card{padding:7px 7px 13px}.amber-collection .amber-card h3{font-size:12px}.amber-collection .amber-card-hint{display:none}.avatar-picker>div{gap:6px}.book-picks{grid-template-columns:minmax(0,1fr)}}

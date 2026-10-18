@@ -16,9 +16,16 @@ export async function executeBooks(db:D1Database,actor:Actor,input:ApiRequest,no
  if(['my_reading_history','save_reading_note','delete_reading_note','delete_reading_record','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page'].includes(input.method))return executeJournal(db,actor,input,now);
  const base=await version(db,'business');
  if(input.method==='get_book')return one<Book>(db,'SELECT id,title,author FROM books WHERE id=?',[a.p_book_id]);
- if(input.method==='catalog_books'){
-  const query=String(a.p_query??'').trim().toLowerCase(),offset=Number(a.p_offset)||0;if(Array.from(query).length>120||!Number.isInteger(offset)||offset<0||offset>100000)fail('INVALID_INPUT');
-  return read<Book>(db,{sql:"SELECT id,title,author FROM books WHERE instr(lower(title||' '||author),?)>0 ORDER BY title,author,id LIMIT 30 OFFSET ?",params:[query,offset]});
+ if(input.method==='catalog_books'||input.method==='catalog_books_page'){
+  const query=String(a.p_query??'').trim().toLowerCase();if(Array.from(query).length>120)fail('INVALID_INPUT');
+  const select="SELECT b.id,b.title,b.author FROM books b LEFT JOIN (SELECT book_id,MAX(started_at) AS last_used FROM reading_visits WHERE user_id=? GROUP BY book_id) recent ON recent.book_id=b.id WHERE instr(lower(b.title||' '||b.author),?)>0 ORDER BY recent.last_used DESC,b.title,b.author,b.id LIMIT ? OFFSET ?";
+  if(input.method==='catalog_books'){
+   const offset=Number(a.p_offset??0);if(!Number.isInteger(offset)||offset<0||offset>100000)fail('INVALID_INPUT');
+   return read<Book>(db,{sql:select,params:[actor.userId,query,30,offset]});
+  }
+  const requested=Number(a.p_page??1);if(!Number.isInteger(requested)||requested<1||requested>100000)fail('INVALID_INPUT');
+  const total=(await one<{n:number}>(db,"SELECT COUNT(*) n FROM books WHERE instr(lower(title||' '||author),?)>0",[query]))!.n,pageSize=6,pages=Math.max(1,Math.ceil(total/pageSize)),page=Math.min(requested,pages);
+  return {items:await read<Book>(db,{sql:select,params:[actor.userId,query,pageSize,(page-1)*pageSize]}),page,pages,total,pageSize};
  }
  if(input.method==='add_book'){
   const {title,author}=bookText(a.p_title,a.p_author),key=bookIdentity(title,author),existing=await one<Book>(db,'SELECT id,title,author FROM books WHERE identity_key=?',[key]);if(existing)return existing;

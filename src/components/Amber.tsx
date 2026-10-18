@@ -13,7 +13,7 @@ export default function Amber({item,onOpen}:{item:ShelfBook;onOpen:()=>void}){
   <button className="amber-view amber-poster-view" aria-label={unlocked?`查看《${item.book.title}》的琥珀`:`查看《${item.book.title}》的阅读进度`} onClick={()=>unlocked?setOpen(true):onOpen()}>
    <img src={poster} alt="" loading="lazy" decoding="async" width={600} height={540}/><span className="amber-card-hint">{unlocked?'转动，看看里面的书':'等待时光凝结'}</span>
   </button>
-  <h3>{item.book.title}</h3><p>{item.book.author}</p>{item.amberCreatedAt&&<p className="small-copy">形成于 {new Date(item.amberCreatedAt).toLocaleDateString('zh-CN')}</p>}
+  <h3 title={item.book.title}>{item.book.title}</h3><p>{item.book.author}</p>{item.amberCreatedAt&&<p className="small-copy">形成于 {new Date(item.amberCreatedAt).toLocaleDateString('zh-CN')}</p>}
   <small>{unlocked?`琥珀已形成 · ${duration(item.seconds)}`:`${(item.seconds/3600).toFixed(1)} / 5 小时`}</small>
   {!unlocked&&<progress value={Math.min(item.seconds,18000)} max={18000} aria-label={`${item.book.title}五小时进度`}/>}
   <button className="text-button" onClick={onOpen}>{unlocked?'打开琥珀与笔记':'查看阅读记录'}</button>
