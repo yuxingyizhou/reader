@@ -1,0 +1,14 @@
+import {createServer} from 'vite';
+import {chromium} from '@playwright/test';
+import {mkdir,writeFile} from 'node:fs/promises';
+const html=`<!doctype html><html><head><style>body{margin:0;background:#faf6ed}canvas{display:block;width:100vw;height:100vh}</style></head><body><canvas></canvas><script type="module">
+import {createAmberStudio} from '/src/components/amber/model.ts';
+const params=new URLSearchParams(location.search);const studio=createAmberStudio(document.querySelector('canvas'),Number(params.get('v')||0));studio.resize(innerWidth,innerHeight,1);studio.render(Number(params.get('yaw')||-.18),.08);window.studio=studio;window.ready=true;
+</script></body></html>`;
+const server=await createServer({configFile:false,root:process.cwd(),server:{host:'127.0.0.1',port:0},plugins:[{name:'amber-preview',configureServer(v){v.middlewares.use(async(req,res,next)=>{if(!req.url?.startsWith('/amber.html'))return next();res.setHeader('Content-Type','text/html');res.end(await v.transformIndexHtml('/amber.html',html));});}}]});
+let browser;try{await mkdir('artifacts',{recursive:true});await server.listen();browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});const page=await browser.newPage({viewport:{width:720,height:640}}),errors=[];page.on('pageerror',e=>errors.push(e.message));const base='http://127.0.0.1:'+server.httpServer.address().port;
+ for(const [name,query] of [['front',''],['tilted','?yaw=.8'],['back','?yaw=2.8']]){await page.goto(base+'/amber.html'+query);await page.waitForFunction(()=>window.ready);await page.screenshot({path:'artifacts/amber-prototype-'+name+'.png'});console.log(name,await page.evaluate(()=>window.studio.metrics()));}
+ const profile=await page.evaluate(()=>{const s=window.studio,gl=s.renderer.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info'),samples=[];for(let i=0;i<12;i++){const t=performance.now();s.render(i*.04);gl.finish();samples.push(performance.now()-t);}samples.sort((a,b)=>a-b);return {...s.metrics(),width:innerWidth,height:innerHeight,dpr:1,gpu:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):'unavailable',medianCompleteFrameMs:samples[6],p95CompleteFrameMs:samples[11]};});await writeFile('artifacts/amber-performance.json',JSON.stringify(profile,null,2));console.log('PROFILE',profile);
+ await writeFile('artifacts/amber-prototype-errors.json',JSON.stringify(errors));if(errors.length)throw Error(errors.join('\n'));
+ if(process.argv.includes('--bake')){await mkdir('public/images/amber',{recursive:true});await page.setViewportSize({width:600,height:540});const sharp=(await import('sharp')).default;for(let v=0;v<4;v++){await page.goto(base+'/amber.html?v='+v);await page.waitForFunction(()=>window.ready);const png=await page.screenshot();await sharp(png).webp({quality:88}).toFile('public/images/amber/specimen-'+v+'.webp');}console.log('Baked4posters.');}
+}finally{await browser?.close();await server.close();}
