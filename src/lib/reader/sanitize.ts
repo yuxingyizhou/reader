@@ -5,6 +5,13 @@ import {ReaderError} from './types';
 export const READER_CSP="default-src 'none'; script-src 'none'; connect-src 'none'; img-src blob:; font-src blob:; style-src 'unsafe-inline' blob:; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
 export async function sanitizeReaderHtml(source:string,base:string,resources:ReaderResources):Promise<string>{
  if(/<!ENTITY/i.test(source)||/<!DOCTYPE\s+[^>]*(?:SYSTEM|PUBLIC|\[)/i.test(source))throw new ReaderError('INVALID_EPUB');
+ // XHTML permits <title/> and <style/>; HTML parsing treats them as open
+ // raw-text elements and swallows the remaining chapter. Serialize a valid
+ // XML tree through an inert HTML document before applying the sanitizer.
+ const parsed=new DOMParser().parseFromString(source,'application/xhtml+xml');
+ if(!parsed.querySelector('parsererror')&&parsed.documentElement.localName==='html'){
+  const html=document.implementation.createHTMLDocument('');html.replaceChild(html.importNode(parsed.documentElement,true),html.documentElement);source=html.documentElement.outerHTML;
+ }
  const clean=DOMPurify.sanitize(source,{WHOLE_DOCUMENT:true,FORBID_TAGS:['script','iframe','object','embed','form','input','button','textarea','select','foreignObject','use','animate','set','audio','video','source','track','base','meta'],FORBID_ATTR:['srcset','ping','action','formaction','target','poster'],ADD_ATTR:['epub:type'],ALLOW_DATA_ATTR:false});
  const doc=new DOMParser().parseFromString(clean,'text/html');
  for(const link of [...doc.querySelectorAll('link')]){if(link.rel==='stylesheet'){const path=resolveReaderPath(base,link.getAttribute('href')||'');if(path){const url=await resources.url(path);if(url)link.href=url;else link.remove();}else link.remove();}else link.remove();}

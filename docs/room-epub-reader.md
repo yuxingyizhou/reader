@@ -34,9 +34,9 @@ D1 先隐藏文件并登记清理任务，再删除 R2 对象。失败任务由�
 
 支持无 DRM、可重排的 EPUB。单份最多 30 MiB，展开最多 150 MiB，最多 10,000 个条目；共享文件总预约量限制为 5 GiB，包括未清理的删除对象。这个限制只约束本站，不代表整个 Cloudflare 账户没有其它用量。暂不支持固定版式、PDF、跨设备阅读位置、划线笔记或微信读书正文。
 
-EPUB 文档在禁脚本的 iframe 中呈现。HTML/SVG/CSS 只允许受控的归档内资源；书籍内脚本、表单、外部样式、字体和图片请求均不启用。外部文字链接需明确点击。归档中的 XML 和路径分别校验；服务端独立校验上传长度、SHA-256 和 ZIP 结构。客户端仍会再次验证，服务端文件不作为 HTML 托管。
+合法 XHTML 会先在惰性文档中转成 HTML，正确处理空的自闭合标题和样式元素，再执行内容清理。EPUB 文档在禁脚本的 iframe 中呈现。HTML/SVG/CSS 只允许受控的归档内资源；书籍内脚本、表单、外部样式、字体和图片请求均不启用。外部文字链接需明确点击。归档中的 XML 和路径分别校验；服务端独立校验上传长度、SHA-256 和 ZIP 结构。客户端仍会再次验证，服务端文件不作为 HTML 托管。
 
-定位使用 epub.js 的 Spine/CFI 和一套 CSS 列分页；StPageFlip 只负责当前页窗的翻动。最多保留三个测量章节及六个显示/邻页框架。翻页、目录、重排共享定位队列。固定 page-flip 版本，并接管其未提供取消接口的渲染循环；升级时必须重跑拖动、取消和生命周期验证。
+定位使用 epub.js 的 Spine/CFI 和一套 CSS 列分页；StPageFlip 只负责当前页窗的翻动。最多保留三个测量章节；稳定状态保留六个显示/邻页框架，准备下一组时短暂最多八个。翻页复用已经展开的文档，只补入新的邻页，准备期间仍显示现有书页。翻页、目录、重排共享定位队列。固定 page-flip 版本，并接管其未提供取消接口的渲染循环，以及会清空 iframe 的 HTML UI 更新；升级时必须重跑拖动、取消、文档复用、异常恢复和生命周期验证。
 
 阅读位置在 IndexedDB 中保存，并用一个很小的同步定位检查点覆盖立即刷新或关闭的边界；检查点只有 CFI、章节路径、时间和文件哈希，按账号/书目隔离，不含正文。
 
@@ -49,10 +49,11 @@ EPUB 文档在禁脚本的 iframe 中呈现。HTML/SVG/CSS 只允许受控的归
 - `npm test`：45 个文件、277 项测试通过，包含旧业务回归、共享权限/校验/容量、管理员删除、清理竞态和部署前存储检查。
 - 自制中文长章节逐字检查：2,454 个非空白字符全部在书页中出现；真实书角拖动、撤回、指针取消、章节往返、CFI 恢复、字号重排通过。
 - 重复打开/关闭十次，销毁后没有遗留 iframe 或永久动画循环。
+- 空的自闭合 XHTML 标题/样式不会吞掉正文或显示源码；翻页保持已预加载文档，往返翻页和窗口调整不累积框架或监听。首尾边界拖动、邻章读取失败后的原页恢复与重试均通过浏览器回归。
 - 用户提供的 TinyML 样书仅在本机测试：151 项目录，技术章节跳转、插图解码和字号调整通过。文件、私有路径和书籍内容不纳入仓库。
 - 独立审查后修复：清理任务竞态、取消误翻页、原生拖动与重排冲突、确认弹窗键盘穿透、主动休息意外恢复、导航初始化挂起、最后位置未及时保存。
 - 真实浏览器已验证 iframe 聚焦超过失焦暂停窗口、刷新恢复、真正切换标签页暂停、主动休息保持，以及确认弹窗拦截方向键。测试只使用隔离 Worker、D1、R2 和自制样本。
 
-具体命令为 `tests/reader-content-browser.mjs`、`tests/reader-init-browser.mjs`、`tests/reader-compat-browser.mjs`、`tests/reader/store-browser.mjs`、`tests/reader-activity-browser.mjs`、`tests/reader-scene-browser.mjs`、`tests/room-reader-browser.mjs`、`tests/shared-library-browser.mjs`。运行共享本地端口 3121 的脚本时保持串行。
+具体命令为 `tests/reader-content-browser.mjs`、`tests/reader-xhtml-browser.mjs`、`tests/reader-turn-reuse-browser.mjs`、`tests/reader-turn-recovery-browser.mjs`、`tests/reader-init-browser.mjs`、`tests/reader-compat-browser.mjs`、`tests/reader/store-browser.mjs`、`tests/reader-activity-browser.mjs`、`tests/reader-scene-browser.mjs`、`tests/room-reader-browser.mjs`、`tests/shared-library-browser.mjs`。运行共享本地端口 3121 的脚本时保持串行。
 
 依赖协议：epubjs 0.3.93（BSD-2-Clause）、page-flip 2.0.7（MIT）、zip.js 2.24.0（BSD-3-Clause）、DOMPurify 3.4.17（MPL-2.0 或 Apache-2.0）、css-tree 3.2.1（MIT）。版本与协议以安装包为准，未以引擎协议替代电子书文件本身的授权。
