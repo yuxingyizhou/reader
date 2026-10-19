@@ -70,3 +70,5 @@ D1 先隐藏文件并登记清理任务，再删除 R2 对象。失败任务由�
 完整交互补充命令：`tests/reader-complete-browser.mjs`、`tests/reader-navigation-browser.mjs`、`tests/reader-chapter-navigation-browser.mjs`、`tests/reader/bookmarks-browser.mjs`。新功能保持原引擎的按需加载，没有新增依赖、服务端 API 或云端位置存储。
 
 手势与布局补充回归：`tests/reader-input-browser.mjs` 覆盖单双页左右点击/拖动、插图滚轮、滚轮节流和活动记录、上下方向键、选区拦截、拖动中禁用与销毁；`tests/reader-complete-browser.mjs` 检查全屏按钮点击面积和四种桌面尺寸。
+
+平板阅读采用独立的紧凑工具区、方向自适应页面和原生横拖规则，详情见 [桌面与平板显示](room-display.md)。PC 的既有布局与卷页参数保持不变。

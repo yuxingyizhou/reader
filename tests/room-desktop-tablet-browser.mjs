@@ -37,7 +37,7 @@ try{
    await reader.getByRole('button',{name:'全屏阅读',exact:true}).tap();await page.waitForFunction(()=>document.body.classList.contains('reader-focus-active'));
    for(const [width,height] of [[1400,1000],[1000,1400],[800,1120],[1120,800]]){
     await page.setViewportSize({width,height});await page.waitForTimeout(700);
-    const fit=await reader.evaluate(el=>{const b=s=>{const r=el.querySelector(s).getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right};};return {book:b('.reader-paper-stage'),toolbar:b('.reader-toolbar'),footer:b('.reader-footer-controls'),overflow:document.documentElement.scrollWidth>innerWidth};});
+    const fit=await reader.evaluate(el=>{const b=s=>{const r=el.querySelector(s).getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right};};return {book:b('.reader-paper-stage'),toolbar:b('.reader-toolbar'),footer:b('.reader-tablet-footer'),overflow:document.documentElement.scrollWidth>innerWidth};});
     assert.ok(fit.book.top>=fit.toolbar.bottom-1&&fit.book.bottom<=fit.footer.top+1&&!fit.overflow,'Tablet fullscreen fits after rotation '+JSON.stringify({width,fit}));
     await page.waitForTimeout(3200);assert.equal(await reader.locator('.reader-toolbar').evaluate(e=>getComputedStyle(e).opacity),'1','Touch controls stay available without a mouse');
     assert.ok((await reader.getByRole('button',{name:'目录',exact:true}).boundingBox()).height>=44);

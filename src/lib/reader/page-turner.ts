@@ -3,8 +3,9 @@ import type {SizeType,FlipCorner} from 'page-flip';
 
 export function createPageTurner(host:HTMLElement,options:{width:number;height:number;single?:boolean;reducedMotion:boolean;pages:HTMLElement[];onCommit:(direction:-1|1,requested:boolean)=>Promise<void>;onTap?:(direction:-1|1)=>void;canTurn?:(direction:-1|1)=>boolean;onError?:(error:unknown)=>void;enabled?:()=>boolean}){
  const center=options.single?1:2,visibleWidth=options.width*(options.single?1:2);
+ const touch=window.matchMedia('(pointer:coarse)').matches;
  let disposed=false,busy=false,ready=false,committing=false,rebasing=false,resolve:(()=>void)|null=null,reject:((error:unknown)=>void)|null=null,frame=0;
- const flip=new PageFlip(host,{width:options.width,height:options.height,size:'fixed' as SizeType,startPage:center,showCover:false,usePortrait:Boolean(options.single),drawShadow:true,maxShadowOpacity:.3,flippingTime:650,autoSize:true,mobileScrollSupport:false,disableFlipByClick:true,clickEventForward:false,useMouseEvents:false,showPageCorners:false});
+ const flip=new PageFlip(host,{width:options.width,height:options.height,size:'fixed' as SizeType,startPage:center,showCover:false,usePortrait:Boolean(options.single),drawShadow:true,maxShadowOpacity:.3,flippingTime:touch?420:650,autoSize:true,mobileScrollSupport:false,disableFlipByClick:true,clickEventForward:false,useMouseEvents:false,showPageCorners:false});
  // Pinned 2.0.7 chooses portrait by the parent's width at load time.
  // Constrain the actual stage, so one-page mode cannot silently become a spread.
  flip.on('flip',event=>{
@@ -25,9 +26,11 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
  type Point={x:number;y:number};
  const renderer=flip.getRender() as unknown as {render:(time:number)=>void};
  const input=flip as unknown as {startUserTouch:(point:Point)=>void;userMove:(point:Point,touch:boolean)=>void;userStop:(point:Point,swipe?:boolean)=>void};
- let lastFrameTime=0;
+ let lastFrameTime=0,nextTouchFrame=0;
  const tick=(time:number)=>{lastFrameTime=Math.max(lastFrameTime,time);renderer.render(lastFrameTime);};
- const draw=(time:number)=>{if(disposed)return;tick(time);if(!disposed&&flip.getState()!=='read')frame=nativeFrame(draw);else frame=0;};
+ // Carry the fixed deadline forward instead of rounding each interval from the
+ // last callback; that avoids losing frames to 60/120 Hz timestamp jitter.
+ const draw=(time:number)=>{if(disposed)return;if(!touch||time+.75>=nextTouchFrame){tick(time);if(touch)nextTouchFrame+=Math.max(1,Math.floor((time-nextTouchFrame)/(1000/60))+1)*(1000/60);}if(!disposed&&flip.getState()!=='read')frame=nativeFrame(draw);else frame=0;};
  const redraw=()=>{if(!disposed&&!frame)frame=nativeFrame(draw);};
  const point=(e:PointerEvent)=>{const box=host.getBoundingClientRect();return {x:e.clientX-box.left,y:e.clientY-box.top};};
  let dragging:number|null=null,dragEdge=1,dragStart:Point={x:0,y:0},hasMoved=false,capture:Element|null=null;
