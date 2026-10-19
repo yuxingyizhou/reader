@@ -28,7 +28,7 @@ const coverage=await page.evaluate(async()=>{
  await window.engine.configure({fontSize:19,lineHeight:1.9,theme:'paper',animation:false});await window.engine.go('c1.xhtml');
  const seen=new Set(),expected=new Set();let spreads=0;
  while(window.engine.position().sectionHref.endsWith('c1.xhtml')&&spreads++<30){
-  const frames=[...document.querySelectorAll('.reader-page iframe')].slice(2,4);
+  const frames=[...document.querySelectorAll('.reader-page')].slice(2,4).flatMap(page=>{const frame=page.querySelector('iframe');return frame?[frame]:[];});
   for(const frame of frames){const d=frame.contentDocument;for(const p of d.querySelectorAll('p[id]')){const node=p.firstChild;if(node?.nodeType!==3)continue;const range=d.createRange();for(let i=0;i<node.textContent.length;i++){if(!node.textContent[i].trim())continue;const key=p.id+':'+i;expected.add(key);range.setStart(node,i);range.setEnd(node,i+1);const r=range.getBoundingClientRect();if(r.width&&r.height&&r.left+r.width/2>=0&&r.left+r.width/2<frame.clientWidth&&r.top+r.height/2>=0&&r.top+r.height/2<frame.clientHeight)seen.add(key);}}}
   await window.engine.turn(1);
  }

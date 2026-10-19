@@ -46,7 +46,8 @@
   margin-bottom: 25px;
 }
 
-.intro h1 {
+.intro > h1,
+.intro > h2 {
   font-family: var(--serif);
   font-size: clamp(31px, 3.5vw, 48px);
   font-weight: 500;
@@ -162,7 +163,7 @@
   margin-bottom: 14px;
 }
 
-.article h2 {
+.article .sectionTitle {
   font-family: var(--serif);
   font-size: 28px;
   font-weight: 500;
@@ -187,7 +188,7 @@
   text-underline-offset: 5px;
 }
 
-.article h3 {
+.article :is(h3,h4):not(.sectionTitle) {
   font-size: 15px;
   font-weight: 500;
   line-height: 1.8;
@@ -214,7 +215,7 @@
   border-bottom: 0;
 }
 
-.feature h3 {
+.feature :is(h3,h4) {
   font-family: var(--serif);
   font-size: 17px;
   color: #41563a;
@@ -280,7 +281,7 @@
   color: #6b7c5c;
 }
 
-.steps h3 {
+.steps :is(h3,h4) {
   margin-bottom: 8px;
   font-size: 16px;
 }
@@ -297,7 +298,7 @@
   margin-top: 28px;
 }
 
-.note h3 {
+.note :is(h3,h4) {
   margin-bottom: 10px;
 }
 
@@ -341,7 +342,7 @@
   letter-spacing: 1px;
 }
 
-.roadmap h3 {
+.roadmap :is(h3,h4) {
   margin: 8px 0;
   font-family: var(--serif);
   font-size: 20px;
@@ -452,7 +453,7 @@
     gap: 8px;
   }
 
-  .article h2 {
+  .article .sectionTitle {
     font-size: 25px;
   }
 
@@ -501,3 +502,14 @@
     border-top: 1px solid #d8dfc9;
   }
 }
+
+.embedded {
+  margin: 30px 0 0;
+  padding: 16px 24px 0;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 28px;
+}
+.embedded .intro { padding-top: 64px; }
+.embedded .article { max-width: 800px; }
+.embedded .layout { grid-template-columns: 230px minmax(0,1fr); }
+@media(max-width:850px){.embedded{padding-inline:0}.embedded .layout{grid-template-columns:1fr}}

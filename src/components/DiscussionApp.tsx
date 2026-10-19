@@ -71,7 +71,7 @@ export default function DiscussionApp(){
  const used=data?.usage.summaries||0,done=used===3&&data?.usage.reflection;
  const valid=Boolean(body.trim()&&excerpt.trim()&&textLength(body.trim())<=6000&&textLength(excerpt.trim())<=200);
  return <div className="site discussion-site">
-  <header className="site-header"><Link className="brand" href="/">纸间<small>SHIJIAN</small></Link><nav><Link href="/">共读书房</Link><span className="nav-active">匿名讨论</span></nav></header>
+  <header className="site-header"><Link className="brand" href="/"><span>朝生暮死<small>ZHAOSHENG MUSI</small></span></Link><nav><Link href="/">共读书房</Link><span className="nav-active">匿名讨论</span></nav></header>
   <main className="discussion-main"><div className="eyebrow">THOUGHTS BETWEEN THE PAGES</div><h1>读过之后，留下几句话。</h1><p className="discussion-intro">每本书使用独立的随机匿名名称和唯一 ID。私人笔记仍只属于你。</p>
    {book&&<div className="discussion-book"><div><h2>{book.title}</h2><p>{book.author}</p></div><button className="button secondary" disabled={busy} onClick={()=>setChoose(true)}>换一本书</button></div>}
    {choose&&user&&<section className="discussion-picker"><BookPicker key={user} onPick={select}/></section>}
@@ -101,6 +101,6 @@ export default function DiscussionApp(){
    {error&&<p className="inline-error" role="alert">{error}</p>}{busy&&<p className="small-copy">正在连接书友的文字…</p>}
   </main>
   {reading&&book&&<PostReader post={reading} book={book} onClose={()=>setReading(null)}/>}
-  <footer className="site-footer">纸间 · 留给阅读与思考的空间。</footer>
+  <footer className="site-footer">朝生暮死 · 留给阅读与思考的空间。</footer>
  </div>;
 }

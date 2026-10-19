@@ -21,7 +21,7 @@ try{
  const bp=await bob.newPage();await bp.goto(server.base+'/library');const bc=bp.getByRole('article').filter({has:bp.getByRole('heading',{name:'共享回归样书'})});await bc.waitFor();assert.equal(await bc.getByRole('button',{name:'删除文件',exact:true}).count(),0);
  await bc.getByRole('button',{name:'打开阅读',exact:true}).click();await bp.getByText('已选《共享回归样书》',{exact:true}).waitFor();await bp.getByRole('button',{name:/回到自己的书房/}).click();
  const reader=bp.getByRole('region',{name:'本次书籍阅读'});await reader.getByRole('button',{name:'使用此版本',exact:true}).click();await reader.locator('.reader-page iframe').first().waitFor({timeout:20000});
- const ap=await admin.newPage();await ap.goto(server.base+'/admin/users');await ap.getByRole('heading',{name:'共享 EPUB 文件',exact:true}).waitFor();
+ const ap=await admin.newPage();await ap.goto(server.base+'/admin/users');await ap.getByRole('tab',{name:'EPUB 文件',exact:true}).click();await ap.getByRole('heading',{name:'共享 EPUB 文件',exact:true}).waitFor();
  await card.getByRole('button',{name:'删除文件',exact:true}).click();await page.getByLabel('输入文件名确认').fill('共享样书.epub');await page.getByRole('button',{name:'确认删除文件',exact:true}).click();await card.waitFor({state:'detached'});
  await bp.screenshot({path:server.root+'/shared-reader.png'});
  assert.ok(await reader.locator('.reader-page iframe').count()>0,'Downloaded local reading survives shared version removal');

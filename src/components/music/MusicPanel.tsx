@@ -25,7 +25,7 @@ export default function MusicPanel(){
     {connected&&<nav className="music-tabs" aria-label="音乐内容">{Object.entries({playlists:'我的歌单',search:'搜索',queue:'队列'}).map(([v,label])=><button key={v} aria-label={label} aria-pressed={tab===v} onClick={()=>setTab(v as typeof tab)}>{label}{v==='queue'&&m.queue.length>0&&<small aria-hidden="true">{m.queue.length}</small>}</button>)}</nav>}
    </header>
    <div className="music-content" key={tab}>
-    {m.connection.requiresLogin?<div className="music-empty"><h3>先登录纸间</h3><p>使用「我的账户」登录邮箱账号后，就可以连接网易云音乐。</p></div>
+    {m.connection.requiresLogin?<div className="music-empty"><h3>先登录朝生暮死</h3><p>使用「我的账户」登录邮箱账号后，就可以连接网易云音乐。</p></div>
      :!m.connection.enabled?<p role="status">{musicError(new Error(m.connection.configurationError||'MUSIC_UNCONFIGURED'))}</p>
      :!connected?<NeteaseLogin onConnected={()=>void m.refresh()}/>
      :tab==='playlists'?<PlaylistView/>:tab==='search'?<SearchView/>:m.queue.length?<><div className="music-section-heading"><h3>当前队列</h3><span>{m.queue.length} 首</span></div><TrackList items={m.queue}/></>:<div className="music-empty"><h3>还没有待播歌曲</h3><p>从歌单或搜索中选一首，这里的队列就会随之更新。</p><button className="music-subtle-button" onClick={()=>setTab('playlists')}>去我的歌单</button></div>}
