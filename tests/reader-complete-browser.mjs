@@ -23,6 +23,7 @@ try{
  await page.waitForFunction(()=>Boolean(document.fullscreenElement));await page.waitForTimeout(400);
  const fit=await reader.evaluate(element=>{const box=selector=>{const rect=element.querySelector(selector).getBoundingClientRect();return {top:rect.top,bottom:rect.bottom,height:rect.height};};const host=element.querySelector('.paper-book-host');return {book:box('.reader-paper-stage'),toolbar:box('.reader-toolbar'),footer:box('.reader-footer-controls'),height:getComputedStyle(host).getPropertyValue('--reader-height'),inline:host.style.cssText};});
  assert.ok(fit.book.top>=fit.toolbar.bottom-2&&fit.book.bottom<=fit.footer.top+2,'Fullscreen book must fit between controls: '+JSON.stringify(fit));
+ assert.ok((await reader.getByRole('button',{name:'目录',exact:true}).boundingBox()).height>=44,'Fullscreen toolbar needs generous click targets');assert.ok((await reader.getByRole('button',{name:'下一页',exact:true}).boundingBox()).height>=44,'Fullscreen page controls must be easy to click');
  assert.ok(await page.locator('body').evaluate(el=>el.classList.contains('reader-focus-active')));
  assert.equal(await reader.locator('.reader-file-row').isVisible(),false);
  await page.mouse.move(720,400);await page.waitForTimeout(3300);assert.equal(await reader.locator('.reader-toolbar').evaluate(el=>getComputedStyle(el).opacity),'0','Focused text reading can hide controls without moving the book');await page.mouse.move(5,5);await page.waitForTimeout(300);assert.equal(await reader.locator('.reader-toolbar').evaluate(el=>getComputedStyle(el).opacity),'1');
