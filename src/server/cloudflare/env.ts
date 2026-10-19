@@ -1,5 +1,6 @@
 export interface Env{
  DB:D1Database;
+ READER_FILES?:R2Bucket;
  AUTH_RUNTIME:DurableObjectNamespace;
  READING_COORDINATOR:DurableObjectNamespace;
  ASSETS:Fetcher;

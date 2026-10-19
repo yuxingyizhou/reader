@@ -6,10 +6,16 @@ import {body} from '../../src/server/cloudflare/security';
 import {json,errorResponse} from '../../src/server/cloudflare/errors';
 import type {ApiRequest} from '../../src/server/cloudflare/protocol';
 import {route} from '../../src/server/cloudflare/router';
+import {drainReaderFiles} from '../../src/server/cloudflare/reader-files';
 export default {async fetch(request:Request,env:Env){
  const path=new URL(request.url).pathname;
  try{
   // Only this test worker exposes reservation controls; the production dispatcher does not.
+  if(path==='/__test/reader-drain-race'){
+   const a=await body<{id:string;key:string}>(request),bucket=env.READER_FILES!;
+   await drainReaderFiles({...env,READER_FILES:{delete:async(key:string)=>{await bucket.delete(key);await bucket.put(key,'late');await coordinator(env).readerFileFailure(a.id,a.key,4);}} as R2Bucket});return json(true);
+  }
+  if(path==='/__test/reader-drain'){await drainReaderFiles(env);return json(true);}
   if(path==='/__test/reserve')return json(await coordinator(env).reserveAccountChange(new Request(request.url,{headers:request.headers})));
   if(path==='/__test/verify'){const a=await body<{userId:string;nonce:string}>(request);return json(await coordinator(env).verifyAccountChange(a.userId,a.nonce));}
   if(path==='/__test/finish'){const a=await body<{userId:string;nonce:string}>(request);await coordinator(env).finishAccountChange(a.userId,a.nonce);return json(true);}

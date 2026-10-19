@@ -85,6 +85,8 @@ $taskAdminInput=$null
 
 ## 7. 备份、恢复与回滚
 
+共享 EPUB 新增私有 R2 桶 `reader-epub-library`，绑定 `READER_FILES`，元数据迁移为 `0010_reader_uploads.sql`。部署前必须先创建桶并确认构建令牌的 R2 权限；详细步骤、删除边界及本地验收见 [房间 EPUB 阅读](room-epub-reader.md)。不要启用该桶的公共访问。
+
 `npm run backup:cloudflare` 使用 Wrangler 导出完整 D1 到忽略的 `backups/`。包含密码哈希、会话和私人笔记，必须保存在仅管理员可访问的加密位置；不要提交 Git、分享或上传公共附件。Windows 请另外限制文件 ACL，POSIX 文件模式在 Windows 不保证访问控制。
 
 恢复时先创建**新的隔离数据库**，用 `wrangler d1 execute 新库名称 --remote --file backups/备份.sql` 导入，在新隔离 Worker 验证认证、记录、收据、私人笔记和 schema v6 后再决定切换。不得清空或直接覆盖正式数据库。两个 DO 仅保存协调与限流信息，业务和账号真值都在 D1；备份恢复后会话签名仍需原 `AUTH_SECRET`。本地恢复演练脚本为 `node tests/cloudflare-recovery.mjs`。

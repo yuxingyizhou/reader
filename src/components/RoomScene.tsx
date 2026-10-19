@@ -2,6 +2,7 @@
 
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import {useIntersectionActive} from '../lib/use-intersection-active';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import type { ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -316,7 +317,7 @@ function RoomArchitecture({ solo, lowPower }: { solo: boolean; lowPower: boolean
   </group>;
 }
 
-function SceneLifecycle({ lowPower, locations, seats, onProject, onContextLoss, capacity }: { lowPower: boolean; locations: SeatLocation[]; seats: Seat[]; onProject: (p: SeatProjection[]) => void; onContextLoss: () => void; capacity: number }) {
+function SceneLifecycle({ lowPower, visible, locations, seats, onProject, onContextLoss, capacity }: { lowPower: boolean; visible:boolean; locations: SeatLocation[]; seats: Seat[]; onProject: (p: SeatProjection[]) => void; onContextLoss: () => void; capacity: number }) {
   const { camera, size, invalidate, gl } = useThree();
   useEffect(() => {
     const ortho = camera as THREE.OrthographicCamera;
@@ -344,7 +345,7 @@ function SceneLifecycle({ lowPower, locations, seats, onProject, onContextLoss, 
   }, [gl, onContextLoss]);
 
   useEffect(() => {
-    if (lowPower) return;
+    if (lowPower || !visible) return;
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     let timer: ReturnType<typeof setInterval> | undefined;
     const sync = () => {
@@ -356,7 +357,7 @@ function SceneLifecycle({ lowPower, locations, seats, onProject, onContextLoss, 
     sync();
     document.addEventListener('visibilitychange', sync); media.addEventListener('change', sync);
     return () => { if (timer !== undefined) clearInterval(timer); document.removeEventListener('visibilitychange', sync); media.removeEventListener('change', sync); };
-  }, [invalidate, lowPower]);
+  }, [invalidate, lowPower, visible]);
   return null;
 }
 
@@ -372,6 +373,7 @@ export default function RoomScene(props: RoomSceneProps) {
   const [projections, setProjections] = useState<SeatProjection[]>([]);
   const [contextLost, setContextLost] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
+  const visible = useIntersectionActive(viewport);
   const [labelPositions, setLabelPositions] = useState<SeatProjection[]>([]);
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -422,7 +424,7 @@ export default function RoomScene(props: RoomSceneProps) {
         gl={{ antialias: !lowPower, alpha: true, powerPreference: lowPower ? 'low-power' : 'default' }}
         onCreated={({ gl }) => { gl.setClearColor('#000000', 0); gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = capacity === 1 ? 1.04 : 1.12; gl.shadowMap.type = THREE.PCFShadowMap; }}
       >
-        <SceneLifecycle lowPower={lowPower} locations={locations} seats={seats} onProject={onProject} onContextLoss={onContextLoss} capacity={capacity} />
+        <SceneLifecycle lowPower={lowPower} visible={visible} locations={locations} seats={seats} onProject={onProject} onContextLoss={onContextLoss} capacity={capacity} />
         {capacity === 1||capacity === 2||capacity === 6 ? <>
           <ambientLight intensity={0.5} color="#fff0d7" />
           <hemisphereLight intensity={0.7} color="#fff0d4" groundColor="#a78e73" />
