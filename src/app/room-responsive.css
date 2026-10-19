@@ -1,0 +1,82 @@
+/* In-room music shares the action bar, leaving the scene and buttons unobscured. */
+body:has(.reading-site) .music-dock{display:none}
+.reading-site .reading-controls{flex-wrap:wrap;justify-content:center}
+.reading-site .control-cluster{flex-wrap:wrap;justify-content:center}
+/* Active rooms use the available desktop, rather than the landing-page column. */
+@media (min-width:1100px){
+ .reading-site{max-width:2280px;padding-inline:clamp(32px,4vw,96px)}
+ .reading-site .site-header{height:100px}
+ .reading-site .site-header nav{gap:clamp(16px,1.4vw,32px)}
+ .reading-site .site-header nav>a,.reading-site .site-header nav>button{font-size:clamp(14px,.7vw,17px);min-height:44px;display:inline-flex;align-items:center}
+ .reading-site .room-heading{padding:26px 16px 0;gap:32px}
+ .reading-site .room-heading h1{font-size:clamp(28px,1.5vw,38px)}
+ .reading-site .room-heading p{font-size:clamp(12px,.65vw,16px)}
+ .reading-site .current-book{font-size:clamp(13px,.7vw,17px)}
+ .reading-site .reading-time strong{font-size:clamp(34px,1.8vw,46px)}
+ .reading-site .reading-time>span,.reading-site .reading-time small{font-size:clamp(12px,.6vw,15px)}
+ .reading-site .active-scene{width:100%;max-width:1760px;height:clamp(500px,calc(100dvh - 360px),1040px);margin:0 auto}
+ .reading-site .reading-controls{max-width:1520px;padding:12px 18px;gap:20px}
+ .reading-site .control-cluster{gap:8px}
+ .reading-site .control-cluster>button{min-height:46px;font-size:clamp(14px,.7vw,18px);padding:10px 14px}
+ .reading-site .control-cluster svg{width:20px;height:20px}
+ .reading-site .sound-volume,.reading-site .sound-volume button{font-size:13px}
+ .reading-site .sound-volume{gap:16px;margin:12px}
+ .reading-site .sound-volume input{width:200px;min-height:32px}
+ .reading-site .room-note,.reading-site .mekuru-scene-instruction{font-size:13px}
+ .reading-site .room-note{margin:12px 0 16px}
+ .reading-site .read-book-link{font-size:15px;margin-top:12px;min-height:44px}
+}
+
+/* Touch layout also works with different Android display scaling and rotation. */
+@media (min-width:700px) and (pointer:coarse){
+ .reading-site{max-width:none;padding-inline:24px}
+ .reading-site .site-header{min-height:84px;height:auto;padding-block:16px;gap:20px}
+ .reading-site .site-header nav{gap:12px;flex-wrap:wrap;justify-content:flex-end}
+ .reading-site .site-header nav>a,.reading-site .site-header nav>button{font-size:14px;min-height:44px;display:inline-flex;align-items:center}
+ .reading-site .room-heading{padding:20px 8px 0;gap:24px;align-items:flex-start}
+ .reading-site .room-heading>div:first-child{min-width:0}
+ .reading-site .room-heading h1{font-size:28px}
+ .reading-site .room-heading p{font-size:13px;line-height:1.7}
+ .reading-site .current-book{font-size:14px;flex-wrap:wrap}
+ .reading-site .current-book strong{overflow-wrap:anywhere}
+ .reading-site .reading-time{flex-shrink:0}
+ .reading-site .reading-time strong{font-size:34px}
+ .reading-site .reading-time>span,.reading-site .reading-time small{font-size:12px}
+ .reading-site .active-scene{max-width:1440px;height:clamp(440px,calc(100dvh - 330px),820px);margin:0 auto}
+ .reading-site .reading-controls{max-width:1320px;flex-wrap:wrap;justify-content:center;padding:10px 12px;gap:8px 20px}
+ .reading-site .control-cluster{flex-wrap:wrap;justify-content:center;gap:6px}
+ .reading-site .control-cluster>button{min-height:46px;font-size:15px;padding:10px 12px}
+ .reading-site .control-cluster svg{width:20px;height:20px}
+ .reading-site .sound-volume{font-size:13px;gap:16px;margin:10px 0;flex-wrap:wrap}
+ .reading-site .sound-volume button{min-height:44px;font-size:13px;padding-inline:8px}
+ .reading-site .sound-volume input{width:180px;min-height:44px}
+ .reading-site .room-note{font-size:13px;line-height:1.8;margin:10px 0 14px}
+ .reading-site .read-book-link{font-size:15px;min-height:44px;margin-top:6px}
+ .reading-site .mekuru-scene-instruction{font-size:12px}
+ .reading-site .mekuru-seat-label{min-width:40px;min-height:36px;padding:7px 10px;font-size:12px}
+ .reading-site .room-book-reader:not(.reader-focus){width:calc(100vw - 32px);margin-top:40px}
+ .room-book-reader .reader-tools{flex-wrap:wrap;justify-content:center}
+ .room-book-reader .reader-tools>button,.room-book-reader .reader-navigation-panel>header>button,
+ .room-book-reader .reader-search-form button,
+ .room-book-reader .reader-contents button,.room-book-reader .reader-chapter-actions button,
+ .room-book-reader .reader-pagination button,.room-book-reader .reader-progress-control button{min-height:44px;font-size:15px}
+ .room-book-reader .reader-progress-control input[type=number]{font-size:16px;min-height:44px}
+ .room-book-reader .reader-navigation-panel>header>button{min-width:44px}
+ .room-book-reader .reader-search-form input,.room-book-reader .reader-settings select{font-size:16px;min-height:44px}
+ .room-book-reader .reader-progress-track input{min-height:44px}
+ .room-book-reader .reader-progress-track input::-webkit-slider-thumb{width:24px;height:24px}
+ /* There is no hover on a tablet to summon faded-out controls. */
+ .reader-focus[data-controls=hidden] .reader-focus-controls{opacity:1;pointer-events:auto}
+}
+@media (min-width:700px) and (max-width:1100px) and (pointer:coarse){
+ .reading-site .site-header{flex-direction:column;align-items:stretch;gap:10px}
+ .reading-site .site-header nav{justify-content:space-between;gap:8px}
+ .reading-site .site-header .brand{align-self:flex-start}
+ .reading-site .active-scene{height:min(82vw,66dvh)}
+ .reader-focus .reader-footer-controls{grid-template-columns:minmax(0,1fr);gap:6px;padding:8px}
+ .reader-focus .reader-progress-control{grid-column:auto;max-width:100%;gap:12px}
+ .reader-focus .reader-toolbar{margin-inline:0;gap:6px}
+ .reader-focus .reader-tools{width:100%;gap:4px}
+ .reader-focus .reader-tools>button{padding-inline:10px}
+ .reader-focus .reader-session-tools{padding-left:6px;margin-left:0}
+}
