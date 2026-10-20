@@ -7,9 +7,10 @@ export type UploadRow={id:string;book_id:string;owner_id:string;object_key:strin
 export const FILE_LIMIT=30*1024*1024,LIBRARY_LIMIT=5*1024*1024*1024;
 export function registered(actor:Actor|null):Actor{if(!actor)fail('UNAUTHENTICATED',401);if(actor.isAnonymous)fail('LOGIN_REQUIRED',403);return actor;}
 export function readerCleanupStatements(where:string,params:unknown[],now:number){return [statement(`INSERT OR IGNORE INTO reader_file_cleanup(object_key,bytes,created_at,available_at) SELECT object_key,bytes,?,CASE WHEN status='uploading' THEN ? ELSE 0 END FROM reader_uploads WHERE ${where}`,now,now+5*60000,...params),statement(`DELETE FROM reader_uploads WHERE ${where}`,...params)];}
-export async function listReaderFiles(db:D1Database,actor:Actor,bookId:string|null,requested:number){
+export async function listReaderFiles(db:D1Database,actor:Actor,bookId:string|null,requested:number,hash:string|null=null){
  if(!Number.isInteger(requested)||requested<1||requested>100000)fail('INVALID_INPUT');
- const filter="u.status='ready'"+(bookId?' AND u.book_id=?':''),params=bookId?[bookId]:[],total=(await one<{n:number}>(db,`SELECT COUNT(*) n FROM reader_uploads u WHERE ${filter}`,params))!.n,pages=Math.max(1,Math.ceil(total/12)),page=Math.min(pages,requested);
+ if(hash&&(!bookId||!/^[a-f0-9]{64}$/.test(hash)))fail('INVALID_INPUT');
+ const filter="u.status='ready'"+(bookId?' AND u.book_id=?':'')+(hash?' AND u.sha256=?':''),params=[...(bookId?[bookId]:[]),...(hash?[hash]:[])],total=(await one<{n:number}>(db,`SELECT COUNT(*) n FROM reader_uploads u WHERE ${filter}`,params))!.n,pages=Math.max(1,Math.ceil(total/12)),page=Math.min(pages,requested);
  const rows=await read<UploadRow&{title:string;author:string}>(db,{sql:`SELECT u.*,b.title,b.author FROM reader_uploads u JOIN books b ON b.id=u.book_id WHERE ${filter} ORDER BY u.created_at DESC,u.id LIMIT 12 OFFSET ?`,params:[...params,(page-1)*12]});
  const items:SharedUpload[]=rows.map(row=>({id:row.id,bookId:row.book_id,title:row.title,author:row.author,filename:row.filename,bytes:row.bytes,sha256:row.sha256,createdAt:new Date(row.created_at).toISOString(),mine:row.owner_id===actor.userId,canDelete:row.owner_id===actor.userId||actor.role==='admin'}));return {items,total,page,pages,pageSize:12};
 }

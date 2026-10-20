@@ -4,6 +4,7 @@ import {fail} from './errors';
 import {write} from './reading';
 import {dailyPieces} from './ledger';
 import {readerCleanupStatements} from './reader-file-state';
+import {readerStateCleanupStatements} from './reader-state-store';
 import {MIN_READING_SECONDS} from '../../lib/reading-policy';
 
 const audit=(actor:Actor,target:string,action:string,now:number)=>statement('INSERT INTO admin_audit(id,actor_id,target_id,action,created_at) VALUES(?,?,?,?,?)',crypto.randomUUID(),actor.userId,target,action,now);
@@ -23,6 +24,7 @@ export async function deletePublicBook(db:D1Database,actor:Actor,id:string,confi
  const pieces=dailyPieces(`user_id IN (SELECT value FROM json_each(?)) AND visit_id IN (SELECT id FROM reading_visits WHERE seconds>=${MIN_READING_SECONDS})`,true);
  const commands:Statement[]=[
   ...readerCleanupStatements('book_id=?',[id],now),
+  ...readerStateCleanupStatements('book',id),
   statement('DELETE FROM weread_book_progress WHERE entry_id IN (SELECT value FROM json_each(?))',ids),
   statement('DELETE FROM shelf_sources WHERE entry_id IN (SELECT value FROM json_each(?))',ids),
   statement('DELETE FROM shelf_entries WHERE id IN (SELECT value FROM json_each(?))',ids),
@@ -58,6 +60,7 @@ export async function deleteUserAccount(db:D1Database,actor:Actor,id:string,conf
  const visits='SELECT id FROM reading_visits WHERE user_id=?';
  const commands:Statement[]=[
   ...readerCleanupStatements('owner_id=?',[id],now),
+  ...readerStateCleanupStatements('user',id),
   statement(`DELETE FROM reading_command_receipts WHERE visit_id IN (${visits})`,id),
   // Other readers retry their original acknowledgements. Remove snapshots of
   // this reader while preserving those receipts and their sequence guarantees.

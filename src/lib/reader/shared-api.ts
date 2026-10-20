@@ -16,7 +16,7 @@ export async function inspectEpub(file:File,signal:AbortSignal){
   return {title:(doc.getElementsByTagNameNS('*','title')[0]?.textContent||'').trim().slice(0,120),author:(doc.getElementsByTagNameNS('*','creator')[0]?.textContent||'').trim().slice(0,100)};
  }finally{archive.dispose();}
 }
-export function listUploads(bookId?:string,page=1,signal?:AbortSignal){return apiFetch<UploadPage>(`/api/reader/uploads?page=${page}${bookId?'&bookId='+encodeURIComponent(bookId):''}`,{signal});}
+export function listUploads(bookId?:string,page=1,signal?:AbortSignal,hash?:string){return apiFetch<UploadPage>(`/api/reader/uploads?page=${page}${bookId?'&bookId='+encodeURIComponent(bookId):''}${hash?'&hash='+encodeURIComponent(hash):''}`,{signal});}
 export async function deleteUpload(upload:SharedUpload){await apiFetch(`/api/reader/uploads/${upload.id}/delete`,{method:'POST',body:JSON.stringify({confirmation:upload.filename})});}
 export async function uploadEpub(bookId:string,file:File,signal:AbortSignal,onProgress?:(percent:number)=>void){
  const epoch=identityVersion(),controller=new AbortController(),abort=()=>controller.abort();signal.addEventListener('abort',abort,{once:true});const unsubscribe=subscribeIdentityInvalidation(abort);let id='';

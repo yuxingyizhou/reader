@@ -4,14 +4,16 @@ import type {ReaderArchive} from './archive';
 import {resolveReaderPath} from './archive';
 import {createReaderResources,sanitizeReaderHtml} from './sanitize';
 import type {ReaderResources} from './reader-css';
-import {ReaderError,type ReaderPosition,type ReaderSettings,type ReaderTocItem,type ReaderSearchResult} from './types';
+import {ReaderError,type ReaderPosition,type ReaderSettings,type ReaderTocItem,type ReaderSearchResult,type ReaderPositionMeta,type ReaderDocumentContext} from './types';
 import {createPageTurner} from './page-turner';
+import type {ReaderInteraction} from './interaction';
+import type {ReaderAnchor} from './state-types';
 import {navigationDocument,chapterText,textRange,textOffset} from './navigation-text';
 type Chapter={section:Section;html:string;frame:HTMLIFrameElement;count:number;resources:ReaderResources};
 type Spot={section:number;page:number};
 type PageView={element:HTMLElement;loaded:Promise<void>;cleanups:(()=>void)[];disposed:boolean};
-export interface EpubEngine{toc:ReaderTocItem[];go(target:string,options?:{remember?:boolean}):Promise<void>;seek(progress:number):Promise<void>;changeChapter(direction:-1|1):Promise<void>;back():Promise<void>;search(query:string,options?:{signal?:AbortSignal;onProgress?:(done:number,total:number)=>void}):Promise<ReaderSearchResult[]>;turn(direction:-1|1):Promise<void>;configure(settings:ReaderSettings):Promise<void>;position():ReaderPosition|null;dispose():void;}
-export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderArchive;settings:ReaderSettings;signal:AbortSignal;onPosition:(position:ReaderPosition)=>void;onDocument:(doc:Document)=>()=>void;onError?:(error:unknown)=>void;onTurn?:()=>void;canInteract?:()=>boolean}):Promise<EpubEngine>{
+export interface EpubEngine{toc:ReaderTocItem[];go(target:string,options?:{remember?:boolean;cause?:'restore'|'navigate'}):Promise<void>;goAnchor(anchor:ReaderAnchor):Promise<boolean>;seek(progress:number):Promise<void>;changeChapter(direction:-1|1):Promise<void>;back():Promise<void>;search(query:string,options?:{signal?:AbortSignal;onProgress?:(done:number,total:number)=>void}):Promise<ReaderSearchResult[]>;turn(direction:-1|1):Promise<void>;configure(settings:ReaderSettings):Promise<void>;position():ReaderPosition|null;dispose():void;}
+export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderArchive;settings:ReaderSettings;signal:AbortSignal;onPosition:(position:ReaderPosition,meta?:ReaderPositionMeta)=>void;onDocument:(doc:Document,context?:ReaderDocumentContext)=>()=>void;onError?:(error:unknown)=>void;onTurn?:()=>void;canInteract?:()=>boolean;interaction?:ReaderInteraction}):Promise<EpubEngine>{
  const {host,archive,signal}=options;let disposed=false,settings={...options.settings},spot:Spot={section:0,page:0},position:ReaderPosition|null=null,turner:ReturnType<typeof createPageTurner>|null=null,queue=Promise.resolve();
  let progressBoundary:0|1|null=null;
  const history:string[]=[],weights=new Map<number,number>();let navPath=archive.packagePath;
@@ -75,7 +77,7 @@ export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderA
  let viewGeneration=0,shownPages:HTMLElement[]=[];
  const view=document.createElement('div');view.className='reader-paper-stage';host.appendChild(view);
  const releasePage=(page:PageView)=>{page.disposed=true;for(const cleanup of page.cleanups)cleanup();page.cleanups=[];page.element.remove();};
- const render=async()=>{
+ const render=async(cause:ReaderPositionMeta['cause']='navigate')=>{
   alive();const revision=++viewGeneration,current=await chapter(spot.section),previous=await move(spot,-1),next=await move(spot,1),previousChapter=await chapterNeighbor(-1,current),nextChapter=await chapterNeighbor(1,current),wanted=new Map<string,PageView>(),pages:HTMLElement[]=[];
   for(const [windowIndex,spread] of [previous,spot,next].entries())for(let side=0;side<leaves();side++){
    const pageNo=spread?spread.page+side:side,key=spread?`${spread.section}:${pageNo}`:`empty:${windowIndex}:${side}`;
@@ -85,9 +87,9 @@ export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderA
     if(spread){const ch=await chapter(spread.section);if(pageNo<ch.count){
      const made=await frame(ch.html,pageNo);page.appendChild(made.frame);const owned=record;
      record.loaded=made.loaded.then(async()=>{
-      if(disposed||owned.disposed)return;const doc=made.frame.contentDocument!;owned.cleanups.push(options.onDocument(doc));if(turner)owned.cleanups.push(turner.bindFrame(made.frame));
+      if(disposed||owned.disposed)return;const doc=made.frame.contentDocument!;owned.cleanups.push(options.onDocument(doc,{doc,frame:made.frame,pageElement:page,sectionHref:ch.section.href,sectionIndex:spread.section,sectionLabel:chapterLabel(spread.section,ch,pageNo),cfiBase:ch.section.cfiBase,pageIndex:pageNo,pageWidth:width,pageHeight:height,layoutKey:ch}));if(turner)owned.cleanups.push(turner.bindFrame(made.frame));
       const click=(event:MouseEvent)=>{const a=(event.target as Element)?.closest?.('a');if(!a)return;event.preventDefault();const target=a.getAttribute('data-reader-target'),external=a.getAttribute('data-reader-external');if(target){void api.go(target).catch(error=>options.onError?.(error));}else if(external&&event.isTrusted&&/^https?:\/\//i.test(external))window.open(external,'_blank','noopener,noreferrer');};
-      const keydown=(event:KeyboardEvent)=>{if(options.canInteract?.()===false||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||doc.getSelection()?.toString()||turner?.hasSelection()||document.querySelector('[aria-modal="true"],dialog[open]'))return;if((event.target as Element)?.closest?.('input,textarea,select,[contenteditable="true"]'))return;if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown'].includes(event.key)){event.preventDefault();void api.turn(['ArrowRight','ArrowDown','PageDown'].includes(event.key)?1:-1).catch(()=>{});}};
+      const keydown=(event:KeyboardEvent)=>{if(options.canInteract?.()===false||options.interaction?.canTurn('keyboard')===false||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||doc.getSelection()?.toString()||turner?.hasSelection()||document.querySelector('[aria-modal="true"],dialog[open]'))return;if((event.target as Element)?.closest?.('input,textarea,select,[contenteditable="true"]'))return;if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown'].includes(event.key)){event.preventDefault();void api.turn(['ArrowRight','ArrowDown','PageDown'].includes(event.key)?1:-1).catch(()=>{});}};
       doc.addEventListener('click',click);doc.addEventListener('keydown',keydown);owned.cleanups.push(()=>{doc.removeEventListener('click',click);doc.removeEventListener('keydown',keydown);});
       await Promise.all([...doc.images].map(image=>image.decode().catch(()=>{})));await doc.fonts.ready;
      });
@@ -98,8 +100,8 @@ export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderA
   }
   alive();const existing=turner;
   if(existing)existing.stage(pages);
-  else turner=createPageTurner(view,{width,height,single:leaves()===1,reducedMotion:!settings.animation,pages,enabled:options.canInteract,canTurn:direction=>host.dataset[direction===1?'canNext':'canPrevious']!=='false',onTap:direction=>{void api.turn(direction).catch(error=>options.onError?.(error));},onError:options.onError,onCommit:(direction,requested)=>{
-   const commit=async()=>{alive();const before=spot,retained=shownPages,boundary=progressBoundary;if(options.canInteract?.()===false||document.querySelector('[aria-modal="true"],dialog[open]')){restore(before,retained,boundary);return;}try{const target=await move(spot,direction);if(target){spot=target;progressBoundary=null;}await render();if(target)options.onTurn?.();}catch(error){if(!disposed)restore(before,retained,boundary);throw error;}};return requested?commit():serial(commit);
+  else turner=createPageTurner(view,{width,height,single:leaves()===1,reducedMotion:!settings.animation,pages,enabled:options.canInteract,interaction:options.interaction,canTurn:direction=>host.dataset[direction===1?'canNext':'canPrevious']!=='false',onTap:direction=>{void api.turn(direction).catch(error=>options.onError?.(error));},onError:options.onError,onCommit:(direction,requested)=>{
+   const commit=async()=>{alive();const before=spot,retained=shownPages,boundary=progressBoundary;if(options.canInteract?.()===false||options.interaction?.canTurn('commit')===false||document.querySelector('[aria-modal="true"],dialog[open]')){restore(before,retained,boundary);return;}try{const target=await move(spot,direction);if(target){spot=target;progressBoundary=null;}await render('turn');if(target)options.onTurn?.();}catch(error){if(!disposed)restore(before,retained,boundary);throw error;}};return requested?commit():serial(commit);
   }});
   try{await Promise.all([...wanted.values()].map(page=>page.loaded));alive();if(revision!==viewGeneration)return;if(existing)existing.rebase(pages);}
   catch(error){for(const [key,page] of wanted)if(!page.element.classList.contains('stf__item')){releasePage(page);pageViews.delete(key);}throw error;}
@@ -110,11 +112,11 @@ export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderA
   let fraction=spot.page/Math.max(1,current.count-1);
   try{if(text.text.trim())fraction=textOffset(text.nodes,new EpubCFI(cfi).toRange(doc))/Math.max(1,text.text.length);}catch{}
   const progress=progressBoundary??(!previous?0:!next?1:(values.slice(0,spot.section).reduce((a,b)=>a+b,0)+values[spot.section]*fraction)/total);
-  position={cfi,sectionHref:current.section.href,sectionLabel:label,tocHref:chapterEntry(spot.section,doc,spot.page)?.href,progress,sectionIndex:spot.section,sectionCount:sections.length,pageIndex:spot.page,pageCount:current.count,canPrevious:Boolean(previous),canNext:Boolean(next),canPreviousChapter:Boolean(previousChapter),canNextChapter:Boolean(nextChapter),canBack:history.length>0,excerpt:text.text.slice(Math.floor(fraction*text.text.length),Math.floor(fraction*text.text.length)+120).replace(/\s+/g,' ').trim()};options.onPosition(position);
+  position={cfi,sectionHref:current.section.href,sectionLabel:label,tocHref:chapterEntry(spot.section,doc,spot.page)?.href,progress,sectionIndex:spot.section,sectionCount:sections.length,pageIndex:spot.page,pageCount:current.count,canPrevious:Boolean(previous),canNext:Boolean(next),canPreviousChapter:Boolean(previousChapter),canNextChapter:Boolean(nextChapter),canBack:history.length>0,excerpt:text.text.slice(Math.floor(fraction*text.text.length),Math.floor(fraction*text.text.length)+120).replace(/\s+/g,' ').trim()};options.onPosition(position,{cause});
   const keep=new Set([spot.section,previous?.section,next?.section]);for(const [index,ch] of chapters)if(!keep.has(index)){ch.frame.remove();ch.resources.dispose();layouts.delete(ch.html);chapters.delete(index);}
   host.dataset.canPrevious=String(Boolean(previous));host.dataset.canNext=String(Boolean(next));
  };
- const serial=(operation:()=>Promise<void>)=>{const result=queue.then(operation);queue=result.catch(()=>{});return result;};
+ const serial=<T,>(operation:()=>Promise<T>)=>{const result=queue.then(operation);queue=result.then(()=>{},()=>{});return result;};
  const chapterEntry=(index:number,doc?:Document,page?:number,range?:Range)=>{
   const items=chapterItems.filter(value=>value.section===index).map(value=>value.item);
   let entry=items.find(item=>!item.href.includes('#'));const seenPages=new Set<number>(entry?[0]:[]);
@@ -135,12 +137,12 @@ export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderA
   for(const [index,ch] of chapters)if(!sectionsToKeep.has(index)){ch.frame.remove();ch.resources.dispose();layouts.delete(ch.html);chapters.delete(index);}
   retained.forEach((page,index)=>page.dataset.readerSlot=String(index));turner?.rebase(retained);
  };
- const jump=async(target:Spot,remember=true,boundary:0|1|null=null)=>{
+ const jump=async(target:Spot,remember=true,boundary:0|1|null=null,cause:ReaderPositionMeta['cause']='navigate')=>{
   alive();const before=spot,retained=shownPages,old=position,oldHistory=[...history],oldBoundary=progressBoundary;
   const ch=await chapter(target.section);target.page=Math.max(0,Math.min(ch.count-1,Math.floor(target.page/leaves())*leaves()));
   const same=target.section===spot.section&&target.page===spot.page;if(same&&boundary===oldBoundary)return;
   if(!same&&remember&&position){history.push(position.cfi);if(history.length>100)history.shift();}
-  try{spot=target;progressBoundary=boundary;await render();}catch(error){history.splice(0,history.length,...oldHistory);position=old;restore(before,retained,oldBoundary);throw error;}
+  try{spot=target;progressBoundary=boundary;await render(cause);}catch(error){history.splice(0,history.length,...oldHistory);position=old;restore(before,retained,oldBoundary);throw error;}
  };
  const targetSpot=async(target:string):Promise<Spot|null>=>{
   if(target.startsWith('epubcfi(')){
@@ -183,7 +185,8 @@ export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderA
  const ensureWeights=async()=>{for(let index=0;index<sections.length;index++){alive();if(!weights.has(index)){const doc=await readText(index);weight(index,doc,chapterText(doc).text);await yieldTask();}}};
  const clearLayout=()=>{turner?.dispose();turner=null;for(const page of pageViews.values())releasePage(page);pageViews.clear();shownPages=[];view.replaceChildren();if(!view.isConnected)host.appendChild(view);layouts.clear();};
  const api:EpubEngine={toc:navigation,position:()=>position,
-  go(target,config){return serial(async()=>{alive();const next=await targetSpot(target);if(next)await jump(next,config?.remember!==false);});},
+  go(target,config){return serial(async()=>{alive();const next=await targetSpot(target);if(next)await jump(next,config?.remember!==false,null,config?.cause||'navigate');});},
+  goAnchor(anchor){return serial(async()=>{alive();const index=sections.findIndex(section=>section.href===anchor.sectionHref);if(index<0)return false;const cached=chapters.has(index),ch=await chapter(index),{resolveReaderAnchor}=await import('./annotation-anchor');alive();const range=resolveReaderAnchor({doc:ch.frame.contentDocument!,sectionHref:ch.section.href},anchor);if(!range){if(!cached){ch.frame.remove();ch.resources.dispose();layouts.delete(ch.html);chapters.delete(index);}return false;}const cfi=new EpubCFI(range,ch.section.cfiBase).toString();await jump({section:index,page:cfiPage(ch,cfi)});return true;});},
   seek(progress){return serial(async()=>{
    alive();if(!Number.isFinite(progress))return;await ensureWeights();const value=Math.max(0,Math.min(1,progress));
    if(value===0){await jump({section:0,page:0},true,0);return;}
@@ -195,7 +198,7 @@ export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderA
    await jump({section:index,page:text.text.trim()?cfiPage(ch,new EpubCFI(range,ch.section.cfiBase).toString()):Math.floor(offset/weights.get(index)!*ch.count)});
   });},
   changeChapter(direction){return serial(async()=>{alive();const target=await chapterNeighbor(direction,await chapter(spot.section));if(typeof target==='string'){const next=await targetSpot(target);if(next)await jump(next);}else if(target)await jump(target);});},
-  back(){return serial(async()=>{alive();const cfi=history.at(-1);if(!cfi)return;const target=await targetSpot(cfi);if(!target)return;history.pop();try{await jump(target,false);if(position){position={...position,canBack:history.length>0};options.onPosition(position);}}catch(error){history.push(cfi);throw error;}});},
+  back(){return serial(async()=>{alive();const cfi=history.at(-1);if(!cfi)return;const target=await targetSpot(cfi);if(!target)return;history.pop();try{await jump(target,false);if(position){position={...position,canBack:history.length>0};options.onPosition(position,{cause:'navigate'});}}catch(error){history.push(cfi);throw error;}});},
   async search(query,config){
    const needle=query.trim();if(!needle)return [];const matches:ReaderSearchResult[]=[];
    const check=()=>{alive();config?.signal?.throwIfAborted();};check();
@@ -212,17 +215,17 @@ export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderA
    }
    return matches;
   },
-  turn(direction){return serial(async()=>{alive();if(options.canInteract?.()===false)return;if(!(await move(spot,direction)))return;await turner?.request(direction);});},
+  turn(direction){return serial(async()=>{alive();if(options.canInteract?.()===false||options.interaction?.canTurn('button')===false)return;if(!(await move(spot,direction)))return;await turner?.request(direction);});},
   configure(next){return serial(async()=>{
    alive();const old=position?.cfi,oldSettings=settings,oldSpot=spot,oldChapters=new Map(chapters),oldWidth=width,oldHeight=height;
    clearLayout();chapters.clear();settings={...next};({width,height}=dimensions());
-   try{if(old)spot={section:spot.section,page:Math.floor(cfiPage(await chapter(spot.section),old)/leaves())*leaves()};await render();for(const ch of oldChapters.values()){ch.frame.remove();ch.resources.dispose();}}
+   try{if(old)spot={section:spot.section,page:Math.floor(cfiPage(await chapter(spot.section),old)/leaves())*leaves()};await render('reflow');for(const ch of oldChapters.values()){ch.frame.remove();ch.resources.dispose();}}
    catch(error){
     if(disposed||signal.aborted){for(const ch of oldChapters.values()){ch.frame.remove();ch.resources.dispose();}throw error;}
-    clearLayout();for(const ch of chapters.values()){ch.frame.remove();ch.resources.dispose();}chapters.clear();for(const [index,ch] of oldChapters)chapters.set(index,ch);settings=oldSettings;width=oldWidth;height=oldHeight;spot=oldSpot;await render();throw error;
+    clearLayout();for(const ch of chapters.values()){ch.frame.remove();ch.resources.dispose();}chapters.clear();for(const [index,ch] of oldChapters)chapters.set(index,ch);settings=oldSettings;width=oldWidth;height=oldHeight;spot=oldSpot;await render('reflow');throw error;
    }
   });},
   dispose(){if(disposed)return;disposed=true;history.length=0;weights.clear();tocValidity.clear();turner?.dispose();for(const page of pageViews.values())releasePage(page);pageViews.clear();shownPages=[];layouts.clear();for(const ch of chapters.values()){ch.frame.remove();ch.resources.dispose();}chapters.clear();view.remove();archive.dispose();book.destroy();signal.removeEventListener('abort',api.dispose);}
  };
- signal.addEventListener('abort',api.dispose,{once:true});try{await render();return api;}catch(e){api.dispose();throw e;}
+ signal.addEventListener('abort',api.dispose,{once:true});try{await render('initial');return api;}catch(e){api.dispose();throw e;}
 }

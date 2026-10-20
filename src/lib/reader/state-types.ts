@@ -1,0 +1,16 @@
+export type ReaderScope={bookId:string;hash:string};
+export type ReaderAccountScope=ReaderScope&{userId:string};
+export type ReaderPoint={cfi:string;sectionHref:string;sectionLabel:string;progress:number};
+export type ReaderAnchor={cfi:string;sectionHref:string;sectionIndex:number;quote:string;prefix:string;suffix:string};
+export type AnnotationValue=ReaderAnchor&{mark:'underline'|'highlight';color:'yellow'|'green'|'rose';note:string};
+export type BookmarkValue={cfi:string;sectionHref:string;sectionLabel:string;excerpt:string};
+export type ReaderRecord<T>={id:string;value:T|null;revision:number;createdAt:number;updatedAt:number;deleted:boolean};
+export type ReaderProgressRecord={value:ReaderPoint|null;revision:number;updatedAt:number;deviceId:string|null};
+export type ReaderOperation={opId:string;deviceId:string;baseRevision:number}&({kind:'progress';value:ReaderPoint}|{kind:'annotation';id:string;value:AnnotationValue|null}|{kind:'bookmark';id:string;value:BookmarkValue|null});
+export type ReaderCloudRecord=ReaderProgressRecord|ReaderRecord<AnnotationValue|BookmarkValue>;
+export type ReaderOperationResult={opId:string}&({status:'applied';record:ReaderCloudRecord}|{status:'conflict';current:ReaderCloudRecord|null}|{status:'rejected';code:string});
+export type ReaderStatePage={scope:ReaderScope;stateVersion:number;progress:ReaderProgressRecord;annotations:ReaderRecord<AnnotationValue>[];bookmarks:ReaderRecord<BookmarkValue>[];nextCursor:string|null;unchanged?:boolean};
+export type CompleteReaderState=Omit<ReaderStatePage,'nextCursor'>;
+export type ReaderRecentItem={scope:ReaderScope;title:string;author:string;position:ReaderPoint;updatedAt:number;uploadId:string|null};
+export type ReaderSyncStatus='local'|'saved'|'pending'|'offline'|'error'|'conflict';
+export const readerStateLimits={batch:20,body:128*1024,quote:4000,context:120,note:10000,cfi:8192,annotations:1000,bookmarks:100,page:100,receiptDays:30} as const;

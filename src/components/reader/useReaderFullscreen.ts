@@ -15,7 +15,7 @@ export function useReaderFullscreen(){
  useEffect(()=>{const changed=()=>{if(native.current&&!document.fullscreenElement)restore();};document.addEventListener('fullscreenchange',changed);return()=>{document.removeEventListener('fullscreenchange',changed);if(native.current&&document.fullscreenElement)void document.exitFullscreen().catch(()=>{});};},[restore]);
  useEffect(()=>{
   if(!active)return;const old=document.documentElement.style.overflow;document.documentElement.style.overflow='hidden';document.body.classList.add('reader-focus-active');
-  const key=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();void exit();}};document.addEventListener('keydown',key);
+  const key=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.defaultPrevented&&!document.querySelector('[data-reader-overlay="true"]')){event.preventDefault();void exit();}};document.addEventListener('keydown',key);
   return()=>{document.documentElement.style.overflow=old;document.body.classList.remove('reader-focus-active');document.removeEventListener('keydown',key);};
  },[active,exit]);
  return {active,notice,enter,exit};

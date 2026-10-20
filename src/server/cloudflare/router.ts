@@ -4,6 +4,7 @@ import {authRuntime,coordinator} from './auth';
 import {ready,configuredEnv} from './health';
 import {assertOrigin} from './security';
 import {routeReaderFiles} from './reader-files';
+import {routeReaderState} from './reader-state';
 import {routeMusic} from './music/router';
 import {routeIsbnLookup} from './open-library';
 export async function route(request:Request,env:Env):Promise<Response>{try{
@@ -14,6 +15,7 @@ export async function route(request:Request,env:Env):Promise<Response>{try{
  if(path==='/api/healthz'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);return json({status:'ok'});}
  if(path==='/api/readyz'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);return await ready(env);}
  if(!configuredEnv(env))fail('UNCONFIGURED',503);
+ if(['/api/reader/state','/api/reader/sync','/api/reader/recent'].includes(path))return await routeReaderState(request,env);
  if(path.startsWith('/api/reader/'))return await routeReaderFiles(request,env);
  if(path.startsWith('/api/music/netease/'))return await routeMusic(request,env);
  if(path==='/api/bookshelf/isbn')return await routeIsbnLookup(request,env);

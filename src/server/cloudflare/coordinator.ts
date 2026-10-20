@@ -18,6 +18,8 @@ import {handleWereadRequest,handleWereadSyncRequest} from './weread';
 import {reserveChange,releaseChange,revokeVisits} from './account-control';
 import {requireAdmin} from './auth-guard';
 import {deletePublicBook,deleteUserAccount} from './admin-delete';
+import {mutateReaderState} from './reader-state-store';
+import type {ReaderScope,ReaderOperation} from '../../lib/reader/state-types';
 export class ReadingCoordinator extends DurableObject<Env>{
  readonly queue=new SerialQueue();
  private sockets=new RoomSockets(this.ctx,this.env);
@@ -59,6 +61,7 @@ export class ReadingCoordinator extends DurableObject<Env>{
   fail('BUSY',503,true);
  });}
  async readerFileAction(request:Request,action:string,args:Record<string,unknown>):Promise<unknown>{return this.queue.enqueue(async()=>{for(let attempt=0;attempt<3;attempt++){const actor=registered(await authRuntime(this.env).resolveActor(request));try{return await mutateReaderFile(this.env.DB,actor,action,args,Date.now());}catch(error){if(error instanceof Error&&error.message==='VERSION_CONFLICT'&&attempt<2)continue;throw error;}}throw new Error('BUSY');});}
+ async readerStateAction(request:Request,scope:ReaderScope,operations:ReaderOperation[]){return this.queue.enqueue(async()=>{for(let attempt=0;attempt<3;attempt++){const actor=registered(await authRuntime(this.env).resolveActor(request));try{return await mutateReaderState(this.env.DB,actor,scope,operations,Date.now());}catch(error){if(error instanceof Error&&error.message==='VERSION_CONFLICT'&&attempt<2)continue;throw error;}}fail('BUSY',503,true);});}
  async readerFileFailure(id:string,key:string,bytes:number){await this.queue.enqueue(async()=>{await write(this.env.DB,[statement('INSERT INTO reader_file_cleanup(object_key,bytes,created_at) VALUES(?,?,?) ON CONFLICT(object_key) DO UPDATE SET generation=reader_file_cleanup.generation+1,available_at=0,created_at=excluded.created_at',key,bytes,Date.now()),statement('DELETE FROM reader_uploads WHERE id=? AND object_key=?',id,key)]);});}
  async readerFileSweep(){await this.queue.enqueue(()=>write(this.env.DB,readerCleanupStatements("status<>'ready' AND expires_at<=?",[Date.now()],Date.now())));}
  async emitAuthorized(events:RoomEvent[]):Promise<void>{try{await this.sockets.emit(events);}catch{/* A failed hint cannot roll back an already committed ledger. */}}

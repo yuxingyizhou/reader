@@ -1,11 +1,13 @@
 export type ReaderKey={userId:string;bookId:string};
-export type ReaderSettings={fontSize:number;lineHeight:number;theme:'paper'|'night';animation:boolean;pageMode?:'single'|'double';tabletPageMode?:'auto'|'single'|'double';margin?:'compact'|'normal'|'wide'};
+export type ReaderSettings={fontSize:number;lineHeight:number;theme:'paper'|'night';animation:boolean;pageMode?:'single'|'double';tabletPageMode?:'auto'|'single'|'double';margin?:'compact'|'normal'|'wide';selectionMode?:boolean};
 export const defaultReaderSettings:ReaderSettings={fontSize:19,lineHeight:1.9,theme:'paper',animation:true,pageMode:'double',margin:'normal'};
-export type ReaderLocation={hash:string;cfi:string;sectionHref:string;updatedAt:number};
+export type ReaderLocation={hash:string;cfi:string;sectionHref:string;updatedAt:number;intent?:'user'|'restore';progress?:number;sectionLabel?:string};
 export type ReaderFile=ReaderKey&{hash:string;name:string;size:number;blob:Blob;savedAt:number};
 export type ReaderTocItem={id:string;label:string;href:string;children:ReaderTocItem[]};
 export type ReaderPosition={cfi:string;sectionHref:string;sectionLabel:string;tocHref?:string;progress:number;sectionIndex?:number;sectionCount?:number;pageIndex?:number;pageCount?:number;canPrevious?:boolean;canNext?:boolean;canPreviousChapter?:boolean;canNextChapter?:boolean;canBack?:boolean;excerpt?:string};
 export type ReaderSearchResult={cfi:string;sectionHref:string;sectionLabel:string;excerpt:string};
+export type ReaderPositionMeta={cause:'initial'|'restore'|'reflow'|'navigate'|'turn'};
+export type ReaderDocumentContext={doc:Document;frame:HTMLIFrameElement;pageElement:HTMLElement;sectionHref:string;sectionIndex:number;sectionLabel:string;cfiBase:string;pageIndex:number;pageWidth:number;pageHeight:number;layoutKey?:object};
 export type ReaderBookmark=ReaderLocation&{id:string;sectionLabel:string;excerpt:string;createdAt:number};
 export type ReaderErrorCode='TOO_LARGE'|'INVALID_EPUB'|'UNSUPPORTED_LAYOUT'|'DRM_UNSUPPORTED'|'UNSAFE_RESOURCE'|'STORAGE_UNAVAILABLE'|'STORAGE_FULL';
 export class ReaderError extends Error{constructor(public code:ReaderErrorCode){super(code);}}

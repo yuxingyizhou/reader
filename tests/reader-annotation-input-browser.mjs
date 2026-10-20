@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {readerBrowser} from './helpers/reader-browser.mjs';
+import {makeReaderZip,readerEntries} from './helpers/reader-fixtures.mjs';
+const html=`<html><head><style>#host{width:650px;--reader-height:600;margin:30px}.reader-page{background:#fffbed;overflow:hidden}</style></head><body><input type="file"/><div id="host"></div><script type="module">
+import {createReaderInteraction} from '/src/lib/reader/interaction.ts';import {createEpubEngine} from '/src/lib/reader/epub-engine.ts';import {openReaderArchive} from '/src/lib/reader/archive.ts';window.gate=createReaderInteraction();
+document.querySelector('input').onchange=async e=>{try{window.engine=await createEpubEngine({host:document.querySelector('#host'),archive:await openReaderArchive(e.target.files[0],new AbortController().signal),settings:{fontSize:19,lineHeight:1.9,pageMode:'single',animation:true,theme:'paper'},signal:new AbortController().signal,interaction:gate,onPosition:p=>window.position=p,onDocument:()=>()=>{}});window.ready=true;}catch(e){window.failure=String(e);}};
+</script></body></html>`;
+for(const touch of [false,true]){
+ const previous=process.env.READER_TEST_TOUCH;process.env.READER_TEST_TOUCH=String(touch);const fixture=await readerBrowser(html);if(previous===undefined)delete process.env.READER_TEST_TOUCH;else process.env.READER_TEST_TOUCH=previous;
+ try{
+  const {page,browser}=fixture,zip=await makeReaderZip(readerEntries());await page.locator('input').setInputFiles({name:'own.epub',mimeType:'application/epub+zip',buffer:Buffer.from(await zip.arrayBuffer())});await page.waitForFunction(()=>window.ready||window.failure);assert.equal(await page.evaluate(()=>window.failure),undefined);await page.evaluate(()=>engine.go('c1.xhtml'));const before=await page.evaluate(()=>position.cfi);
+  await page.evaluate(async()=>{gate.setMenu(true);await engine.turn(1);});assert.equal(await page.evaluate(()=>position.cfi),before,'Annotation menu blocks explicit API turns and native commits');
+  await page.evaluate(()=>gate.setMenu(false));await page.evaluate(()=>engine.turn(1));assert.notEqual(await page.evaluate(()=>position.cfi),before);await page.evaluate(()=>engine.go('c1.xhtml'));
+  const box=await page.locator('.reader-paper-stage').boundingBox();await page.mouse.click(box.x+box.width-12,box.y+150,{button:'right'});await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>position.cfi),before);
+  await page.mouse.move(box.x+box.width-12,box.y+box.height-110);await page.mouse.down();await page.mouse.move(box.x+box.width*.35,box.y+box.height-100,{steps:8});await page.locator('.reader-page[data-reader-slot="1"] iframe').first().evaluate(f=>f.contentDocument.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})));await page.mouse.up();await page.waitForTimeout(750);assert.equal(await page.evaluate(()=>position.cfi),before,'Context menu during drag cancels the pending turn');
+  await page.evaluate(()=>{window.turnDone=false;engine.turn(1).finally(()=>window.turnDone=true);});await page.waitForTimeout(80);await page.evaluate(()=>gate.setEditor(true));await page.waitForFunction(()=>window.turnDone);assert.equal(await page.evaluate(()=>position.cfi),before,'Editor opened during animation blocks its commit');await page.evaluate(()=>gate.setEditor(false));
+  if(touch){const client=await page.context().newCDPSession(page),point={x:box.x+box.width-45,y:box.y+180,id:1};await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});await page.waitForTimeout(650);await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(500);assert.equal(await page.evaluate(()=>position.cfi),before,'A stationary edge long press cannot become a tap turn');await page.keyboard.press('Escape');await page.evaluate(()=>{for(const frame of document.querySelectorAll('iframe'))frame.contentDocument?.getSelection()?.removeAllRanges();});}
+  await page.evaluate(()=>engine.dispose());assert.equal(await page.locator('#host iframe').count(),0);
+ }finally{await fixture.close();}
+}
+console.log('PASS mouse/context-menu/animation gates and real touch long-press release without unintended page turns.');
