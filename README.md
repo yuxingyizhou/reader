@@ -39,3 +39,5 @@ npm run preview:cloudflare
 [最新验证记录](docs/cloudflare-verification.md) 区分本地实测、预算投影与尚未完成的远端验收。
 
 [独立审查记录](docs/cloudflare-final-review.md)：五项重要问题已修复，150 项测试及真实页面回归通过。身份切换浏览器回归可用 `npm run test:cloudflare-identity`。
+
+私人 EPUB 可以在“我的书架 → 添加 / 导入书籍 → EPUB”上传，文件仅本人账户读取；管理员可管理删除，不能读取他人正文。书籍详情可直接阅读，不加载 3D。阅读位置、书签和私人标注同账户同步，支持撤销标记、独立删除评论和 Markdown/JSON 导出。详见 [EPUB 阅读](docs/room-epub-reader.md)。

@@ -15,6 +15,8 @@ export const shelfApi={
  hide:(id:string)=>rpc<void>('hide_shelf_entry',{p_entry_id:id}),
  deleteMany:(ids:string[])=>rpc<{deleted:number}>('delete_shelf_entries',{p_entry_ids:ids}),
  restore:(id:string)=>rpc<ShelfItem>('restore_shelf_entry',{p_entry_id:id}),
+ prepareEpub:(m:ShelfMetadata,status:ShelfStatus='want')=>rpc<{entryId:string;book:Book}>('prepare_private_epub',{p_metadata:m,p_status:status}),
+ registerPrivateBook:(id:string)=>rpc<Book>('register_private_shelf_book',{p_entry_id:id}),
  registerBook:(id:string)=>rpc<Book>('register_shelf_book',{p_entry_id:id}),
  readingContext:()=>rpc<{roomId:string;bookId:string|null}|null>('shelf_reading_context'),
  match:async(rows:ImportCandidate[])=>{const results:ImportMatch[]=[];for(let offset=0;offset<rows.length;){let end=Math.min(rows.length,offset+50);while(end>offset&&new TextEncoder().encode(JSON.stringify({method:'preview_shelf_import',args:{p_rows:rows.slice(offset,end)}})).length>500000)end--;if(end===offset)throw Error('PAYLOAD_TOO_LARGE');results.push(...await rpc<ImportMatch[]>('preview_shelf_import',{p_rows:rows.slice(offset,end)}));offset=end;}return results;},

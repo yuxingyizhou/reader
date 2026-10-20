@@ -5,6 +5,7 @@ import {write} from './reading';
 import {dailyPieces} from './ledger';
 import {readerCleanupStatements} from './reader-file-state';
 import {readerStateCleanupStatements} from './reader-state-store';
+import {bookIdentity} from './books';
 import {MIN_READING_SECONDS} from '../../lib/reading-policy';
 
 const audit=(actor:Actor,target:string,action:string,now:number)=>statement('INSERT INTO admin_audit(id,actor_id,target_id,action,created_at) VALUES(?,?,?,?,?)',crypto.randomUUID(),actor.userId,target,action,now);
@@ -13,11 +14,12 @@ const confirm=(value:unknown,expected:string)=>{if(typeof value!=='string'||valu
 // Called only inside the coordinator queue. Both checks and deletion share the
 // business version guard, so a reader cannot join between them and the commit.
 export async function deletePublicBook(db:D1Database,actor:Actor,id:string,confirmation:unknown,now:number){
- const base=await version(db,'business'),book=await one<{title:string;identity_key:string}>(db,'SELECT title,identity_key FROM books WHERE id=?',[id]);if(!book)fail('NOT_FOUND',404);
+ const base=await version(db,'business'),book=await one<{title:string;author:string;identity_key:string}>(db,'SELECT title,author,identity_key FROM books WHERE id=?',[id]);if(!book)fail('NOT_FOUND',404);
  confirm(confirmation,book.title);
  if(await one(db,'SELECT id FROM reading_visits WHERE book_id=? AND ended_at IS NULL AND lease_until>?',[id,now]))fail('ACTIVE_READING',409);
- const [title,author]=JSON.parse(book.identity_key) as string[];
- const entries=await read<{id:string}>(db,{sql:"SELECT id FROM shelf_entries WHERE book_id=? OR (book_id IS NULL AND json_extract(identity_key,'$[0]')=? AND json_extract(identity_key,'$[1]')=?)",params:[id,title,author]});
+ const privateBook=await one(db,'SELECT book_id FROM private_books WHERE book_id=?',[id]);
+ const [title,author]=JSON.parse(bookIdentity(book.title,book.author)) as string[];
+ const entries=privateBook?await read<{id:string}>(db,{sql:'SELECT id FROM shelf_entries WHERE book_id=?',params:[id]}):await read<{id:string}>(db,{sql:"SELECT id FROM shelf_entries WHERE book_id=? OR (book_id IS NULL AND json_extract(identity_key,'$[0]')=? AND json_extract(identity_key,'$[1]')=?)",params:[id,title,author]});
  const ids=JSON.stringify(entries.map(e=>e.id));
  const users=JSON.stringify((await read<{user_id:string}>(db,{sql:'SELECT user_id FROM reading_visits WHERE book_id=? UNION SELECT user_id FROM reading_segments WHERE book_id=? UNION SELECT user_id FROM book_totals WHERE book_id=?',params:[id,id,id]})).map(r=>r.user_id));
  const visits='SELECT id FROM reading_visits WHERE book_id=?';
@@ -77,6 +79,7 @@ export async function deleteUserAccount(db:D1Database,actor:Actor,id:string,conf
   statement('DELETE FROM weread_book_progress WHERE user_id=?',id),
   statement('DELETE FROM shelf_sources WHERE user_id=?',id),
   statement('DELETE FROM shelf_entries WHERE user_id=?',id),
+  statement('DELETE FROM books WHERE id IN (SELECT book_id FROM private_books WHERE user_id=?)',id),
   statement('DELETE FROM shelf_import_receipts WHERE user_id=?',id),
   statement('DELETE FROM room_permissions WHERE user_id=? OR room_id IN (SELECT id FROM rooms WHERE owner_id=? AND NOT EXISTS(SELECT 1 FROM reading_visits WHERE room_id=rooms.id))',id,id),
   statement('DELETE FROM rooms WHERE owner_id=? AND NOT EXISTS(SELECT 1 FROM reading_visits WHERE room_id=rooms.id)',id),

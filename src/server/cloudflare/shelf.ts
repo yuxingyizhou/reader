@@ -1,3 +1,4 @@
+import {ownedReaderBook} from './private-books';
 import type {Actor,ApiRequest} from './protocol';
 import type {ShelfPage} from '../../lib/bookshelf/types';
 import type {Book} from '../../lib/types';
@@ -30,6 +31,11 @@ export async function executeShelf(db:D1Database,actor:Actor,input:ApiRequest,no
  if(input.method==='add_shelf_entry'){
   const m=metadataInput(a.p_metadata),status=statusInput(a.p_status),id=crypto.randomUUID();await write(db,[statement("INSERT INTO shelf_entries(id,user_id,metadata,identity_key,status,source,added_at) VALUES(?,?,?,?,?,'manual',?)",id,actor.userId,JSON.stringify(m),shelfIdentity(m),status,now)],base);return shelfItem(await ownEntry(db,actor,id));
  }
+ if(input.method==='prepare_private_epub'){
+  const m=metadataInput(a.p_metadata),status=statusInput(a.p_status??'want'),key=shelfIdentity(m),old=await one<{id:string}>(db,'SELECT id FROM shelf_entries WHERE user_id=? AND identity_key=? AND hidden=0 ORDER BY added_at,id LIMIT 1',[actor.userId,key]),id=old?.id||crypto.randomUUID();
+  if(!old)await write(db,[statement("INSERT INTO shelf_entries(id,user_id,metadata,identity_key,status,source,added_at) VALUES(?,?,?,?,?,'file',?)",id,actor.userId,JSON.stringify(m),key,status,now)],base);
+  const book=await executeShelf(db,actor,{method:'register_private_shelf_book',args:{p_entry_id:id}},now);return {entryId:id,book};
+ }
  if(input.method==='delete_shelf_entries')return deleteShelfEntries(db,actor,a.p_entry_ids,base,now);
  const e=await ownEntry(db,actor,a.p_entry_id);
  if(input.method==='get_personal_shelf_entry')return shelfItem(e);
@@ -39,8 +45,12 @@ export async function executeShelf(db:D1Database,actor:Actor,input:ApiRequest,no
  if(input.method==='update_shelf_entry'){
   const m=metadataInput(a.p_metadata),status=statusInput(a.p_status);checkLinkedMetadata(e,m);await write(db,[statement('UPDATE shelf_entries SET metadata=?,identity_key=?,status=? WHERE id=? AND user_id=?',JSON.stringify(m),shelfIdentity(m),status,e.id,actor.userId)],base);return shelfItem({...e,metadata:JSON.stringify(m),identity_key:shelfIdentity(m),status});
  }
+ if(input.method==='register_private_shelf_book'){
+  if(e.hidden)fail('FORBIDDEN',403);if(e.book_id)return ownedReaderBook(db,actor.userId,e.book_id);const m=metadataInput(JSON.parse(e.metadata)),key='private:'+actor.userId+':'+bookIdentity(m.title,m.author),old=await one<Book>(db,'SELECT id,title,author FROM books WHERE identity_key=?',[key]),book=old||{id:crypto.randomUUID(),title:m.title,author:m.author};
+  await write(db,[...(!old?[statement('INSERT INTO books(id,title,author,identity_key,created_at) VALUES(?,?,?,?,?)',book.id,m.title,m.author,key,now),statement('INSERT INTO private_books(book_id,user_id) VALUES(?,?)',book.id,actor.userId)]:[]),statement('UPDATE shelf_entries SET book_id=? WHERE id=? AND user_id=?',book.id,e.id,actor.userId)],base);return {...book,private:true};
+ }
  if(input.method==='register_shelf_book'){
-  if(e.hidden)fail('FORBIDDEN',403);const m=metadataInput(JSON.parse(e.metadata));if(e.book_id)return one<Book>(db,'SELECT id,title,author FROM books WHERE id=?',[e.book_id]);
+  if(e.hidden)fail('FORBIDDEN',403);const m=metadataInput(JSON.parse(e.metadata));if(e.book_id)return ownedReaderBook(db,actor.userId,e.book_id);
   const key=bookIdentity(m.title,m.author),old=await one<Book>(db,'SELECT id,title,author FROM books WHERE identity_key=?',[key]),book=old||{id:crypto.randomUUID(),title:m.title,author:m.author};
   await write(db,[...(!old?[statement('INSERT INTO books(id,title,author,identity_key,created_at) VALUES(?,?,?,?,?)',book.id,m.title,m.author,key,now)]:[]),statement('UPDATE shelf_entries SET book_id=? WHERE id=? AND user_id=?',book.id,e.id,actor.userId)],base);return book;
  }fail('UNKNOWN_METHOD',404);

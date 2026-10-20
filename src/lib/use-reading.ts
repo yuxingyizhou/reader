@@ -10,7 +10,8 @@ import {shelfApi} from './bookshelf/api';
 import {createReaderActivityScope} from './reader/reader-activity';
 import type {Bootstrap,Room,Summary,Visit} from './types';
 const denied=(e:unknown)=>/UNAUTHENTICATED|FORBIDDEN|INVITE_INVALID/.test(String(e));
-export function useReading(){
+export function useReading(options:{restore?:boolean}={}){
+ const restore=options.restore!==false;
  const [identity,setIdentity]=useState<Bootstrap|null>(null),[rooms,setRooms]=useState<Room[]>([]),[myRooms,setMyRooms]=useState<Room[]>([]),[summary,setSummary]=useState<Summary|null>(null);
  const [reading,setReading]=useState<ReadingValue|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[takeover,setTakeover]=useState<{id:string;invite?:string}|null>(null);
  const [bookRequest,setBookRequest]=useState<{id:string;invite?:string}|null>(null);const writingNote=useRef(false),lastVisit=useRef<Visit|null>(null);
@@ -41,7 +42,7 @@ export function useReading(){
   const startupIdentity=identityEpoch.current,startupOpen=openVersion.current;
   const startupValid=()=>!cancelled&&startupIdentity===identityEpoch.current&&startupOpen===openVersion.current;
   if(configured())void reload().then(async b=>{
-   if(!startupValid()||!b)return;
+   if(!startupValid()||!b||!restore)return;
    const q=new URLSearchParams(location.search),invite=q.get('invite')||undefined,room=q.get('room');
    if(room){void open(room,invite);return;}
    const saved=sessionStorage.getItem('active-reading-room');
@@ -58,7 +59,7 @@ export function useReading(){
    }else sessionStorage.removeItem('active-reading-room');
   }).catch(e=>{if(startupValid())setError(friendlyError(e));});
   return()=>{cancelled=true;mounted.current=false;subscription?.();if(authTimer)clearTimeout(authTimer);generation.current++;openVersion.current++;controller.current?.dispose();controller.current=null;channel.current?.close();channel.current=null;};
- },[reload,open,clearReading]);
+ },[reload,open,clearReading,restore]);
  const send=useCallback(async(action:Parameters<ReadingController['send']>[0],seat?:number,note?:string,automatic=false)=>{if(!automatic){if(action==='rest')manualPause.current=true;if(action==='resume'||action==='confirm')manualPause.current=false;}const c=controller.current;if(!c)throw new Error('VISIT_ENDED');const epoch=identityEpoch.current,captured=activity.current;try{await c.send(action,seat,captured>acknowledgedActivity.current,note);if(epoch!==identityEpoch.current)throw new Error('UNAUTHENTICATED');acknowledgedActivity.current=Math.max(acknowledgedActivity.current,captured);}catch(e){if(epoch===identityEpoch.current)setError(note!==undefined?bookError(e):friendlyError(e));throw e;}},[]);
  const visitId=reading?.snapshot?.visit?.id;
  useEffect(()=>{if(!visitId)return;

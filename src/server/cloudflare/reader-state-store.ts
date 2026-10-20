@@ -1,3 +1,4 @@
+import {ownedReaderBook} from './private-books';
 import {one,read,statement,version} from './db';
 import {write} from './reading';
 import {fail} from './errors';
@@ -12,24 +13,24 @@ const record=<T>(row:Row):ReaderRecord<T>=>({id:row.id,value:row.deleted?null:ro
 const head=(db:D1Database,userId:string,scope:ReaderScope)=>one<Head>(db,`SELECT * FROM reader_progress WHERE ${scopeSql}`,params(userId,scope));
 const encode=(v:unknown)=>btoa(JSON.stringify(v));
 function decode(v:string){try{if(v.length>2048)fail('INVALID_INPUT');const item=JSON.parse(atob(v));if(!item||typeof item!=='object'||Array.isArray(item))fail('INVALID_INPUT');return item;}catch{fail('INVALID_INPUT');}}
-async function exists(db:D1Database,scope:ReaderScope){if(!await one(db,'SELECT id FROM books WHERE id=?',[scope.bookId]))fail('BOOK_NOT_FOUND',404);}
+async function exists(db:D1Database,scope:ReaderScope,userId:string){await ownedReaderBook(db,userId,scope.bookId);}
 export async function readReaderState(db:D1Database,userId:string,scope:ReaderScope,cursor:string|null,knownVersion:number|null=null):Promise<ReaderStatePage>{
- await exists(db,scope);const before=await head(db,userId,scope),stateVersion=before?.state_version||0;
+ await exists(db,scope,userId);const before=await head(db,userId,scope),stateVersion=before?.state_version||0;
  if(knownVersion!==null&&knownVersion===stateVersion&&!cursor)return {scope,stateVersion,progress:progress(before),annotations:[],bookmarks:[],nextCursor:null,unchanged:true};
  const page=cursor?decode(cursor):null;if(page&&(page.bookId!==scope.bookId||page.hash!==scope.hash||typeof page.a!=='string'||typeof page.b!=='string'||!Number.isSafeInteger(page.version)))fail('INVALID_INPUT');if(page&&page.version!==stateVersion)fail('READER_STATE_CHANGED',409,true);
  const a=await read<Row>(db,{sql:`SELECT * FROM reader_annotations WHERE ${scopeSql} AND id>? ORDER BY id LIMIT 101`,params:[...params(userId,scope),page?.a||'']}),b=await read<Row>(db,{sql:`SELECT * FROM reader_bookmarks WHERE ${scopeSql} AND id>? ORDER BY id LIMIT 101`,params:[...params(userId,scope),page?.b||'']});
  if((await head(db,userId,scope))?.state_version!==before?.state_version)fail('READER_STATE_CHANGED',409,true);
  return {scope,stateVersion,progress:progress(before),annotations:a.slice(0,100).map(r=>record<AnnotationValue>(r)),bookmarks:b.slice(0,100).map(r=>record<BookmarkValue>(r)),nextCursor:a.length>100||b.length>100?encode({...scope,version:stateVersion,a:a.slice(0,100).at(-1)?.id||page?.a||'',b:b.slice(0,100).at(-1)?.id||page?.b||''}):null};
 }
-export async function readRecentReaderState(db:D1Database,userId:string,cursor:string|null):Promise<{items:ReaderRecentItem[];nextCursor:string|null}>{
+export async function readRecentReaderState(db:D1Database,userId:string,cursor:string|null,bookId:string|null=null):Promise<{items:ReaderRecentItem[];nextCursor:string|null}>{
  const after=cursor?decode(cursor):null;if(after&&(!Number.isSafeInteger(after.at)||typeof after.bookId!=='string'||typeof after.hash!=='string'))fail('INVALID_INPUT');
- const rows=await read<Head&{book_id:string;hash:string;title:string;author:string;upload_id:string|null}>(db,{sql:`SELECT p.*,b.title,b.author,(SELECT id FROM reader_uploads u WHERE u.book_id=p.book_id AND u.sha256=p.hash AND u.status='ready' ORDER BY created_at DESC,id LIMIT 1) upload_id FROM reader_progress p JOIN books b ON b.id=p.book_id WHERE p.user_id=? AND p.value_json IS NOT NULL ${after?'AND (p.updated_at<? OR (p.updated_at=? AND (p.book_id>? OR (p.book_id=? AND p.hash>?))))':''} ORDER BY p.updated_at DESC,p.book_id,p.hash LIMIT 13`,params:after?[userId,after.at,after.at,after.bookId,after.bookId,after.hash]:[userId]});
+ const rows=await read<Head&{book_id:string;hash:string;title:string;author:string;upload_id:string|null}>(db,{sql:`SELECT p.*,b.title,b.author,(SELECT id FROM reader_uploads u WHERE u.book_id=p.book_id AND u.sha256=p.hash AND u.owner_id=p.user_id AND u.status='ready' ORDER BY created_at DESC,id LIMIT 1) upload_id FROM reader_progress p JOIN books b ON b.id=p.book_id WHERE p.user_id=? AND p.value_json IS NOT NULL ${bookId?'AND p.book_id=?':''} ${after?'AND (p.updated_at<? OR (p.updated_at=? AND (p.book_id>? OR (p.book_id=? AND p.hash>?))))':''} ORDER BY p.updated_at DESC,p.book_id,p.hash LIMIT 13`,params:[userId,...(bookId?[bookId]:[]),...(after?[after.at,after.at,after.bookId,after.bookId,after.hash]:[])]});
  const items=rows.slice(0,12).map(r=>({scope:{bookId:r.book_id,hash:r.hash},title:r.title,author:r.author,position:JSON.parse(r.value_json!) as ReaderPoint,updatedAt:r.updated_at,uploadId:r.upload_id})),last=items.at(-1);
  return {items,nextCursor:rows.length>12&&last?encode({at:last.updatedAt,...last.scope}):null};
 }
 async function digest(value:unknown){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value))))].map(v=>v.toString(16).padStart(2,'0')).join('');}
 export async function mutateReaderState(db:D1Database,actor:Actor,scope:ReaderScope,operations:ReaderOperation[],now:number):Promise<{results:ReaderOperationResult[];stateVersion:number}>{
- await exists(db,scope);const p=params(actor.userId,scope),results:ReaderOperationResult[]=[];
+ await exists(db,scope,actor.userId);const p=params(actor.userId,scope),results:ReaderOperationResult[]=[];
  for(const op of operations){
   const payloadHash=await digest(op),receipt=await one<{payload_hash:string;result_json:string}>(db,`SELECT payload_hash,result_json FROM reader_sync_receipts WHERE ${scopeSql} AND op_id=?`,[...p,op.opId]);
   if(receipt){results.push(receipt.payload_hash===payloadHash?JSON.parse(receipt.result_json):{opId:op.opId,status:'rejected',code:'READER_OP_REUSED'});continue;}

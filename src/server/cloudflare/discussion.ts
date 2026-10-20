@@ -31,6 +31,7 @@ function textInput(a:Record<string,unknown>){
  if(!excerpt||Array.from(excerpt).length>200)fail('INVALID_EXCERPT');return {body,excerpt};
 }
 export async function executeDiscussion(db:D1Database,actor:Actor,input:ApiRequest,now:number){
+ if(typeof input.args.p_book_id==='string'&&await one(db,'SELECT book_id FROM private_books WHERE book_id=?',[input.args.p_book_id]))fail('PRIVATE_BOOK',403);
  const a=input.args,base=await version(db,'business');
  if(input.method==='discussion_list'){
   await requireBook(db,a.p_book_id);const plan=await identityPlan(db,actor,String(a.p_book_id));await write(db,plan.statements,base);

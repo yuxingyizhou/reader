@@ -1,5 +1,5 @@
 export type ReaderKey={userId:string;bookId:string};
-export type ReaderSettings={fontSize:number;lineHeight:number;theme:'paper'|'night';animation:boolean;pageMode?:'single'|'double';tabletPageMode?:'auto'|'single'|'double';margin?:'compact'|'normal'|'wide';selectionMode?:boolean};
+export type ReaderSettings={fontSize:number;lineHeight:number;theme:'paper'|'night';animation:boolean;pageMode?:'single'|'double';tabletPageMode?:'auto'|'single'|'double';margin?:'compact'|'normal'|'wide';selectionMode?:boolean;font?:'serif'|'sans';paragraphSpacing?:number;indent?:boolean};
 export const defaultReaderSettings:ReaderSettings={fontSize:19,lineHeight:1.9,theme:'paper',animation:true,pageMode:'double',margin:'normal'};
 export type ReaderLocation={hash:string;cfi:string;sectionHref:string;updatedAt:number;intent?:'user'|'restore';progress?:number;sectionLabel?:string};
 export type ReaderFile=ReaderKey&{hash:string;name:string;size:number;blob:Blob;savedAt:number};

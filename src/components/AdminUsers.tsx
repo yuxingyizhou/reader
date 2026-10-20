@@ -10,7 +10,7 @@ import Dialog from './bookshelf/Dialog';
 
 type User={id:string;email:string;name:string;role:string;disabled:boolean|number};
 type Tab='users'|'books'|'files';
-const tabs=[{id:'users' as const,label:'账号',icon:Users},{id:'books' as const,label:'公共书目',icon:BookOpen},{id:'files' as const,label:'EPUB 文件',icon:Files}];
+const tabs=[{id:'users' as const,label:'账号',icon:Users},{id:'books' as const,label:'书目',icon:BookOpen},{id:'files' as const,label:'EPUB 文件',icon:Files}];
 export default function AdminUsers(){
  const [allowed,setAllowed]=useState(false),[checking,setChecking]=useState(true),[tab,setTab]=useState<Tab>('users');
  const [users,setUsers]=useState<User[]>([]),[page,setPage]=useState(1),[total,setTotal]=useState(0),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
@@ -50,7 +50,7 @@ export default function AdminUsers(){
  async function remove(user:User){const generation=epoch.current;await apiFetch(`/api/admin/users/${encodeURIComponent(user.id)}/delete`,{method:'POST',body:JSON.stringify({confirmation:user.email})});if(generation===epoch.current){setNotice(`已删除「${user.name}」及其关联内容。`);refresh();}}
  function choose(next:Tab){setTab(next);setError('');setNotice('');}
  return <div className="site admin-site">
-  <header className="site-header"><Link className="brand" href="/"><span>朝生暮死<small>ZHAOSHENG MUSI</small></span></Link><nav aria-label="主导航"><Link href="/bookshelf">我的书架</Link><Link href="/library">共享书库</Link><Link href="/">返回书房</Link></nav></header>
+  <header className="site-header"><Link className="brand" href="/"><span>朝生暮死<small>ZHAOSHENG MUSI</small></span></Link><nav aria-label="主导航"><Link href="/bookshelf">我的书架</Link><Link href="/">返回书房</Link></nav></header>
   <main className="admin-main"><div className="admin-page-heading"><div><div className="eyebrow">TAKING CARE OF THIS PLACE</div><h1>书房管理</h1><p>管理读者账号、公共书目，以及大家带来的 EPUB。</p></div><span className="admin-access"><LockKeyhole size={14} aria-hidden="true"/>仅管理员可见</span></div>
    {checking?<p role="status">正在核对管理权限…</p>:!allowed?<p role="status">请在首页登录管理员账户后访问这里。普通读者不能查看或管理其他账号。</p>:<>
     <div className="admin-tabs" role="tablist" aria-label="管理分区">{tabs.map(({id,label,icon:Icon},index)=><button key={id} ref={node=>{tabButtons.current[index]=node;}} type="button" role="tab" id={`admin-tab-${id}`} aria-controls={`admin-panel-${id}`} aria-selected={tab===id} tabIndex={tab===id?0:-1} onClick={()=>choose(id)} onKeyDown={event=>{let next=index;if(event.key==='ArrowRight')next=(index+1)%tabs.length;else if(event.key==='ArrowLeft')next=(index+tabs.length-1)%tabs.length;else if(event.key==='Home')next=0;else if(event.key==='End')next=tabs.length-1;else return;event.preventDefault();choose(tabs[next].id);tabButtons.current[next]?.focus();}}><Icon size={17} aria-hidden="true"/>{label}{id==='users'&&<span>{total}</span>}</button>)}</div>

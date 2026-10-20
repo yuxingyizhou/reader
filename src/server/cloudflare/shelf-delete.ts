@@ -1,3 +1,4 @@
+import {readerCleanupStatements} from './reader-file-state';
 import type {Actor} from './protocol';
 import {bookIdentity} from './books';
 import {rebuildDailyStatements} from './ledger';
@@ -28,6 +29,8 @@ export async function deleteShelfEntries(db:D1Database,actor:Actor,value:unknown
  if(await one(db,'SELECT id FROM reading_visits WHERE user_id=? AND book_id IN (SELECT value FROM json_each(?)) AND ended_at IS NULL AND lease_until>?',[actor.userId,books,now]))fail('ACTIVE_READING',409);
  const visits='SELECT id FROM reading_visits WHERE user_id=? AND book_id IN (SELECT value FROM json_each(?))';
  const commands=[
+  ...readerCleanupStatements('owner_id=? AND book_id IN (SELECT value FROM json_each(?))',[actor.userId,books],now),
+  ...['reader_sync_receipts','reader_annotations','reader_bookmarks','reader_progress'].map(table=>statement(`DELETE FROM ${table} WHERE user_id=? AND book_id IN (SELECT value FROM json_each(?))`,actor.userId,books)),
   statement('DELETE FROM shelf_sources WHERE user_id=? AND entry_id IN (SELECT value FROM json_each(?))',actor.userId,ids),
   statement(`DELETE FROM reading_notes WHERE user_id=? AND visit_id IN (${visits})`,actor.userId,actor.userId,books),
   statement(`DELETE FROM reading_command_receipts WHERE visit_id IN (${visits})`,actor.userId,books),
@@ -39,6 +42,7 @@ export async function deleteShelfEntries(db:D1Database,actor:Actor,value:unknown
   statement('DELETE FROM discussion_posts WHERE user_id=? AND book_id IN (SELECT value FROM json_each(?))',actor.userId,books),
   statement('DELETE FROM anonymous_identities WHERE user_id=? AND book_id IN (SELECT value FROM json_each(?))',actor.userId,books),
   statement('DELETE FROM shelf_entries WHERE user_id=? AND id IN (SELECT value FROM json_each(?))',actor.userId,ids),
+  statement('DELETE FROM books WHERE id IN (SELECT book_id FROM private_books WHERE user_id=?) AND id IN (SELECT value FROM json_each(?)) AND NOT EXISTS(SELECT 1 FROM shelf_entries e WHERE e.book_id=books.id)',actor.userId,books),
  ];
  if(books!=='[]'){
   commands.push(...rebuildDailyStatements(actor.userId));

@@ -68,9 +68,9 @@ export default function AboutContent({embedded=false}:{embedded?:boolean}){
               <div className={styles.feature}>
                 <Detail>把书页展开</Detail>
                 <div>
-                  <p>进入书房后，往下滑就是本次选择的书。可以打开本地 EPUB，也可以从<Link href="/library">共享书库</Link>选择版本。正文可以选字，拖动书角或使用按钮翻页；目录、字号、行距和夜间纸色都能调整。</p>
+                  <p>进入书房后，往下滑就是本次选择的书。可以打开本地 EPUB，也可以从选择版本。正文可以选字，拖动书角或使用按钮翻页；目录、字号、行距和夜间纸色都能调整。</p>
                   <p>文件不会自动上传。登录邮箱账户后，同一版本的阅读位置和书签可以在自己的设备间同步；选中原文，右键或长按，还能划线、高亮、写私人笔记。这些想法只有自己能看到。断网时先留在本机，两台设备的修改冲突时，由你决定保留哪一份。</p>
-                  <p>想分享书，可以主动上传 EPUB，让登录用户阅读。你可以删除自己上传的文件，管理员可以删除任意文件；共享文件撤下后，已经下载的本地副本不会被远程清除。共享的是文件，个人位置和笔记仍然各自保存。</p>
+                  <p>在“我的书架”里添加 EPUB，可以预览书名和作者，再确认上传。文件只供上传的账户阅读；管理员可以管理和删除文件，不能通过阅读接口读取正文。你也可以只选择本地文件，不上传。</p>
                 </div>
               </div>
 
@@ -124,8 +124,8 @@ export default function AboutContent({embedded=false}:{embedded?:boolean}){
               <Chapter className={styles.sectionTitle} id="start-title">第一次来，可以这样开始</Chapter>
               <ol className={styles.steps}>
                 <li><Detail>先让这里认得你</Detail><p>在个人资料里取一个名字，选一个喜欢的人物。已有账户可以用邮箱和密码登录；目前公开注册还未开放。</p></li>
-                <li><Detail>选房间，也选一本书</Detail><p>从首页进入书房，选房间和本次要读的书。也可以先整理书架，再从书籍详情开始。</p></li>
-                <li><Detail>把书放到手边</Detail><p>阅读期间可以休息、继续，或在有空位时换座位。声音和低功耗模式按需要开启。想在这里读 EPUB，就往下滑，选择本地文件或共享版本。</p></li>
+                <li><Detail>选房间，也选一本书</Detail><p>从首页进入书房，选房间和本次要读的书。也可以在书架添加 EPUB，从书籍详情点“直接阅读”，不用先进入共读房间。</p></li>
+                <li><Detail>把书放到手边</Detail><p>阅读期间可以休息、继续，或在有空位时换座位。声音和低功耗模式按需要开启。想在这里读 EPUB，就往下滑，选择本地文件或自己上传的版本。</p></li>
                 <li><Detail>读完，再把时间收好</Detail><p>点“结束阅读”。满 10 分钟后保存记录，一句话可写可不写。下次从书架或个人资料找回这本书和记录。</p></li>
               </ol>
               <Link className={styles.inlineAction} href="/">回到书房，开始阅读 <ArrowUpRight size={15} aria-hidden="true" /></Link>
@@ -134,7 +134,7 @@ export default function AboutContent({embedded=false}:{embedded?:boolean}){
             <section id="privacy" aria-labelledby="privacy-title">
               <div className={styles.chapterNumber}>05 / 关于公开与私人</div>
               <Chapter className={styles.sectionTitle} id="privacy-title">哪些会被别人看到</Chapter>
-              <p>私人书架、阅读历史和一句话属于你。把书用于阅读或讨论时，会登记书名和作者到公共书目；书架来源、个人状态和私人笔记不会随之公开。</p>
+              <p>私人书架、阅读历史和一句话属于你。直接阅读和上传 EPUB 不会公开书名、作者或正文。只有主动把普通书目带进共读房间或参与讨论时，才会登记书名和作者到公共书目；书架来源、个人状态和私人笔记不会随之公开。</p>
               <p>在共读房间里，别人可以看到你的名字和当下的阅读状态。匿名总结只有在你主动发表后才会公开，每本书使用各自的匿名身份。</p>
               <div className={styles.note}>
                 <Detail>移除和删除，是两种操作</Detail>
@@ -149,11 +149,11 @@ export default function AboutContent({embedded=false}:{embedded?:boolean}){
               <p className={styles.planNotice}>下面是后续方向，尚未上线，也没有承诺日期。</p>
               <ol className={styles.roadmap}>
                 <li><span>把现在的书页做好</span><Detail>阅读体验</Detail><p>继续改善长章节、技术图表和不同 EPUB 的排版，让翻页和定位更稳定。</p></li>
-                <li><span>再把理解留在书旁边</span><Detail>划线、笔记和回顾</Detail><p>把阅读记录与理解放在一起，方便重新找到。</p></li>
+                <li><span>再把理解留在书旁边</span><Detail>划线、笔记和回顾</Detail><p>现有的划线、高亮和私人笔记可以同账户同步，也可以撤销和导出。后续继续改善回顾和整理的体验。</p></li>
                 <li><span>有了积累，再接着想</span><Detail>阅读助手</Detail><p>在有足够阅读记录后，帮助接回上次的问题、联系不同书里的想法。</p></li>
                 <li><span>逐步接入其他内容</span><Detail>更多阅读入口</Detail><p>把 RSS、PDF 和网页接入同一条阅读流程，先整理待读，再进入阅读。</p></li>
               </ol>
-              <p>选择本地文件不会自动上传。只有你确认分享的 EPUB 才会进入共享书库，向登录用户开放。收费方式尚未确定，等能力和使用体验更清楚后，再谈具体安排。</p>
+              <p>选择本地文件不会自动上传。确认上传后的 EPUB 保存在你的私人书架中，不向其他账户开放。收费方式尚未确定，等能力和使用体验更清楚后，再谈具体安排。</p>
             </section>
 
             <div className={styles.closing}>

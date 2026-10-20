@@ -1,3 +1,4 @@
+import {ownedReaderBook} from './private-books';
 import type {Actor,ApiRequest,Statement,RoomEvent} from './protocol';
 import type {Bootstrap,Profile,Summary,Snapshot} from '../../lib/types';
 import {one,read,commit,version,statement} from './db';
@@ -71,11 +72,11 @@ export async function executeReading(db:D1Database,actor:Actor,input:ApiRequest,
   const lock=await one<{expires_at:number}>(db,'SELECT expires_at FROM account_change_locks WHERE user_id=?',[actor.userId]);if(lock&&lock.expires_at>now)fail('AUTH_CHANGE_IN_PROGRESS',409,true);
   const r=await requireRoom(db,actor,a.p_room_id,a.p_invite);
   if(typeof a.p_client_id!=='string'||!a.p_client_id||a.p_client_id.length>100)fail('INVALID_INPUT');
-  if(a.p_book_id!==undefined&&a.p_book_id!==null&&(typeof a.p_book_id!=='string'||!await one(db,'SELECT id FROM books WHERE id=?',[a.p_book_id])))fail('BOOK_NOT_FOUND',404);
+  if(a.p_book_id!==undefined&&a.p_book_id!==null){const selected=await ownedReaderBook(db,actor.userId,a.p_book_id);if(selected.private&&(r.owner_id!==actor.userId||r.capacity!==1||r.visibility!=='private'))fail('PRIVATE_BOOK',403);}
   const current=await one<VisitRow>(db,'SELECT * FROM reading_visits WHERE user_id=? AND ended_at IS NULL',[actor.userId]);
   const liveCurrent=current?maintained(current,now):null;
   const selectedBook=a.p_book_id??(liveCurrent?.ended_at===null?liveCurrent.book_id:null);
-  if(!selectedBook)fail('BOOK_REQUIRED');
+  if(!selectedBook)fail('BOOK_REQUIRED');const selected=await ownedReaderBook(db,actor.userId,selectedBook);if(selected.private&&(r.owner_id!==actor.userId||r.capacity!==1||r.visibility!=='private'))fail('PRIVATE_BOOK',403);
   if(liveCurrent?.ended_at===null&&a.p_book_id!==null&&a.p_book_id!==undefined&&a.p_book_id!==liveCurrent.book_id)fail('BOOK_MISMATCH',409);
   if(a.p_takeover!==undefined&&typeof a.p_takeover!=='boolean')fail('INVALID_INPUT');
   const rows=await visits(db,r.id),live=rows.map(v=>maintained(v,now)).filter(v=>v.ended_at===null);
