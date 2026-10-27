@@ -21,7 +21,7 @@ export function Cover({item,size='L'}:{item:Pick<ShelfItem,'title'|'author'|'cov
    // Use the stationary stage so the transformed cover never feeds back into pointer geometry.
    const box=stage.getBoundingClientRect();if(!box.width||!box.height)return;
    const dx=Math.max(-.5,Math.min(.5,(x-box.left)/box.width-.5)),dy=Math.max(-.5,Math.min(.5,(y-box.top)/box.height-.5));
-   node.style.setProperty('--cover-ry',`${dx*16}deg`);node.style.setProperty('--cover-rx',`${-dy*12}deg`);node.style.setProperty('--cover-sheen',`${30+dx*50}%`);
+   node.style.setProperty('--cover-ry',`${dx*6}deg`);node.style.setProperty('--cover-rx',`${-dy*4}deg`);node.style.setProperty('--cover-sheen',`${30+dx*50}%`);
   });
  }
  useEffect(()=>setFailed(false),[url]);
