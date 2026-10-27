@@ -29,7 +29,7 @@ try{
  await page.getByText('单次实际阅读满 10 分钟才保存记录并计入累计时长；休息时间不计入。').waitFor();
  await page.locator('.one-line-entry').first().getByRole('button',{name:'删除阅读记录',exact:true}).click();await page.locator('.one-line-entry').first().getByRole('button',{name:'确认删除记录',exact:true}).click();await page.getByText(/第 1 \/ 1 页 · 共 4 条/).first().waitFor();
  assert.equal((await rpc('reading_summary')).totalSeconds,2400);assert.equal((await rpc('my_reading_one_lines_page')).total,4);await page.screenshot({path:`${server.root}/records-after-delete.png`});
- await page.getByRole('button',{name:'关闭',exact:true}).click();await page.getByRole('button',{name:/或，回到自己的书房/}).click();await page.getByRole('button',{name:'选择书籍并开始阅读',exact:true}).click();await page.getByRole('button',{name:/记录删除验收.*选择/}).click();await page.getByRole('button',{name:/结束阅读/}).waitFor();
+ await page.getByRole('button',{name:'关闭',exact:true}).click();await page.getByRole('button',{name:/或，回到自己的书房/}).click();await page.getByRole('region',{name:'本次选书'}).waitFor();await page.getByRole('button',{name:/记录删除验收.*选择/}).click();await page.getByRole('button',{name:/结束阅读/}).waitFor();
  await page.getByRole('button',{name:/结束阅读/}).click();await page.getByRole('heading',{name:'结束这次阅读',exact:true}).waitFor();assert.equal(await page.getByLabel('本次阅读笔记').count(),0);
  await page.getByRole('button',{name:'直接结束阅读',exact:true}).click();await page.getByRole('heading',{name:'这次阅读已结束。',exact:true}).waitFor();await page.getByText(/不足 10 分钟，未保存记录或笔记/).waitFor();
  assert.equal((await rpc('my_reading_history_page')).total,4);assert.equal((await rpc('reading_summary')).totalSeconds,2400);

@@ -30,6 +30,7 @@ export function useReading(options:{restore?:boolean}={}){
    activity.current=acknowledgedActivity.current=0;sessionStorage.setItem('active-reading-room',JSON.stringify({id,invite}));setTakeover(null);
    let refreshBusy=false;
    channel.current=roomChannel(id,()=>{if(refreshBusy)return;refreshBusy=true;void readingApi.snapshot(id,invite).then(s=>{if(generation.current===token)c.resync(s);}).catch(e=>{if(generation.current!==token)return;if(denied(e)){clearReading();setError(friendlyError(e));}else c.setConnection('offline');}).finally(()=>refreshBusy=false);},()=>{if(sound.current&&Date.now()-lastTurn.current>3000){lastTurn.current=Date.now();void turnSound().catch(()=>{sound.current=false;});}},status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status)&&generation.current===token)c.setConnection('offline');});
+   return snapshot;
   }catch(e){if(!valid())return;if(String(e).includes('BOOK_REQUIRED')){if(resumeOnly)sessionStorage.removeItem('active-reading-room');else setBookRequest({id,invite});}else if(String(e).includes('ACTIVE_VISIT_EXISTS'))setTakeover({id,invite});else{if(denied(e))sessionStorage.removeItem('active-reading-room');setError(/BOOK_|PGRST202/.test(String(e))?bookError(e):friendlyError(e));}}finally{if(valid())setBusy(false);}
  },[clearReading]);
  useEffect(()=>{mounted.current=true;let cancelled=false;let authTimer:ReturnType<typeof setTimeout>|null=null;
@@ -44,19 +45,21 @@ export function useReading(options:{restore?:boolean}={}){
   if(configured())void reload().then(async b=>{
    if(!startupValid()||!b||!restore)return;
    const q=new URLSearchParams(location.search),invite=q.get('invite')||undefined,room=q.get('room');
-   if(room){void open(room,invite);return;}
    const saved=sessionStorage.getItem('active-reading-room');
+   let entry:{id?:string;invite?:string}|null=null;
+   try{entry=JSON.parse(saved||'null');}catch{sessionStorage.removeItem('active-reading-room');}
+   // Fresh invitations only preview. A saved own visit is restored first so a
+   // refresh keeps its seat, and another invitation uses the normal exit guard.
+   if(room&&!entry?.id){setBookRequest({id:room,invite});return;}
    if(!saved&&!q.has('shelf'))return;
-   // A cached room is only a hint; it cannot start another visit after expiry.
    const context=await shelfApi.readingContext();
    // Manual open/clear or account changes supersede this delayed startup lookup.
    if(!startupValid())return;
-   if(!context){sessionStorage.removeItem('active-reading-room');return;}
-   let entry:{id?:string;invite?:string}|null=null;
-   try{entry=JSON.parse(saved||'null');}catch{sessionStorage.removeItem('active-reading-room');}
+   if(!context){sessionStorage.removeItem('active-reading-room');if(room)setBookRequest({id:room,invite});return;}
    if(q.has('shelf')||entry?.id===context.roomId){
-    void open(context.roomId,entry?.id===context.roomId?entry.invite:undefined,false,undefined,true);
-   }else sessionStorage.removeItem('active-reading-room');
+    const restored=await open(context.roomId,room===context.roomId?invite||entry?.invite:entry?.invite,false,undefined,true);
+    if(room&&room!==context.roomId&&restored?.visit&&!cancelled&&startupIdentity===identityEpoch.current&&openVersion.current===startupOpen+1)setBookRequest({id:room,invite});
+   }else{sessionStorage.removeItem('active-reading-room');if(room)setBookRequest({id:room,invite});}
   }).catch(e=>{if(startupValid())setError(friendlyError(e));});
   return()=>{cancelled=true;mounted.current=false;subscription?.();if(authTimer)clearTimeout(authTimer);generation.current++;openVersion.current++;controller.current?.dispose();controller.current=null;channel.current?.close();channel.current=null;};
  },[reload,open,clearReading,restore]);

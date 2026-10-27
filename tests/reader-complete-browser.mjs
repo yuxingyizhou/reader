@@ -10,7 +10,7 @@ try{
  const rpc=async(method,args={})=>{const r=await context.request.post(server.base+'/api/rpc',{headers,data:{method,args}});assert.equal(r.status(),200);return(await r.json()).data;};
  await rpc('bootstrap_profile');const book=await rpc('add_book',{p_title:'完整阅读器验证',p_author:'自行编写的测试书'});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(server.base);
- await page.getByRole('button',{name:/回到自己的书房/}).click();await page.getByRole('button',{name:'选择书籍并开始阅读',exact:true}).click();await page.getByRole('button',{name:new RegExp(book.title)}).click();
+ await page.getByRole('button',{name:/回到自己的书房/}).click();await page.getByRole('region',{name:'本次选书'}).waitFor();await page.getByRole('button',{name:new RegExp(book.title)}).click();
  const reader=page.getByRole('region',{name:'本次书籍阅读',exact:true});await page.getByRole('button',{name:'打开电子书',exact:true}).click();await reader.waitFor();
  const entries=readerEntries({'EPUB/diagram.svg':'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="180"><rect width="640" height="180" fill="#e7edd9"/><text x="50" y="100" font-size="30">Self-authored diagram</text></svg>'});
  entries['EPUB/package.opf']=entries['EPUB/package.opf'].replace('</manifest>','<item id="diagram" href="diagram.svg" media-type="image/svg+xml"/></manifest>');for(let index=0;index<4;index++)entries[`EPUB/c${index}.xhtml`]=entries[`EPUB/c${index}.xhtml`].replace('<body>','<body><img src="diagram.svg" alt="自行编写的技术示意图"/>');

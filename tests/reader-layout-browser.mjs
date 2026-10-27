@@ -14,7 +14,7 @@ try{
  assert.ok(await page.evaluate(()=>document.querySelector('#about').getBoundingClientRect().top>document.querySelector('.home-features').getBoundingClientRect().bottom));
  assert.equal(await page.title(),'朝生暮死 · 安静共读书房');assert.ok(!(await page.locator('body').innerText()).includes('纸间'));
  await page.locator('#about').getByRole('heading',{name:/把书读下去/}).scrollIntoViewIfNeeded();await page.screenshot({path:server.root+'/home-about.png'});
- await page.getByRole('button',{name:/回到自己的书房/}).click();await page.getByRole('button',{name:'选择书籍并开始阅读',exact:true}).click();await page.getByRole('button',{name:new RegExp(book.title)}).click();
+ await page.getByRole('button',{name:/回到自己的书房/}).click();await page.getByRole('region',{name:'本次选书'}).waitFor();await page.getByRole('button',{name:new RegExp(book.title)}).click();
  const reader=page.getByRole('region',{name:'本次书籍阅读',exact:true});await page.getByRole('button',{name:'打开电子书',exact:true}).click();await reader.waitFor();assert.equal(await page.locator('#about').count(),0,'Home introduction does not sit underneath an active reading session');
  const zip=await makeReaderZip(readerEntries());await reader.getByLabel('选择 EPUB 文件').setInputFiles({name:'排版验证.epub',mimeType:'application/epub+zip',buffer:Buffer.from(await zip.arrayBuffer())});
  await reader.locator('.reader-page iframe:visible').first().waitFor();await reader.getByRole('button',{name:'阅读设置',exact:true}).click();await reader.getByText('高级排版',{exact:true}).click();assert.equal(await reader.getByRole('checkbox',{name:/仿真翻页/}).isChecked(),false,'First-use default honors reduced motion');

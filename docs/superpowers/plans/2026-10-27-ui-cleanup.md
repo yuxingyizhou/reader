@@ -15,4 +15,4 @@
 - [x] 1 Write real-browser regressions for search/view/returning home/presence/chrome; watch RED; add backend ISBN test RED. Then implement library and recent rows, guards unchanged.
 - [x] 2 Simplify room cards/home/presence and reader chrome/help, keeping recovery and prompts; targeted GREEN.
 - [x] 3 Copy/AGENTS/tokens visual cleanup, inspect PC/tablet/night screenshots and original paper geometry.
-- [ ] 4 Full tests/build, targeted browser flows, one final independent review and fixes; protected upload and read-only production checks.
+- [x] 4 Full tests/build, targeted browser flows, one final independent review and fixes; protected upload and read-only production checks.

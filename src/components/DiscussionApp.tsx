@@ -74,7 +74,7 @@ export default function DiscussionApp(){
   <header className="site-header"><Link className="brand" href="/"><span>朝生暮死<small>ZHAOSHENG MUSI</small></span></Link><nav aria-label="书籍讨论导航"><Link href="/bookshelf">← 返回书库</Link><span className="nav-active">书籍讨论</span></nav></header>
   <main className="discussion-main"><h1>书籍讨论</h1>
    {book&&<div className="discussion-book"><div><h2>{book.title}</h2><p>{book.author}</p></div><button className="button secondary" disabled={busy} onClick={()=>setChoose(true)}>换一本书</button></div>}
-   {choose&&user&&<section className="discussion-picker"><BookPicker key={user} onPick={select}/></section>}
+   {choose&&user&&<section className="discussion-picker"><BookPicker key={user} onPick={select} purpose="discussion" disabled={busy}/></section>}
    {book&&data&&!choose&&<div className="discussion-layout">
     <section className="discussion-posts"><h2>这本书的阅读体会</h2>{!data.posts.length&&<p className="empty-copy">还没有人写下体会，你可以留下第一篇。</p>}
      {data.posts.map(post=><article key={post.id} className={`discussion-post ${post.withdrawn?'withdrawn':''}`}>
