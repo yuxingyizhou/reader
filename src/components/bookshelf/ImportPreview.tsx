@@ -14,8 +14,8 @@ export default function ImportPreview({preview,matches,choices,confirmed,onChoic
  function group(action:'new'|'skip',first=false){const next={...choices};preview.items.forEach((i,n)=>{if(!i.issues.length)next[i.rowId]={...next[i.rowId],action:first&&n>=500?'skip':action,targetId:null};});setMarked(new Set());onChoicesChange(next);}
  const invalid=selected.some(i=>i.issues.length||['update','link'].includes(choices[i.rowId]?.action)&&!choices[i.rowId].targetId);
  return <>
-  <h3>确认导入书目</h3><p>电子书 {preview.detected.ebooks} 本；有声书 {preview.detected.albums} 本、文章收藏{preview.detected.articleCollection?' 1 个入口':' 0 个入口'}未导入。</p>
-  <p className="small-copy">只保存所选书目，已有阅读时间和笔记保持关联。外部进度不计入本站琥珀。</p>
+  <h3>确认导入书目</h3>{(preview.detected.albums>0||preview.detected.articleCollection)&&<p>已跳过 {preview.detected.albums} 本有声书{preview.detected.articleCollection?'及文章收藏':''}。</p>}
+  <p className="small-copy">已有阅读时间和笔记保留。{preview.items.some(item=>item.provider==='weread')?'外部进度不补记本站阅读时间。':''}</p>
   {preview.warnings.map(w=><p key={w} className="import-warning">{w}</p>)}
   <div className="import-controls"><button disabled={locked} onClick={()=>group('new')}>全部选为新增</button>{preview.items.length>500&&<button disabled={locked} onClick={()=>group('new',true)}>本次选择前 500 本</button>}<button disabled={locked} onClick={()=>group('skip')}>全部跳过</button></div>
   <div className="import-status-tools"><span role="status">状态编辑：已勾选 {markedRows.length} 本</span><button disabled={locked||!eligible.length} onClick={()=>setMarked(new Set(eligible.map(i=>i.rowId)))}>勾选全部新增</button><button disabled={locked||!markedRows.length} onClick={()=>setMarked(new Set())}>清空勾选</button>

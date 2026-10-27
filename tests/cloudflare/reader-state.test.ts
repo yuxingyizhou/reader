@@ -59,6 +59,16 @@ it('does not turn annotation-only state into recent reading and rejects stale pa
  await sync([operation('annotation',annotation(),0,crypto.randomUUID())]);
  const stale=await state(alice,'&cursor='+encodeURIComponent(page.nextCursor));expect(stale.status).toBe(409);expect((await stale.json() as any).error.code).toBe('READER_STATE_CHANGED');
 });
+it('returns recent cover metadata only from the reader own visible shelf',async()=>{
+ const rpc=async(method:string,args:unknown,cookie=alice)=>{const r=await call('/api/rpc',{method,args},cookie);expect(r.status,await r.clone().text()).toBe(200);return(await r.json() as any).data;};
+ const metadata={title:'阅读同步样书',author:'自制作者',isbn:null,coverUrl:null,intro:null,sourceUrl:null};
+ const own=await rpc('add_shelf_entry',{p_metadata:{...metadata,openLibraryCoverId:15152634},p_status:'reading'});const linked=await rpc('register_shelf_book',{p_entry_id:own.id});expect(linked.id).toBe(bookId);
+ const foreign=await rpc('add_shelf_entry',{p_metadata:{...metadata,openLibraryCoverId:999999},p_status:'reading'},bob);await rpc('register_shelf_book',{p_entry_id:foreign.id},bob);
+ await sync([operation()],alice,{bookId,hash:'c'.repeat(64)});
+ const recent=await(await call('/api/reader/recent')).json() as any;expect(recent.items.find((item:any)=>item.scope.bookId===bookId)?.cover).toEqual({coverUrl:null,openLibraryCoverId:15152634});expect(JSON.stringify(recent)).not.toContain('999999');
+ await rpc('hide_shelf_entry',{p_entry_id:own.id});const hidden=await(await call('/api/reader/recent')).json() as any;expect(hidden.items.find((item:any)=>item.scope.bookId===bookId)?.cover).toBeNull();
+});
+
 it('enforces active annotation and bookmark quotas and cleans account-owned data',async()=>{
  const user=await h.db.prepare("SELECT id FROM user WHERE email='bob@example.com'").first<{id:string}>();
  for(const [table,limit,value] of [['reader_annotations',1000,annotation()],['reader_bookmarks',100,{cfi:point().cfi,sectionHref:'chapter.xhtml',sectionLabel:'第一章',excerpt:'书签'}]] as const){
@@ -80,3 +90,4 @@ it('deletes all reader data with the public book and forbids offline resurrectio
  for(const table of ['reader_progress','reader_annotations','reader_bookmarks','reader_sync_receipts'])expect(await h.db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE book_id=?`).bind(bookId).first('n')).toBe(0);
  expect((await sync([operation()])).status).toBe(404);
 });
+

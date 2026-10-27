@@ -1,0 +1,10 @@
+# Implementation plan
+Use executing-plans inline, one fresh final read-only review. Managed checkout without .git; guarded API upload after verification.
+1. Music dock position helper and pointer/keyboard hook: unit RED clamp/persistence; browser RED drag vs click, reload, resize/orientation, reset; implement scoped dock CSS.
+2. ISBN parser/lookup runner: unit RED checksum, delimiters, dedupe10/13, bounded list, partial failures/retry/cancel; use existing lookup endpoint without changing quotas. ISBN tab in ImportDialog -> existing ImportPreview. Browser verify no insert before confirmation, batch status/edit/dedupe and abort.
+3. Recent cover: server owner-scoped metadata + optional response type; tests RED cross-user boundary and missing cover. Component safe URL/openLibrary cover fallback and image failure browser verification.
+4. Layout/copy audit: reader More and related panels, room gallery equal image/caption geometry, active-room toolbar/header, import/notes/music small panels. Browser geometry assertions at PC and coarse tablet. Preserve reading page geometry and all guards. Investigate clarified legacy annotation issue if requested.
+5. Full unit/type/build, affected reader/music/import/private regressions, one final review and RED→GREEN fixes. Protected branch upload, target Worker success, all static hash and read-only production verification.
+
+## Verification
+Implementation tasks1-4 verified. Unit53files/324tests, typecheck and production build pass. Browser regressions cover bulk ISBN checksum/dedupe/explicit import/quota resume/metadata quality warnings; recent cover ownership and text fallback; dock mouse/touch/keyboard/resize/reset; room caption and primary-action alignment; More panel PC/tablet/night; reader paper geometry/private annotations/draft guards; music QR/source/seek/playlist/navigation/logout; and single ISBN metadata identity/stale response behavior. One fresh final read-only review found one Important warning-loss issue, reproduced RED and fixed GREEN with full suite afterward; no Critical/Minor findings. No dependency/schema/reading-rule change. Final release verification follows.

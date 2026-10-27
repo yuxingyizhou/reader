@@ -1,4 +1,6 @@
 import {ownedReaderBook} from './private-books';
+import {safeCoverUrl} from '../../lib/bookshelf/urls';
+import {coverId} from '../../lib/bookshelf/open-library';
 import {one,read,statement,version} from './db';
 import {write} from './reading';
 import {fail} from './errors';
@@ -22,10 +24,11 @@ export async function readReaderState(db:D1Database,userId:string,scope:ReaderSc
  if((await head(db,userId,scope))?.state_version!==before?.state_version)fail('READER_STATE_CHANGED',409,true);
  return {scope,stateVersion,progress:progress(before),annotations:a.slice(0,100).map(r=>record<AnnotationValue>(r)),bookmarks:b.slice(0,100).map(r=>record<BookmarkValue>(r)),nextCursor:a.length>100||b.length>100?encode({...scope,version:stateVersion,a:a.slice(0,100).at(-1)?.id||page?.a||'',b:b.slice(0,100).at(-1)?.id||page?.b||''}):null};
 }
+function recentCover(value:string|null){try{const metadata=JSON.parse(value||'null');if(!metadata)return null;const url=safeCoverUrl(metadata.coverUrl),id=coverId(metadata.openLibraryCoverId);return url||id?{coverUrl:url,openLibraryCoverId:id}:null;}catch{return null;}}
 export async function readRecentReaderState(db:D1Database,userId:string,cursor:string|null,bookId:string|null=null):Promise<{items:ReaderRecentItem[];nextCursor:string|null}>{
  const after=cursor?decode(cursor):null;if(after&&(!Number.isSafeInteger(after.at)||typeof after.bookId!=='string'||typeof after.hash!=='string'))fail('INVALID_INPUT');
- const rows=await read<Head&{book_id:string;hash:string;title:string;author:string;upload_id:string|null}>(db,{sql:`SELECT p.*,b.title,b.author,(SELECT id FROM reader_uploads u WHERE u.book_id=p.book_id AND u.sha256=p.hash AND u.owner_id=p.user_id AND u.status='ready' ORDER BY created_at DESC,id LIMIT 1) upload_id FROM reader_progress p JOIN books b ON b.id=p.book_id WHERE p.user_id=? AND p.value_json IS NOT NULL ${bookId?'AND p.book_id=?':''} ${after?'AND (p.updated_at<? OR (p.updated_at=? AND (p.book_id>? OR (p.book_id=? AND p.hash>?))))':''} ORDER BY p.updated_at DESC,p.book_id,p.hash LIMIT 13`,params:[userId,...(bookId?[bookId]:[]),...(after?[after.at,after.at,after.bookId,after.bookId,after.hash]:[])]});
- const items=rows.slice(0,12).map(r=>({scope:{bookId:r.book_id,hash:r.hash},title:r.title,author:r.author,position:JSON.parse(r.value_json!) as ReaderPoint,updatedAt:r.updated_at,uploadId:r.upload_id})),last=items.at(-1);
+ const rows=await read<Head&{book_id:string;hash:string;title:string;author:string;upload_id:string|null;cover_metadata:string|null}>(db,{sql:`SELECT p.*,b.title,b.author,(SELECT e.metadata FROM shelf_entries e WHERE e.user_id=p.user_id AND e.book_id=p.book_id AND e.hidden=0 ORDER BY e.added_at DESC,e.id LIMIT 1) cover_metadata,(SELECT id FROM reader_uploads u WHERE u.book_id=p.book_id AND u.sha256=p.hash AND u.owner_id=p.user_id AND u.status='ready' ORDER BY created_at DESC,id LIMIT 1) upload_id FROM reader_progress p JOIN books b ON b.id=p.book_id WHERE p.user_id=? AND p.value_json IS NOT NULL ${bookId?'AND p.book_id=?':''} ${after?'AND (p.updated_at<? OR (p.updated_at=? AND (p.book_id>? OR (p.book_id=? AND p.hash>?))))':''} ORDER BY p.updated_at DESC,p.book_id,p.hash LIMIT 13`,params:[userId,...(bookId?[bookId]:[]),...(after?[after.at,after.at,after.bookId,after.bookId,after.hash]:[])]});
+ const items=rows.slice(0,12).map(r=>({scope:{bookId:r.book_id,hash:r.hash},title:r.title,author:r.author,position:JSON.parse(r.value_json!) as ReaderPoint,updatedAt:r.updated_at,uploadId:r.upload_id,cover:recentCover(r.cover_metadata)})),last=items.at(-1);
  return {items,nextCursor:rows.length>12&&last?encode({at:last.updatedAt,...last.scope}):null};
 }
 async function digest(value:unknown){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value))))].map(v=>v.toString(16).padStart(2,'0')).join('');}

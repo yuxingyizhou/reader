@@ -14,7 +14,9 @@
 - [x]1 RoomPoster assets/component and list regression RED; actual static room screenshots; no initial WebGL.
 - [x]2 BookPicker real row list with busy/empty/error/retry/clear/paging/manual form and keyboard; Vite browser RED→GREEN.
 - [x]3 Inline room preview/picker flow, guarded room switch and explicit success/failure; isolated Worker RED→GREEN.
-- [ ]4 Visual PC/tablet, timing/private/session/Discussion regressions; full tests/build, final review, protected upload and readonly verification.
+- [x]4 Visual PC/tablet, timing/private/session/Discussion regressions; full tests/build, final review, protected upload and readonly verification.
 
 ## Verification and review
 51 files /318 unit tests, typecheck and Cloudflare production build passed. Browser coverage includes row keyboard/search/paging/manual add, invitation metadata retry and full-room reload, pending navigation, full-room draft preservation, takeover, real touch landscape/portrait, Discussion isolation, room/reader mode and private-session guards. Existing reader full controls/tablet annotation/admin/record checks passed. Single final review found three Important issues; all reproduced RED and fixed GREEN. No dependency or schema changes; static assets are actual 1/2/6-room renders under100KB each. Protected branch upload and production comparison follow.
+
+Production delivery verified after repository reconnection/dashboard command correction:43JS/CSS/poster assets match verified local hashes; read-only pages/health/readiness/private unauthenticated access pass.
