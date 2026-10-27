@@ -54,10 +54,10 @@
 .admin-panel .admin-book-section>.small-copy{font-size:12px!important;line-height:1.8;margin:0 0 24px!important}
 .admin-panel .admin-book-section>.field{max-width:600px;font-size:12px;margin:0 0 24px}
 .admin-panel .admin-book-list{grid-template-columns:1fr;gap:0}
-.admin-panel .admin-book-list article{border:0;border-bottom:1px solid #e5e7da;border-radius:0;padding:20px 8px;background:none}
+.admin-panel .admin-book-list article{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:24px;border:0;border-bottom:1px solid #e5e7da;border-radius:0;padding:20px 8px;background:none}
 .admin-panel .admin-book-list article:last-child{border-bottom:0}
-.admin-panel .admin-book-list h3{font-size:20px}
-.admin-panel .admin-book-list button{border:1px solid #d8bcad;border-radius:6px;padding:9px 12px;font-size:12px;background:#fff9f3}
+.admin-panel .admin-book-list h3{font-size:var(--font-title);line-height:1.6}.admin-panel .admin-book-list p{line-height:1.7;overflow-wrap:anywhere}
+.admin-panel .admin-book-list button{justify-self:end;min-height:44px;min-width:96px;margin:0;padding:10px 16px;border:1px solid var(--color-border);border-radius:var(--radius-sm);font-size:var(--font-control);line-height:1.5;background:var(--color-surface);text-decoration:none}.admin-panel .admin-book-list button:hover{border-color:var(--color-danger);background:var(--color-hover)}
 .admin-panel .shared-management{background:#fffdf68c;border:1px solid var(--line);border-radius:12px;padding:26px 28px}
 .shared-management .shared-list-heading{margin:0 0 18px}
 .shared-management .shared-list-heading>button{padding:9px 12px;border:1px solid #dce1d1;border-radius:6px;background:#fafbf4;font-size:12px}
