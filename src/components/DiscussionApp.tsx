@@ -72,7 +72,7 @@ export default function DiscussionApp(){
  const valid=Boolean(body.trim()&&excerpt.trim()&&textLength(body.trim())<=6000&&textLength(excerpt.trim())<=200);
  return <div className="site discussion-site">
   <header className="site-header"><Link className="brand" href="/"><span>朝生暮死<small>ZHAOSHENG MUSI</small></span></Link><nav aria-label="书籍讨论导航"><Link href="/bookshelf">← 返回书库</Link><span className="nav-active">书籍讨论</span></nav></header>
-  <main className="discussion-main"><div className="eyebrow">THOUGHTS BETWEEN THE PAGES</div><h1>读过之后，留下几句话。</h1><p className="discussion-intro">每本书使用独立的随机匿名名称和唯一 ID。私人笔记仍只属于你。</p>
+  <main className="discussion-main"><h1>书籍讨论</h1>
    {book&&<div className="discussion-book"><div><h2>{book.title}</h2><p>{book.author}</p></div><button className="button secondary" disabled={busy} onClick={()=>setChoose(true)}>换一本书</button></div>}
    {choose&&user&&<section className="discussion-picker"><BookPicker key={user} onPick={select}/></section>}
    {book&&data&&!choose&&<div className="discussion-layout">
@@ -87,13 +87,13 @@ export default function DiscussionApp(){
      {more&&<button className="button secondary" disabled={busy} onClick={()=>void load(book,offset+30)}>更早的总结</button>}
     </section>
     <aside className="discussion-compose">
-     {data.identity&&<div className="discussion-identity"><strong>{data.identity.alias}</strong><small className="anonymous-id">匿名 ID：{data.identity.id}</small><p className="small-copy">此身份在这本书中固定，换书后使用另一套。</p></div>}
-     <h2>{edit?'修改我的内容':used<3?'写一篇阅读总结':'后来，又想到了什么？'}</h2><p className="small-copy">总结 {used} / 3 · 后续感想 {data.usage.reflection?1:0} / 1<br/>仅已发表内容占名额，撤下或删除会释放。</p>
+     {data.identity&&<div className="discussion-identity"><strong>{data.identity.alias}</strong><small className="anonymous-id">匿名 ID：{data.identity.id}</small></div>}
+     <h2>{edit?'修改内容':used<3?'阅读总结':'后续感想'}</h2><p className="small-copy">总结 {used} / 3 · 后续感想 {data.usage.reflection?1:0} / 1</p><details className="quota-help"><summary>名额说明</summary><p>仅已发表内容占名额，撤下或删除会释放。</p></details>
      {done&&!edit?<p className="empty-copy">这本书的名额已用完。你可以编辑已有内容，或在私人笔记里继续记录。</p>:<form onSubmit={submit}>
       <label className="compose-label">简介<textarea required aria-label="阅读简介" rows={3} placeholder="为读者写一段简介，显示在讨论列表里。" value={excerpt} disabled={busy} onChange={e=>updateDraft(body,e.target.value)}/></label><small>{textLength(excerpt)} / 200 · 列表最多显示四行</small>
       <div className="compose-toolbar"><span>正文</span><button type="button" disabled={busy} onClick={()=>setPreview(!preview)}>{preview?'继续编辑':'预览排版'}</button></div>
       {preview?<div className="compose-preview"><MarkdownText body={body||'还没有写下正文。'}/></div>:<textarea required rows={10} aria-label="匿名阅读总结" placeholder="写下你的理解和体会…支持 Markdown 标题、列表、引用和代码。" value={body} disabled={busy} onChange={e=>updateDraft(e.target.value,excerpt)}/>}
-      <small>{textLength(body)} / 6000 · 发表后公开可见</small><button className="button primary" disabled={busy||!valid}>{busy?'正在保存…':edit?'保存修改':used<3?'匿名发表总结':'追加一次后续感想'}</button>
+      <small>{textLength(body)} / 6000 · 将以此匿名身份公开发表</small><button className="button primary" disabled={busy||!valid}>{busy?'正在保存…':edit?'保存修改':used<3?'匿名发表总结':'追加一次后续感想'}</button>
       {edit&&<button type="button" disabled={busy} className="text-button" onClick={cancelEdit}>取消编辑</button>}
      </form>}
     </aside>

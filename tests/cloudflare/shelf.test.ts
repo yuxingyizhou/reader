@@ -40,3 +40,12 @@ it('rejects the entire batch on a foreign target and never covers later manual c
  await run('import_shelf_batch',{p_request_id:'update-a',p_rows:update});await run('update_shelf_entry',{p_entry_id:target.id,p_metadata:metadata(0),p_status:'reading'});
  await run('import_shelf_batch',{p_request_id:'update-a',p_rows:update});expect((await run('get_personal_shelf_entry',{p_entry_id:target.id})).status).toBe('reading');
 });
+
+it('searches ISBN in the owned shelf without leaking another account or breaking literal search',async()=>{
+ const mine={...actor,userId:'isbn-search-owner'},other={...actor,userId:'isbn-search-other'};
+ const book=await run('add_shelf_entry',{p_metadata:{...metadata(90),isbn:'9780140328721'},p_status:'reading'},mine);
+ await run('add_shelf_entry',{p_metadata:{...metadata(91),isbn:'9780140328721'},p_status:'want'},other);
+ expect((await run('my_personal_shelf',{p_query:'9780140328721'},mine)).items.map((i:any)=>i.id)).toEqual([book.id]);
+ expect((await run('my_personal_shelf',{p_query:'";DROP TABLE books;--'},mine)).total).toBe(0);
+ expect((await run('my_personal_shelf',{p_query:'真实作者'},mine)).total).toBe(1);
+});

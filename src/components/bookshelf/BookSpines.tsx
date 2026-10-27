@@ -22,7 +22,6 @@ function appearance(id:string):CSSProperties{
 export default function BookSpines({items,onOpen}:{items:ShelfItem[];onOpen:(item:ShelfItem)=>void}){
  if(!items.length)return null;
  return <section className={styles.shelf} aria-label="书脊书架">
-  <div className={styles.caption}><span>本页藏书 · 点击书脊查看详情</span><span>横向浏览 →</span></div>
   <div className={`shelf-spines ${styles.track}`} role="group" aria-label="本页书籍">
    {items.map(item=>{
     const vertical=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(item.title);

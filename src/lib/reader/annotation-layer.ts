@@ -11,12 +11,12 @@ function chapterGeometry(key:object){let cache=layouts.get(key);if(!cache){cache
 export function createAnnotationLayer(context:ReaderDocumentContext){
  const {doc,pageElement,frame,pageWidth,pageHeight}=context,cache=chapterGeometry(context.layoutKey||doc),layer=document.createElement('div');
  layer.className='reader-annotation-layer';layer.setAttribute('aria-hidden','true');layer.style.cssText=`position:absolute;left:0;top:0;width:${pageWidth}px;height:${pageHeight}px;pointer-events:none;overflow:hidden;z-index:2;contain:strict`;
- pageElement.appendChild(layer);let disposed=false,scheduled=0,stamp='',items:ReaderRecord<AnnotationValue>[]=[],pieces:Piece[]=[];
+ pageElement.appendChild(layer);let disposed=false,scheduled=0,needsLayout=false,stamp='',items:ReaderRecord<AnnotationValue>[]=[],pieces:Piece[]=[];
  function draw(){
-  if(disposed)return;pieces=[];layer.replaceChildren();const nodes=document.createDocumentFragment(),offsetX=frame.offsetLeft,offsetY=frame.offsetTop,shift=context.pageIndex*pageWidth;
+  if(disposed)return;needsLayout=false;pieces=[];layer.replaceChildren();const nodes=document.createDocumentFragment(),offsetX=frame.offsetLeft,offsetY=frame.offsetTop,shift=context.pageIndex*pageWidth;
   for(const item of items){const mark=item.value;if(item.deleted||!mark||mark.sectionHref!==context.sectionHref)continue;
    const key=JSON.stringify([mark.cfi,mark.quote,mark.prefix,mark.suffix]);let rects=cache.anchors.get(key);
-   if(!rects){const range=resolveReaderAnchor(context,mark);rects=range?[...range.getClientRects()].map(r=>({left:r.left+shift,right:r.right+shift,top:r.top,bottom:r.bottom})):[];if(cache.anchors.size>=1000)cache.anchors.delete(cache.anchors.keys().next().value!);cache.anchors.set(key,rects);}
+   if(!rects){const range=resolveReaderAnchor(context,mark);rects=range?[...range.getClientRects()].map(r=>({left:r.left+shift,right:r.right+shift,top:r.top,bottom:r.bottom})):[];if(cache.anchors.size>=1000)cache.anchors.delete(cache.anchors.keys().next().value!);if(rects.length)cache.anchors.set(key,rects);else if(range)needsLayout=true;}
    const seen=new Set<string>();
    for(const rect of rects){
     const x=Math.max(0,rect.left-shift+offsetX),y=Math.max(0,rect.top+offsetY),right=Math.min(pageWidth,rect.right-shift+offsetX),bottom=Math.min(pageHeight,rect.bottom+offsetY);if(right<=x||bottom<=y)continue;
@@ -27,11 +27,12 @@ export function createAnnotationLayer(context:ReaderDocumentContext){
   }layer.appendChild(nodes);
  }
  const refresh=()=>{stamp='';if(!disposed&&!scheduled)scheduled=requestAnimationFrame(()=>{scheduled=0;draw();});};
+ const observer=new ResizeObserver(()=>{if(needsLayout&&frame.offsetWidth&&frame.offsetHeight)refresh();});observer.observe(frame);
  const invalidate=()=>{cache.anchors.clear();for(const notify of cache.refresh)notify();};cache.refresh.add(refresh);
  const images=[...doc.images];for(const image of images)if(!image.complete)image.addEventListener('load',invalidate);if(doc.fonts.status!=='loaded')void doc.fonts.ready.then(()=>{if(!disposed)invalidate();});
  return {
   update(next:ReaderRecord<AnnotationValue>[]){const relevant=next.filter(item=>!item.deleted&&item.value?.sectionHref===context.sectionHref),version=JSON.stringify(relevant.map(item=>[item.id,item.revision,item.updatedAt,item.value?.mark,item.value?.color,item.value?.cfi]));if(version===stamp)return;stamp=version;items=relevant;draw();},
   hitTest(x:number,y:number){return pieces.filter(p=>x+frame.offsetLeft>=p.x&&x+frame.offsetLeft<=p.x+p.width&&y+frame.offsetTop>=p.y&&y+frame.offsetTop<=p.y+p.height).sort((a,b)=>a.weight-b.weight||a.id.localeCompare(b.id))[0]?.id||null;},
-  dispose(){if(disposed)return;disposed=true;cancelAnimationFrame(scheduled);cache.refresh.delete(refresh);for(const image of images)image.removeEventListener('load',invalidate);items=[];pieces=[];layer.remove();}
+  dispose(){if(disposed)return;disposed=true;observer.disconnect();cancelAnimationFrame(scheduled);cache.refresh.delete(refresh);for(const image of images)image.removeEventListener('load',invalidate);items=[];pieces=[];layer.remove();}
  };
 }
