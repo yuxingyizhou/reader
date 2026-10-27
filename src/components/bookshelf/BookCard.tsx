@@ -1,12 +1,12 @@
 'use client';
 import {useEffect,useRef,useState,type PointerEvent} from 'react';
 import {BookOpen} from 'lucide-react';
-import {safeCoverUrl} from '@/lib/bookshelf/urls';
-import {openLibraryCoverUrl,type OpenLibraryFields} from '@/lib/bookshelf/open-library';
+import {coverImageUrl,type StoredCover} from '@/lib/bookshelf/cover-image';
+import {type OpenLibraryFields} from '@/lib/bookshelf/open-library';
 import type {ShelfItem} from '@/lib/bookshelf/types';
 export const statusLabel={want:'想读',reading:'在读',read:'已读'};
-export function Cover({item,size='L'}:{item:Pick<ShelfItem,'title'|'author'|'coverUrl'>&Partial<Pick<ShelfItem,'status'>>&OpenLibraryFields;size?:'M'|'L'}){
- const [failed,setFailed]=useState(false),url=openLibraryCoverUrl(item,size)||safeCoverUrl(item.coverUrl);
+export function Cover({item,size='L'}:{item:Pick<ShelfItem,'title'|'author'|'coverUrl'>&Partial<Pick<ShelfItem,'status'>>&OpenLibraryFields&StoredCover;size?:'M'|'L'}){
+ const [failed,setFailed]=useState(false),url=coverImageUrl(item,size);
  const cover=useRef<HTMLDivElement>(null),frame=useRef<number|null>(null);
  function reset(){
   if(frame.current!==null){cancelAnimationFrame(frame.current);frame.current=null;}

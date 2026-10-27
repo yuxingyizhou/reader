@@ -65,7 +65,7 @@ it('returns recent cover metadata only from the reader own visible shelf',async(
  const own=await rpc('add_shelf_entry',{p_metadata:{...metadata,openLibraryCoverId:15152634},p_status:'reading'});const linked=await rpc('register_shelf_book',{p_entry_id:own.id});expect(linked.id).toBe(bookId);
  const foreign=await rpc('add_shelf_entry',{p_metadata:{...metadata,openLibraryCoverId:999999},p_status:'reading'},bob);await rpc('register_shelf_book',{p_entry_id:foreign.id},bob);
  await sync([operation()],alice,{bookId,hash:'c'.repeat(64)});
- const recent=await(await call('/api/reader/recent')).json() as any;expect(recent.items.find((item:any)=>item.scope.bookId===bookId)?.cover).toEqual({coverUrl:null,openLibraryCoverId:15152634});expect(JSON.stringify(recent)).not.toContain('999999');
+ const recent=await(await call('/api/reader/recent')).json() as any;expect(recent.items.find((item:any)=>item.scope.bookId===bookId)?.cover).toEqual({coverUrl:null,openLibraryCoverId:15152634,localCoverUrl:`/api/book-covers/entries/${own.id}?v=1`});expect(JSON.stringify(recent)).not.toContain('999999');
  await rpc('hide_shelf_entry',{p_entry_id:own.id});const hidden=await(await call('/api/reader/recent')).json() as any;expect(hidden.items.find((item:any)=>item.scope.bookId===bookId)?.cover).toBeNull();
 });
 

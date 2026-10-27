@@ -1,16 +1,17 @@
 'use client';
 import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {BookOpen,Files,KeyRound,LockKeyhole,RefreshCw,Trash2,Users} from 'lucide-react';
+import {BookOpen,Files,Images,KeyRound,LockKeyhole,RefreshCw,Trash2,Users} from 'lucide-react';
 import {apiFetch,getSession,subscribeIdentity} from '@/lib/auth-client';
 import AdminBooks from './AdminBooks';
+import AdminCovers from './AdminCovers';
 import AdminDeleteConfirm from './AdminDeleteConfirm';
 import SharedUploads from './reader/SharedUploads';
 import Dialog from './bookshelf/Dialog';
 
 type User={id:string;email:string;name:string;role:string;disabled:boolean|number};
-type Tab='users'|'books'|'files';
-const tabs=[{id:'users' as const,label:'账号',icon:Users},{id:'books' as const,label:'书目',icon:BookOpen},{id:'files' as const,label:'EPUB 文件',icon:Files}];
+type Tab='users'|'books'|'files'|'covers';
+const tabs=[{id:'users' as const,label:'账号',icon:Users},{id:'books' as const,label:'书目',icon:BookOpen},{id:'files' as const,label:'EPUB 文件',icon:Files},{id:'covers' as const,label:'封面',icon:Images}];
 export default function AdminUsers(){
  const [allowed,setAllowed]=useState(false),[checking,setChecking]=useState(true),[tab,setTab]=useState<Tab>('users');
  const [users,setUsers]=useState<User[]>([]),[page,setPage]=useState(1),[total,setTotal]=useState(0),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
@@ -67,6 +68,7 @@ export default function AdminUsers(){
     </section><section role="tabpanel" id="admin-panel-files" aria-labelledby="admin-tab-files" hidden={tab!=='files'} className="admin-panel">
      {tab==='files'&&<SharedUploads management/>}
     </section>
+    <section role="tabpanel" id="admin-panel-covers" aria-labelledby="admin-tab-covers" hidden={tab!=='covers'} className="admin-panel">{tab==='covers'&&<AdminCovers/>}</section>
     {target&&<Dialog label="重置账号密码" className="admin-form-dialog" onClose={()=>{if(!busy){setTarget(null);setPassword('');setError('');}}}><h2>重置密码</h2><p className="admin-dialog-target">{target.name}<small>{target.email}</small></p><form onSubmit={reset}><label className="field">新密码<input autoFocus type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={password} disabled={busy} onChange={event=>setPassword(event.target.value)}/></label><p className="admin-field-help">至少 12 位。原密码会在保存后失效。</p>{error&&<p role="alert" className="admin-error">{error}</p>}<div className="admin-delete-actions"><button type="button" className="button secondary" disabled={busy} onClick={()=>{setTarget(null);setPassword('');setError('');}}>取消</button><button className="button primary" disabled={busy}>{busy?'保存中…':'保存新密码'}</button></div></form></Dialog>}
     {changing&&<Dialog label={changing.disabled?'恢复读者账号':'停用读者账号'} className="admin-form-dialog" onClose={()=>{if(!busy){setChanging(null);setError('');}}}><h2>{changing.disabled?'恢复这个账号？':'暂时停用这个账号？'}</h2><p className="admin-dialog-target">{changing.name}<small>{changing.email}</small></p><p className="admin-dialog-copy">{changing.disabled?'恢复后，读者可以重新登录。':'停用后，读者将无法登录。已有书架和阅读记录保留，之后可以恢复。'}</p>{error&&<p role="alert" className="admin-error">{error}</p>}<div className="admin-delete-actions"><button className="button secondary" disabled={busy} onClick={()=>{setChanging(null);setError('');}}>取消</button><button className="button primary" disabled={busy} onClick={()=>void toggle()}>{busy?'保存中…':changing.disabled?'确认恢复':'确认停用'}</button></div></Dialog>}
     {removing&&<AdminDeleteConfirm key={removing.id} kind="user" label={removing.name} confirmation={removing.email} onClose={()=>setRemoving(null)} onDelete={()=>remove(removing)}/>}

@@ -3,6 +3,7 @@ import {json,fail,errorResponse} from './errors';
 import {authRuntime,coordinator} from './auth';
 import {ready,configuredEnv} from './health';
 import {assertOrigin} from './security';
+import {routeBookCovers} from './book-covers/router';
 import {routeReaderFiles} from './reader-files';
 import {routeReaderState} from './reader-state';
 import {routeMusic} from './music/router';
@@ -15,6 +16,7 @@ export async function route(request:Request,env:Env):Promise<Response>{try{
  if(path==='/api/healthz'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);return json({status:'ok'});}
  if(path==='/api/readyz'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);return await ready(env);}
  if(!configuredEnv(env))fail('UNCONFIGURED',503);
+ if(path.startsWith('/api/book-covers/')||path==='/api/admin/covers'||path.startsWith('/api/admin/covers/'))return await routeBookCovers(request,env);
  if(['/api/reader/state','/api/reader/sync','/api/reader/recent'].includes(path))return await routeReaderState(request,env);
  if(path.startsWith('/api/reader/'))return await routeReaderFiles(request,env);
  if(path.startsWith('/api/music/netease/'))return await routeMusic(request,env);

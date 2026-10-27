@@ -9,7 +9,7 @@ export async function startLocalCloudflare(){
  const env={...process.env,XDG_CONFIG_HOME:resolve(root,'config'),WRANGLER_LOG_PATH:resolve(root,'logs'),WRANGLER_REGISTRY_PATH:resolve(root,'registry'),WRANGLER_SEND_METRICS:'false'};
  const migration=spawnSync(process.execPath,[bin,'d1','migrations','apply','DB','--local','--config',file,'--persist-to',persist],{encoding:'utf8',env:{...env,CI:'true'}});await writeFile(resolve(root,'migrations.log'),migration.stdout+ migration.stderr);if(migration.status)throw Error('Isolated migrations failed.');
  const child=spawn(process.execPath,[bin,'dev','--config',file,'--port','3121','--persist-to',persist],{stdio:['ignore','pipe','pipe'],env:{...env,BROWSER:'none'}});let logs='';child.stdout.on('data',d=>logs+=String(d));child.stderr.on('data',d=>logs+=String(d));
- const stop=async()=>{child.kill();await writeFile(resolve(root,'worker.log'),logs);};
- for(let n=0;n<100;n++){try{const r=await fetch('http://localhost:3121/api/readyz',{signal:AbortSignal.timeout(1000)});if(r.ok)return {base:'http://localhost:3121',root,config:file,persist,stop};}catch{}await new Promise(r=>setTimeout(r,200));}
+ const stop=async()=>{if(child.exitCode===null)await new Promise(done=>{const timer=setTimeout(done,3000);child.once('exit',()=>{clearTimeout(timer);done();});child.kill();});await writeFile(resolve(root,'worker.log'),logs);};
+ for(let n=0;n<100;n++){try{const r=await fetch('http://localhost:3121/api/readyz',{signal:AbortSignal.timeout(1000)});if(r.ok&&/Ready on http:\/\/(?:127\.0\.0\.1|localhost):3121/.test(logs))return {base:'http://localhost:3121',root,config:file,persist,stop};}catch{}await new Promise(r=>setTimeout(r,200));}
  await stop();throw Error('Isolated Worker failed to start.');
 }
