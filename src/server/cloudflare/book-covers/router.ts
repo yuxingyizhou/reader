@@ -29,7 +29,7 @@ export async function routeBookCovers(request:Request,env:Env){
   const from="FROM book_covers c JOIN shelf_entries e ON e.id=c.entry_id LEFT JOIN profiles p ON p.id=e.user_id WHERE instr(lower(json_extract(e.metadata,'$.title')||' '||json_extract(e.metadata,'$.author')),?)>0";
   const total=(await one<{n:number}>(env.DB,'SELECT COUNT(*) n '+from,[query]))!.n,pages=Math.max(1,Math.ceil(total/20)),page=Math.min(requested,pages);
   const rows=await read<CoverRow&{title:string;author:string;owner:string|null}>(env.DB,{sql:"SELECT c.*,json_extract(e.metadata,'$.title') title,json_extract(e.metadata,'$.author') author,p.nickname owner "+from+' ORDER BY title,author,e.id LIMIT 20 OFFSET ?',params:[query,(page-1)*20]});
-  return json({items:rows.map(r=>({id:r.entry_id,title:r.title,author:r.author,owner:r.owner||'读者',state:r.state,bytes:r.bytes,savedAt:r.saved_at,imageUrl:r.state==='ready'?localCoverUrl(r.entry_id,r.state,r.generation):null})),total,page,pages,stats:await coverStats(env)});
+  return json({items:rows.map(r=>({id:r.entry_id,title:r.title,author:r.author,owner:r.owner||'读者',state:r.state,errorCode:r.last_error,bytes:r.bytes,savedAt:r.saved_at,imageUrl:r.state==='ready'?localCoverUrl(r.entry_id,r.state,r.generation):null})),total,page,pages,stats:await coverStats(env)});
  }
  if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);
  const input=await body<{action?:unknown;confirmation?:unknown}>(request,2048);

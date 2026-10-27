@@ -6,6 +6,7 @@ import {openLibraryCoverUrl} from '../../../lib/bookshelf/open-library';
 import {safeCoverUrl} from '../../../lib/bookshelf/urls';
 import {validIsbn} from '../../../lib/bookshelf/normalize';
 import {downloadCover} from './download';
+import {coverFailureCode,type CoverFailureStage} from '../../../lib/bookshelf/cover-errors';
 
 export type CoverState='queued'|'saving'|'ready'|'failed'|'deleted'|'missing';
 export type CoverRow={entry_id:string;source_json:string;resolved_source:string|null;state:CoverState;generation:number;object_key:string|null;mime:string|null;bytes:number;attempts:number;retry_at:number;updated_at:number;saved_at:number|null;last_error:string|null};
@@ -17,20 +18,23 @@ export async function saveCover(env:Env,id:string,options:Options={}):Promise<Co
  const current=await row(env,id),now=Date.now();if(!current)fail('NOT_FOUND',404);
  if(current.state==='ready'||current.state==='deleted'||current.state==='missing'||current.state==='saving'&&current.retry_at>now||current.state==='failed'&&(current.attempts>=3||current.retry_at>now))return current.state;
  const key=`covers/${id}/${crypto.randomUUID()}`;
- const claim=await env.DB.prepare("UPDATE book_covers SET state='saving',object_key=?,generation=generation+1,attempts=attempts+1,retry_at=?,updated_at=? WHERE entry_id=? AND generation=? AND state=?").bind(key,now+60000,now,id,current.generation,current.state).run();
+ const claim=await env.DB.prepare("UPDATE book_covers SET state='saving',object_key=?,generation=generation+1,attempts=attempts+1,retry_at=?,updated_at=? WHERE entry_id=? AND generation=? AND state=?").bind(key,now+90000,now,id,current.generation,current.state).run();
  if(!claim.meta.changes)return (await row(env,id))?.state||'missing';
  const generation=current.generation+1;
+ let stage:CoverFailureStage='lookup';
  try{
   const metadata=JSON.parse(current.source_json),direct=openLibraryCoverUrl(metadata)||safeCoverUrl(metadata.coverUrl);
   let source=direct||current.resolved_source;
   if(!source&&validIsbn(metadata.isbn||''))source=await (options.lookup||(async(isbn:string)=>{const result=await lookupOpenLibrary(env,isbn);return result.found?openLibraryCoverUrl(result):null;}))(metadata.isbn);
   if(!source){await env.DB.prepare("UPDATE book_covers SET state='missing',object_key=NULL,last_error='COVER_NOT_FOUND',updated_at=? WHERE entry_id=? AND generation=? AND state='saving'").bind(Date.now(),id,generation).run();return 'missing';}
-  const image=await downloadCover(source,options.fetcher);
+  stage='download';const image=await downloadCover(source,options.fetcher);
+  stage='storage';
   await env.READER_FILES.put(key,image.bytes,{httpMetadata:{contentType:image.mime}});
+  stage='registry';
   const publish=await env.DB.prepare("UPDATE book_covers SET state='ready',resolved_source=?,mime=?,bytes=?,saved_at=?,updated_at=?,last_error=NULL,retry_at=0 WHERE entry_id=? AND generation=? AND state='saving' AND object_key=?").bind(source,image.mime,image.bytes.length,Date.now(),Date.now(),id,generation,key).run();
   if(!publish.meta.changes)await cleanup(env,key);
- }catch{
-  await env.DB.prepare("UPDATE book_covers SET state='failed',object_key=NULL,last_error='COVER_DOWNLOAD_FAILED',updated_at=?,retry_at=? WHERE entry_id=? AND generation=? AND state='saving'").bind(Date.now(),Date.now()+Math.min(3600000,60000*2**current.attempts),id,generation).run();
+ }catch(error){
+  await env.DB.prepare("UPDATE book_covers SET state='failed',object_key=NULL,last_error=?,updated_at=?,retry_at=? WHERE entry_id=? AND generation=? AND state='saving'").bind(coverFailureCode(error,stage),Date.now(),Date.now()+Math.min(3600000,60000*2**current.attempts),id,generation).run();
   await cleanup(env,key);
  }
  return (await row(env,id))?.state||'missing';

@@ -1,0 +1,3 @@
+import {expect,it} from 'vitest';
+import {coverFailureCode,coverErrorText} from '../src/lib/bookshelf/cover-errors';
+it('keeps only safe error codes and gives a distinct useful explanation',()=>{expect(coverFailureCode({code:'COVER_HTTP_403'},'download')).toBe('COVER_HTTP_403');expect(coverFailureCode(new DOMException('signed URL must not escape','TimeoutError'),'download')).toBe('COVER_TIMEOUT');expect(coverFailureCode(new Error('secret=do-not-show'),'storage')).toBe('COVER_STORAGE_FAILED');expect(coverErrorText('COVER_HTTP_403')).toContain('403');expect(coverErrorText('COVER_TIMEOUT')).toContain('超时');expect(coverErrorText('COVER_STORAGE_FAILED')).toContain('存储');expect(coverErrorText('https://private.invalid/?sign=secret')).not.toContain('secret');});
