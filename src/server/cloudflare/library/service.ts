@@ -1,0 +1,32 @@
+import type {Actor,Statement} from '../protocol';
+import {one,read,statement,version} from '../db';
+import {write} from '../reading';
+import {registered} from '../reader-file-state';
+import {fail} from '../errors';
+import {rateStatement} from '../rate-limits';
+import {canonical} from '../receipts';
+import {record,text} from './validation';
+import {overview,profile,profileChange} from './insights';
+import {getDetails,detailsStatement} from './metadata';
+import {contentList,contentChange,contentRow} from './content-items';
+import {publication,previewPublication,publicationChange} from './publications';
+export async function libraryRead(db:D1Database,actor:Actor,action:string,args:Record<string,unknown>):Promise<unknown>{registered(actor);
+ if(action==='overview')return overview(db,actor);
+ if(action==='details')return getDetails(db,actor,String(args.id));
+ if(action==='content')return contentList(db,actor,args);
+ if(action==='profile')return profile(db,actor);
+ if(action==='publication')return publication(db,actor);
+ if(action==='publication.preview')return previewPublication(db,actor,args);
+ if(action==='export')return {version:1,books:(await overview(db,actor)).books,content:(await read<Record<string,unknown>>(db,{sql:'SELECT * FROM library_content_items WHERE owner_id=? ORDER BY saved_at DESC,id',params:[actor.userId]})).map(contentRow),profile:await profile(db,actor)};
+ fail('NOT_FOUND',404);
+}
+export async function libraryMutate(db:D1Database,actor:Actor,action:string,id:string,input:unknown,now:number,enforceSession=false):Promise<unknown>{registered(actor);const base=await version(db,'business'),v=record(input),statements:Statement[]=[];
+ if(enforceSession)statements.push(statement('INSERT INTO library_write_auth(owner_id,session_id,checked_at) VALUES(?,?,?)',actor.userId,actor.sessionId,now),statement('DELETE FROM library_write_auth WHERE owner_id=? AND session_id=?',actor.userId,actor.sessionId));
+ if(action==='annual-reserve'){await write(db,[...statements,await rateStatement(db,`library-annual:${actor.userId}`,3,now)],base);return {ok:true};}
+ let receiptId:string|null=null,payload:string|null=null;
+ if(action==='content.create'){receiptId=text(v.requestId,100,false)!;payload=canonical(v);const receipt=await one<{payload:string;result:string}>(db,'SELECT payload,result FROM library_receipts WHERE owner_id=? AND request_id=?',[actor.userId,receiptId]);if(receipt){if(receipt.payload!==payload)fail('SEQ_CONFLICT',409);return JSON.parse(receipt.result);}}
+ const changed=action==='details'?await detailsStatement(db,actor,id,v,now):action.startsWith('content.')?await contentChange(db,actor,action,id,v,now):action==='profile'?await profileChange(db,actor,v):action.startsWith('publication.')?await publicationChange(db,actor,action,v,now):null;
+ if(!changed)fail('NOT_FOUND',404);statements.push(await rateStatement(db,`library-write:${actor.userId}`,120,now),changed.statement);
+ if(receiptId)statements.push(statement('INSERT INTO library_receipts(owner_id,request_id,payload,result) VALUES(?,?,?,?)',actor.userId,receiptId,payload,JSON.stringify(changed.result)));
+ await write(db,statements,base);return changed.result;
+}

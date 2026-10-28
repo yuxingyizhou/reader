@@ -1,3 +1,4 @@
+import {validateImportDetails} from './library/import-details';
 import {localCoverUrl} from '../../lib/bookshelf/cover-image';
 import type {Actor} from './protocol';
 import type {ShelfMetadata,ShelfItem,ShelfSource,ShelfStatus,ImportCandidate} from '../../lib/bookshelf/types';
@@ -26,14 +27,14 @@ export function shelfIdentity(m:ShelfMetadata){return JSON.stringify([m.title.to
 export function statusInput(value:unknown):ShelfStatus{if(!['want','reading','read'].includes(String(value)))fail('INVALID_INPUT');return value as ShelfStatus;}
 export function candidateInput(value:unknown):ImportCandidate{
  if(!value||typeof value!=='object'||Array.isArray(value))fail('INVALID_INPUT');const v=value as Record<string,unknown>;
- if(Object.keys(v).some(k=>![...metadataKeys,'rowId','provider','externalId','status','externalReadAt','externalProgress','sourcePrivate','issues'].includes(k)))fail('INVALID_INPUT');
+ if(Object.keys(v).some(k=>![...metadataKeys,'rowId','provider','externalId','status','externalReadAt','externalProgress','sourcePrivate','issues','libraryDetails'].includes(k)))fail('INVALID_INPUT');
  if(typeof v.rowId!=='string'||!v.rowId||v.rowId.length>200||typeof v.externalId!=='string'||!v.externalId||v.externalId.length>200||!SOURCES.includes(v.provider as ShelfSource))fail('INVALID_INPUT');
  const m=metadataInput(Object.fromEntries(metadataKeys.filter(k=>k in v).map(k=>[k,v[k]??null])));
  if(v.status!==null&&v.status!==undefined)statusInput(v.status);
  if(v.externalProgress!==null&&v.externalProgress!==undefined&&(typeof v.externalProgress!=='number'||!Number.isFinite(v.externalProgress)||v.externalProgress<0||v.externalProgress>100))fail('INVALID_INPUT');
  if(v.externalReadAt!==null&&v.externalReadAt!==undefined&&(typeof v.externalReadAt!=='string'||!Number.isFinite(Date.parse(v.externalReadAt))))fail('INVALID_INPUT');
  if(typeof v.sourcePrivate!=='boolean')fail('INVALID_INPUT');
- const c=normalizeCandidate({...v,...m},v.provider as ShelfSource,0);if(c.issues.length)fail('INVALID_INPUT');return {...c,rowId:v.rowId};
+ const c=normalizeCandidate({...v,...m},v.provider as ShelfSource,0);if(c.issues.length)fail('INVALID_INPUT');return {...c,rowId:v.rowId,...(v.libraryDetails!==undefined?{libraryDetails:validateImportDetails(v.libraryDetails)}:{})};
 }
 export type ShelfRow={cover_state?:string;cover_generation?:number;private_book?:number;id:string;user_id:string;book_id:string|null;metadata:string;identity_key:string;status:ShelfStatus;source:ShelfSource;hidden:number;added_at:number;external_read_at:number|null;seconds:number;amber:number|null;last_read:number|null;external_progress:number|null;external_seconds?:number;external_amber?:number|null};
 export const SHELF_SELECT="SELECT e.*,(SELECT state FROM book_covers WHERE entry_id=e.id) AS cover_state,(SELECT generation FROM book_covers WHERE entry_id=e.id) AS cover_generation,EXISTS(SELECT 1 FROM private_books p WHERE p.book_id=e.book_id) AS private_book,COALESCE(t.seconds,0) AS seconds,a.created_at AS amber,(SELECT MAX(started_at) FROM reading_visits WHERE user_id=e.user_id AND book_id=e.book_id AND seconds>=600) AS last_read,(SELECT MAX(COALESCE(p.progress,s.external_progress)) FROM shelf_sources s LEFT JOIN weread_book_progress p ON p.user_id=s.user_id AND p.external_id=s.external_id AND s.provider='weread' WHERE s.entry_id=e.id AND s.user_id=e.user_id) AS external_progress,(SELECT COALESCE(MAX(seconds),0) FROM weread_book_progress WHERE user_id=e.user_id AND entry_id=e.id) AS external_seconds,(SELECT MIN(amber_at) FROM weread_book_progress WHERE user_id=e.user_id AND entry_id=e.id AND seconds>=18000) AS external_amber FROM shelf_entries e LEFT JOIN book_totals t ON t.user_id=e.user_id AND t.book_id=e.book_id LEFT JOIN ambers a ON a.user_id=e.user_id AND a.book_id=e.book_id";

@@ -1,3 +1,6 @@
+import {detailsRow} from './library/metadata';
+import {validateImportDetails} from './library/import-details';
+import type {LibraryDetails} from '../../lib/library/models';
 import type {Actor,ApiRequest,Statement} from './protocol';
 import type {ImportBatchRow,ImportBatchResult,ImportMatch,ShelfItem,ShelfMetadata} from '../../lib/bookshelf/types';
 import {IMPORT_LIMITS,planImportBatch} from './import-limits';
@@ -26,6 +29,7 @@ export async function executeShelfImport(db:D1Database,actor:Actor,input:ApiRequ
  if(receipt){if(receipt.payload_hash!==payloadHash)fail('SEQ_CONFLICT',409);return JSON.parse(receipt.response) as ImportBatchResult;}
  type Planned={id:string;metadata:ShelfMetadata;identity:string;status:string;source:string;addedAt:number;externalReadAt:number|null};
  type PlannedSource={provider:string;externalId:string;entryId:string;progress:number|null;private:number};
+ const detailRows=await read<Record<string,unknown>>(db,{sql:'SELECT * FROM library_entry_details WHERE owner_id=?',params:[actor.userId]}),detailMap=new Map(detailRows.map(r=>[String(r.entry_id),detailsRow(r)])),detailChanges:(LibraryDetails&{id:string})[]=[];
  const additions:Planned[]=[],updates:Planned[]=[],newSources:PlannedSource[]=[],updatedSources:PlannedSource[]=[],items:ShelfItem[]=[];let skipped=0;
  const seenRows=new Set<string>();
  for(const value of a.p_rows){
@@ -45,6 +49,7 @@ export async function executeShelfImport(db:D1Database,actor:Actor,input:ApiRequ
     target={...target,metadata:JSON.stringify(metadata),identity_key:planned.identity,external_read_at:planned.externalReadAt,external_progress:c.externalProgress};entries[entries.findIndex(e=>e.id===id)]=target;
    }else skipped++;
   }
+  const incoming=(c as typeof c&{libraryDetails?:unknown}).libraryDetails;if(incoming!==undefined&&['new','update'].includes(choice.action)){const previous=detailMap.get(id)||detailsRow(null),next={...previous,...validateImportDetails(incoming),revision:previous.revision+1,updatedAt:now};detailMap.set(id,next);detailChanges.push({...next,id});}
   const source={provider:c.provider,externalId:c.externalId,entryId:id,progress:c.externalProgress,private:c.sourcePrivate?1:0};(choice.action==='update'?updatedSources:newSources).push(source);
   if(!bound)sources.push({provider:c.provider,external_id:c.externalId,entry_id:id});items.push(shelfItem(target));
  }
@@ -55,6 +60,7 @@ export async function executeShelfImport(db:D1Database,actor:Actor,input:ApiRequ
   if(new Set(updates.map(u=>u.id)).size!==updates.length)fail('INVALID_INPUT');
   statements.push(statement("UPDATE shelf_entries SET metadata=(SELECT json_extract(value,'$.metadata') FROM json_each(?) WHERE json_extract(value,'$.id')=shelf_entries.id),identity_key=(SELECT json_extract(value,'$.identity') FROM json_each(?) WHERE json_extract(value,'$.id')=shelf_entries.id),external_read_at=(SELECT json_extract(value,'$.externalReadAt') FROM json_each(?) WHERE json_extract(value,'$.id')=shelf_entries.id) WHERE user_id=? AND id IN (SELECT json_extract(value,'$.id') FROM json_each(?))",JSON.stringify(updates),JSON.stringify(updates),JSON.stringify(updates),actor.userId,JSON.stringify(updates)));
  }
+ if(detailChanges.length)statements.push(statement("INSERT INTO library_entry_details(entry_id,owner_id,rating,pages,publication_year,completed_date,started_date,category,tags_json,revision,updated_at) SELECT json_extract(value,'$.id'),?,json_extract(value,'$.rating'),json_extract(value,'$.pages'),json_extract(value,'$.publicationYear'),json_extract(value,'$.completedDate'),json_extract(value,'$.startedDate'),json_extract(value,'$.category'),json_extract(value,'$.tags'),json_extract(value,'$.revision'),? FROM json_each(?) WHERE true ON CONFLICT(entry_id) DO UPDATE SET rating=excluded.rating,pages=excluded.pages,publication_year=excluded.publication_year,completed_date=excluded.completed_date,started_date=excluded.started_date,category=excluded.category,tags_json=excluded.tags_json,revision=excluded.revision,updated_at=excluded.updated_at",actor.userId,now,JSON.stringify(detailChanges)));
  const sourceSql="INSERT INTO shelf_sources(user_id,provider,external_id,entry_id,external_progress,source_private) SELECT ?,json_extract(value,'$.provider'),json_extract(value,'$.externalId'),json_extract(value,'$.entryId'),json_extract(value,'$.progress'),json_extract(value,'$.private') FROM json_each(?) WHERE true";
  if(newSources.length)statements.push(statement(`${sourceSql} ON CONFLICT(user_id,provider,external_id) DO NOTHING`,actor.userId,JSON.stringify(newSources)));
  if(updatedSources.length)statements.push(statement(`${sourceSql} ON CONFLICT(user_id,provider,external_id) DO UPDATE SET external_progress=excluded.external_progress,source_private=excluded.source_private`,actor.userId,JSON.stringify(updatedSources)));

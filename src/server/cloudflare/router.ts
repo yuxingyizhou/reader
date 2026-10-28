@@ -1,3 +1,4 @@
+import {routeLibrary} from './library/router';
 import type {Env} from './env';
 import {json,fail,errorResponse} from './errors';
 import {authRuntime,coordinator} from './auth';
@@ -12,10 +13,11 @@ export async function route(request:Request,env:Env):Promise<Response>{try{
  const headers=new Headers(request.headers);for(const key of ['authorization','forwarded','x-forwarded-for','x-forwarded-host','x-forwarded-proto','x-real-ip','x-user-id','x-role'])headers.delete(key);
  request=new Request(request,{headers});
  const path=new URL(request.url).pathname;
- if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
+ if(!path.startsWith('/api/')){const response=await env.ASSETS.fetch(request);if(!['/shelf-public','/shelf-public/'].includes(path))return response;const result=new Response(response.body,response);result.headers.delete('x-frame-options');const csp=(result.headers.get('content-security-policy')||'').split(';').filter(s=>!s.trim().startsWith('frame-ancestors')).join(';');result.headers.set('content-security-policy',`${csp}; frame-ancestors *`);return result;}
  if(path==='/api/healthz'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);return json({status:'ok'});}
  if(path==='/api/readyz'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);return await ready(env);}
  if(!configuredEnv(env))fail('UNCONFIGURED',503);
+ if(path.startsWith('/api/library/')||path.startsWith('/api/public/library/'))return await routeLibrary(request,env);
  if(path.startsWith('/api/book-covers/')||path==='/api/admin/covers'||path.startsWith('/api/admin/covers/'))return await routeBookCovers(request,env);
  if(['/api/reader/state','/api/reader/sync','/api/reader/recent'].includes(path))return await routeReaderState(request,env);
  if(path.startsWith('/api/reader/'))return await routeReaderFiles(request,env);

@@ -1,3 +1,4 @@
+import {libraryMutate} from './library/service';
 import {DurableObject} from 'cloudflare:workers';
 import type {Env} from './env';
 import {SerialQueue} from './queue';
@@ -60,6 +61,7 @@ export class ReadingCoordinator extends DurableObject<Env>{
   }
   fail('BUSY',503,true);
  });}
+ async libraryAction(request:Request,action:string,id:string,input:unknown):Promise<unknown>{return this.queue.enqueue(async()=>{for(let attempt=0;attempt<3;attempt++){const actor=registered(await authRuntime(this.env).resolveActor(request));try{return await libraryMutate(this.env.DB,actor,action,id,input,Date.now(),true);}catch(error){if(error instanceof Error&&error.message==='VERSION_CONFLICT'&&attempt<2)continue;throw error;}}fail('BUSY',503,true);});}
  async readerFileAction(request:Request,action:string,args:Record<string,unknown>):Promise<unknown>{return this.queue.enqueue(async()=>{for(let attempt=0;attempt<3;attempt++){const actor=registered(await authRuntime(this.env).resolveActor(request));try{return await mutateReaderFile(this.env.DB,actor,action,args,Date.now());}catch(error){if(error instanceof Error&&error.message==='VERSION_CONFLICT'&&attempt<2)continue;throw error;}}throw new Error('BUSY');});}
  async readerStateAction(request:Request,scope:ReaderScope,operations:ReaderOperation[]){return this.queue.enqueue(async()=>{for(let attempt=0;attempt<3;attempt++){const actor=registered(await authRuntime(this.env).resolveActor(request));try{return await mutateReaderState(this.env.DB,actor,scope,operations,Date.now());}catch(error){if(error instanceof Error&&error.message==='VERSION_CONFLICT'&&attempt<2)continue;throw error;}}fail('BUSY',503,true);});}
  async readerFileFailure(id:string,key:string,bytes:number){await this.queue.enqueue(async()=>{await write(this.env.DB,[statement('INSERT INTO reader_file_cleanup(object_key,bytes,created_at) VALUES(?,?,?) ON CONFLICT(object_key) DO UPDATE SET generation=reader_file_cleanup.generation+1,available_at=0,created_at=excluded.created_at',key,bytes,Date.now()),statement('DELETE FROM reader_uploads WHERE id=? AND object_key=?',id,key)]);});}

@@ -3,3 +3,11 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=()
   X-Frame-Options: DENY
+
+/shelf-public
+  ! X-Frame-Options
+  Content-Security-Policy: frame-ancestors *
+
+/shelf-public/
+  ! X-Frame-Options
+  Content-Security-Policy: frame-ancestors *

@@ -1,5 +1,6 @@
 import type {ImportCandidate,ShelfSource,ShelfStatus} from './types';
 import {safeCoverUrl,safeSourceUrl} from './urls';
+import {readImportDetails} from './import-details';
 import {readOpenLibraryFields,type OpenLibraryFields} from './open-library';
 const text=(v:unknown)=>typeof v==='string'?v.trim():typeof v==='number'&&Number.isFinite(v)?String(v):'';
 export function validIsbn(s:string){if(/^\d{13}$/.test(s))return [...s].reduce((n,c,i)=>n+Number(c)*(i%2?3:1),0)%10===0;if(/^\d{9}[\dX]$/.test(s))return [...s].reduce((n,c,i)=>n+(c==='X'?10:Number(c))*(10-i),0)%11===0;return false;}
@@ -17,6 +18,8 @@ export function normalizeCandidate(raw:unknown,source:ShelfSource,index:number):
  const date=get('externalReadAt','Date Read','最后阅读');let externalReadAt:string|null=null;
  if(date!=null&&text(date)){const d=new Date(text(date));if(Number.isFinite(d.getTime()))externalReadAt=d.toISOString();}
  const progress=get('externalProgress'),p=typeof progress==='number'&&Number.isFinite(progress)&&progress>=0&&progress<=100?progress:null;
+ const extra=readImportDetails(r);issues.push(...extra.issues);
+ if(st&&!statuses[st])issues.push('阅读状态不支持，请映射为想读、在读或已读后重新导入');
  let library:OpenLibraryFields={};try{library=readOpenLibraryFields(r);}catch{issues.push('Open Library 标识无效');}
- return {...library,rowId:String(index),provider,externalId,title,author,isbn,intro,status:statuses[st]||null,coverUrl:safeCoverUrl(get('coverUrl','cover','封面')),sourceUrl:safeSourceUrl(get('sourceUrl','readerLink','链接')),externalReadAt,externalProgress:p,sourcePrivate:get('sourcePrivate','secret')===true||get('sourcePrivate','secret')===1,issues};
+ return {...library,...(extra.details?{libraryDetails:extra.details}:{}),rowId:String(index),provider,externalId,title,author,isbn,intro,status:statuses[st]||null,coverUrl:safeCoverUrl(get('coverUrl','cover','封面')),sourceUrl:safeSourceUrl(get('sourceUrl','readerLink','链接')),externalReadAt,externalProgress:p,sourcePrivate:get('sourcePrivate','secret')===true||get('sourcePrivate','secret')===1,issues};
 }

@@ -5,6 +5,7 @@ export function fail(code:string,status=400,retryable=false):never{throw new Dom
 export function mapError(error:unknown):DomainError{
  if(error instanceof DomainError)return error;
  const message=error instanceof Error?error.message:'';
+ if(/\bUNAUTHENTICATED\b.*(?:SQLITE_CONSTRAINT|constraint failed)|(?:D1_ERROR|SQLITE_CONSTRAINT).*\bUNAUTHENTICATED\b/.test(message))return new DomainError('UNAUTHENTICATED',401);
  if(/^[A-Z][A-Z_]{2,50}$/.test(message)){
   const status=['FORBIDDEN','INVITE_INVALID','ORIGIN_REJECTED','AUTH_METHOD_DISABLED','LOGIN_REQUIRED'].includes(message)?403:message==='PAYLOAD_TOO_LARGE'?413:message==='UNAUTHENTICATED'?401:message==='RATE_LIMITED'?429:['ROOM_NOT_FOUND','BOOK_NOT_FOUND','NOT_FOUND','UNKNOWN_METHOD'].includes(message)?404:['CANNOT_CHANGE_SELF','ACTIVE_READING','ACTIVE_VISIT_EXISTS','STALE_EPOCH','STALE_SEQ','SEQ_GAP','SEQ_CONFLICT','ROOM_FULL','SEAT_TAKEN','VISIT_ENDED','AUTH_CHANGE_IN_PROGRESS','AUTH_CHANGE_EXPIRED','BOOTSTRAP_CLOSED','LIBRARY_FULL','UPLOAD_EXPIRED','UPLOAD_CONFLICT'].includes(message)?409:['BUSY','SERVICE_UNAVAILABLE','READER_STORAGE_UNCONFIGURED'].includes(message)?503:400;
   return new DomainError(message,status,['BUSY','SERVICE_UNAVAILABLE','VERSION_CONFLICT','AUTH_CHANGE_IN_PROGRESS','AUTH_CHANGE_EXPIRED'].includes(message));
