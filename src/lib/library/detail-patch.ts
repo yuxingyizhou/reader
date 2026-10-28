@@ -1,0 +1,2 @@
+import type {LibraryDetails,LibraryDetailsPatch} from './models';
+export function editableDetailsPatch(draft:LibraryDetails,tagsText:string):LibraryDetailsPatch{return {expectedRevision:draft.revision,pages:draft.pages,publicationYear:draft.publicationYear,completedDate:draft.completedDate,startedDate:draft.startedDate,category:draft.category,tags:tagsText.split(/[,，]/).map(v=>v.trim()).filter(Boolean)};}

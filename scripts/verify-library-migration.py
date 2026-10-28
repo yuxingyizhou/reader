@@ -26,7 +26,7 @@ def snapshot():
     return {t:sorted([list(row) for row in db.execute('SELECT * FROM "'+t+'"')],key=lambda row:json.dumps(row,sort_keys=True)) for t in tables}
 before=snapshot()
 schema_before=list(db.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name"))
-migration=(root/'cloudflare/migrations/0015_library.sql').read_text(encoding='utf-8')
+migration='\n'.join(p.read_text(encoding='utf-8') for p in sorted((root/'cloudflare/migrations').glob('*.sql')) if p.name>='0015_library.sql')
 db.executescript(migration)
 assert snapshot()==before,'Legacy rows changed'
 schema_after={ (kind,name):sql for kind,name,sql in db.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")}

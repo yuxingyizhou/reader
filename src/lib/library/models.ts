@@ -9,9 +9,14 @@ export type ContentInput=Pick<LibraryContentItem,'kind'|'title'>&Partial<Pick<Li
 export interface LibraryProfile {displayTitle:string;bio:string;links:string[];revision:number}
 export interface LibraryStats {readCount:number;knownReadPages:number;missingPages:number;missingCompletedDate:number;missingRating:number;averageRating:number|null;byYear:{year:number;count:number;pages:number}[];byCategory:{label:string;count:number}[];byAuthor:{label:string;count:number}[];byRating:{rating:number;count:number}[];localSeconds:number;wereadSeconds:number;fiveStarIds:string[];readingIds:string[]}
 export interface LibraryOverview {books:LibraryBook[];counts:{books:number;want:number;reading:number;read:number;articles:number;newsletters:number};stats:LibraryStats;revision:number}
-export type PublicField='rating'|'status'|'completedDate'|'category'|'tags';
+export type PublicField='rating'|'category'|'tags';
 export interface PublicationSelection {entryIds:string[];contentIds:string[];fields:PublicField[];includeProfile?:boolean}
-export interface PublicLibraryBook {title:string;author:string;coverUrl?:string;rating?:number|null;status?:string;completedDate?:string|null;category?:string|null;tags?:string[]}
-export interface PublicLibraryContent {kind:ContentKind;title:string;author:string|null;status?:string;category?:string|null;tags?:string[]}
-export interface PublicLibrary {version:1;profile?:{displayTitle:string;bio:string;links:string[]};books:PublicLibraryBook[];content:PublicLibraryContent[]}
-export interface LibraryPublication {slug:string;enabled:boolean;revision:number;snapshot:PublicLibrary;publishedAt:number}
+export interface PublicLibraryBook {title:string;author:string;coverUrl?:string;rating?:number|null;intro?:string|null;isbn?:string|null;pages?:number|null;publicationYear?:number|null;category?:string|null;tags?:string[]}
+export interface PublicLibraryContent {kind:ContentKind;title:string;author:string|null;category?:string|null;tags?:string[]}
+export interface PublicLibrary {version:1;publicationRevision?:number;recommendationEnabled?:boolean;profile?:{displayTitle:string;bio:string;links:string[]};books:PublicLibraryBook[];content:PublicLibraryContent[]}
+export interface LibraryPublication {slug:string;enabled:boolean;revision:number;snapshot:PublicLibrary;selection:PublicationSelection;publishedAt:number}
+
+export interface JevSettings {configured:boolean;enabled:boolean;publicEnabled:boolean;model:string;dailyLimit:number;usedToday:number;encryptionReady:boolean;revision:number}
+export interface JevSettingsPatch {apiKey?:string;enabled?:boolean;publicEnabled?:boolean;model?:string;dailyLimit?:number;expectedRevision:number}
+export interface JevSearchResult {mode:'live';results:{entryId:string;score:number}[]}
+export interface PublicJevResult {mode:'live';results:{index:number;score:number}[];publicationRevision:number}

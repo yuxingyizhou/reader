@@ -13,7 +13,7 @@
 - 使用原有Next静态导出、Worker、D1、DO和私有R2，不替换原有项目或认证。
 - 新增迁移 `cloudflare/migrations/0015_library.sql`；不修改0001–0014。
 - 原有部署脚本会先应用增量迁移，再发布代码；没有新增必填环境变量，微信统计沿用 `WEREAD_IMPORT_ENABLED`。
-- Jev仅预留接口并明确显示未配置；没有模拟语义概率或示例千本书单。真实Jev调用仍是后续独立配置和验证范围。
+- Jev现已接入个人配置与真实HTTP适配；每个账户可保存自己的Key，公开推荐独立启用。无Key不生成伪结果，未导入示例千本书单。详见public-library-personal-jev.md。
 - 书脊材质改编自MIT许可的jev-bookshelf；来源与许可见THIRD_PARTY_NOTICES.md。
 
 ## 验证
@@ -21,3 +21,5 @@
 执行 `npm run typecheck`、`npm test`、`npm run build:cloudflare`。本机浏览器测试 `node tests/library-reports-browser.mjs` 使用合成接口数据，验证年度来源切换、临时Key清空、PNG下载、焦点恢复及窄屏弹层。浏览器脚本不代表真实微信账号端到端验证。
 
 新增测试覆盖个人元数据、原子导入、内容导入与幂等、全库统计、发布白名单/撤回/封面权限、会话撤销事务、年度字段单位与缺项等。
+
+新版浏览界面为公开展示预览，仅书籍信息与评分；原私人记录、琥珀、统计和管理仍在管理视图。Jev与评分完善说明见 [个人Jev与公开书库](public-library-personal-jev.md)。

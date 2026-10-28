@@ -27,7 +27,7 @@ try{
   return route.fulfill({json:data});
  });
  await page.route('https://covers.openlibrary.org/**',r=>r.abort());
- await page.goto(base+'/bookshelf?experience=showcase&tab=insights');
+ await page.goto(base+'/bookshelf?experience=manage&manageTab=insights');
  await page.getByRole('heading',{name:'阅读统计',exact:true}).waitFor();
  await page.getByText('1 本已读书籍尚无有效完成日期',{exact:true}).waitFor();
  await page.getByRole('heading',{name:'阅读统计',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:new URL('insights-desktop.png',output).pathname.slice(1)});await page.getByRole('button',{name:'年度阅读卡片',exact:true}).click();

@@ -6,6 +6,7 @@ export interface Env{
  ASSETS:Fetcher;
  APP_ORIGIN:string;
  AUTH_SECRET:string;
+ JEV_CREDENTIAL_KEY?:string;
  ADMIN_BOOTSTRAP_SECRET?:string;
  MAIL_ENABLED?:string;
  RESEND_API_KEY?:string;

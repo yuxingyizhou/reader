@@ -1,4 +1,4 @@
-import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication} from './models';
+import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
 async function request<T>(path:string,method='GET',data?:unknown,signal?:AbortSignal):Promise<T>{const r=await fetch('/api/library/'+path,{method,credentials:'same-origin',cache:'no-store',headers:data?{'content-type':'application/json'}:undefined,body:data?JSON.stringify(data):undefined,signal});const value=await r.json() as {error?:{code?:string}};if(!r.ok)throw Error(value.error?.code||'SERVICE_UNAVAILABLE');return value as T;}
 export const libraryApi={
  overview:(signal?:AbortSignal)=>request<LibraryOverview>('overview','GET',undefined,signal),
@@ -14,7 +14,11 @@ export const libraryApi={
  publication:()=>request<LibraryPublication|null>('publications'),
  publish:(selection:PublicationSelection,expectedRevision:number)=>request<LibraryPublication>('publications','POST',{...selection,expectedRevision,confirmed:true}),
  revoke:(expectedRevision:number)=>request<{ok:true}>('publications','DELETE',{expectedRevision}),
- capabilities:()=>request<{semanticSearch:{enabled:false;mode:'unconfigured'}}>('capabilities'),
- search:(query:string,signal?:AbortSignal)=>request<never>('search','POST',{query},signal),
+ jev:()=>request<JevSettings>('jev'),
+ updateJev:(patch:JevSettingsPatch)=>request<JevSettings>('jev','PATCH',patch),
+ deleteJev:(expectedRevision:number)=>request<JevSettings>('jev','DELETE',{expectedRevision}),
+ setSharing:(enabled:boolean,expectedRevision:number)=>request<LibraryPublication>('publications','PATCH',{enabled,expectedRevision,confirmed:enabled}),
+ capabilities:()=>request<{semanticSearch:{enabled:boolean;mode:'live'|'unconfigured'}}>('capabilities'),
+ search:(query:string,signal?:AbortSignal)=>request<JevSearchResult>('search','POST',{query},signal),
  export:()=>request<{version:1;books:LibraryOverview['books'];content:LibraryContentItem[];profile:LibraryProfile}>('export'),
 };

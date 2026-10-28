@@ -30,7 +30,7 @@ it('publishes only explicit fields, revokes and drops snapshots after source del
  const overview=await libraryRead(h.db,actor,'overview',{}) as any,id=overview.books[0].id;
  const config={entryIds:[id],contentIds:[],fields:['rating','status']};
  const preview=await libraryRead(h.db,actor,'publication.preview',config) as any;
- expect(preview.books[0].title).toBeTruthy();expect(JSON.stringify(preview)).not.toMatch(/sourceUrl|intro|bookId|object_key|userId|session/);
+ expect(preview.books[0].title).toBeTruthy();expect(JSON.stringify(preview)).not.toMatch(/sourceUrl|bookId|object_key|userId|session|status|completedDate/);
  const pub=await libraryMutate(h.db,actor,'publication.publish','',{...config,expectedRevision:0,confirmed:true},6000) as any;expect(pub.slug).toBeTruthy();
  await libraryMutate(h.db,actor,'publication.revoke','',{expectedRevision:pub.revision},7000);
  expect(await h.db.prepare('SELECT enabled FROM library_publications WHERE owner_id=?').bind(actor.userId).first('enabled')).toBe(0);
