@@ -12,8 +12,11 @@ import {overview,profile,profileChange} from './insights';
 import {getDetails,detailsStatement} from './metadata';
 import {contentList,contentChange,contentRow} from './content-items';
 import {publication,previewPublication,publicationChange} from './publications';
+import {annualSnapshot,reserveAnnualSnapshot,annualSnapshotChange,localAnnualReport,reportYear} from './reading-reports';
 export async function libraryRead(db:D1Database,actor:Actor,action:string,args:Record<string,unknown>):Promise<unknown>{registered(actor);
  if(action==='overview')return overview(db,actor);
+ if(action==='annual')return annualSnapshot(db,actor.userId,reportYear(args.year));
+ if(action==='reading.annual')return localAnnualReport(db,actor.userId,reportYear(args.year));
  if(action==='details')return getDetails(db,actor,String(args.id));
  if(action==='content')return contentList(db,actor,args);
  if(action==='profile')return profile(db,actor);
@@ -24,7 +27,11 @@ export async function libraryRead(db:D1Database,actor:Actor,action:string,args:R
 }
 export async function libraryMutate(db:D1Database,actor:Actor,action:string,id:string,input:unknown,now:number,enforceSession=false,env?:Env):Promise<unknown>{registered(actor);const base=await version(db,'business'),v=record(input),statements:Statement[]=[];
  if(enforceSession)statements.push(statement('INSERT INTO library_write_auth(owner_id,session_id,checked_at) VALUES(?,?,?)',actor.userId,actor.sessionId,now),statement('DELETE FROM library_write_auth WHERE owner_id=? AND session_id=?',actor.userId,actor.sessionId));
- if(action==='annual-reserve'){await write(db,[...statements,await rateStatement(db,`library-annual:${actor.userId}`,3,now)],base);return {ok:true};}
+ if(action==='annual-reserve'){const reserved=await reserveAnnualSnapshot(db,actor.userId,v);await write(db,[...statements,await rateStatement(db,`library-annual:${actor.userId}`,3,now),reserved.statement],base);return reserved.result;}
+ if(action==='annual.save'||action==='annual.delete'){
+  if(action==='annual.save'&&(v.expectedUserId!==actor.userId||v.expectedSessionId!==actor.sessionId))fail('UNAUTHENTICATED',401);
+  const changed=await annualSnapshotChange(db,actor.userId,action,v);if(changed.statement)statements.push(changed.statement);await write(db,statements,base);return changed.result;
+ }
  let receiptId:string|null=null,payload:string|null=null;
  if(action==='content.create'){receiptId=text(v.requestId,100,false)!;payload=canonical(v);const receipt=await one<{payload:string;result:string}>(db,'SELECT payload,result FROM library_receipts WHERE owner_id=? AND request_id=?',[actor.userId,receiptId]);if(receipt){if(receipt.payload!==payload)fail('SEQ_CONFLICT',409);return JSON.parse(receipt.result);}}
  const changed=action.startsWith('jev.')&&env?await jevChange(env,actor,action,v):action==='details'?await detailsStatement(db,actor,id,v,now):action.startsWith('content.')?await contentChange(db,actor,action,id,v,now):action==='profile'?await profileChange(db,actor,v):action.startsWith('publication.')?await publicationChange(db,actor,action,v,now):null;

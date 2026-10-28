@@ -1,6 +1,12 @@
 import {describe,it,expect,vi} from 'vitest';
-import {normalizeWereadAnnual,loadWereadAnnual} from '../src/lib/weread/annual';
+import {normalizeWereadAnnual,loadWereadAnnual,shanghaiYear} from '../src/lib/weread/annual';
 describe('WeRead annual statistics',()=>{
+ it('uses Shanghai year boundaries including the first eight hours of January',async()=>{
+  expect(shanghaiYear(Date.parse('2026-12-31T15:59:59Z'))).toBe(2026);
+  expect(shanghaiYear(Date.parse('2026-12-31T16:00:00Z'))).toBe(2027);
+  vi.useFakeTimers();vi.setSystemTime(new Date('2026-12-31T16:00:00Z'));
+  try{expect((await loadWereadAnnual('wrk-test',2027,{fetcher:(async()=>Response.json({totalReadTime:0})) as typeof fetch,signal:new AbortController().signal})).year).toBe(2027);}finally{vi.useRealTimers();}
+ });
  it('uses authoritative seconds and does not infer totals from truncated buckets',()=>{
   const r=normalizeWereadAnnual({totalReadTime:28260,readDays:20,readTimes:{[Date.UTC(2025,0,1)/1000]:60},preferTime:Array.from({length:24},(_,i)=>i),preferAuthor:[{name:'x',readTime:'5小时30分钟',user:{secret:'private'}}],readLongest:[{book:{bookId:'b',title:'Book',author:'Writer',cover:'https://example.com'},readTime:500}]},2025,0);
   expect(r.totalReadSeconds).toBe(28260);expect(r.months[0]).toBe(60);expect(r.months[1]).toBeNull();expect(r.hourly.find(x=>x.hour===0)?.seconds).toBe(18);expect(JSON.stringify(r)).not.toContain('secret');expect(JSON.stringify(r)).not.toContain('https://');

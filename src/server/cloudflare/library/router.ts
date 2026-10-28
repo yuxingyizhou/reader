@@ -20,6 +20,7 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  if(match){action='details';id=decodeURIComponent(match[1]);if(!['GET','PATCH'].includes(method))fail('METHOD_NOT_ALLOWED',405);}
  else if(cm){id=decodeURIComponent(cm[1]);action=method==='PATCH'?'content.update':method==='DELETE'?'content.delete':'';}
  else if(path==='/api/library/overview'&&method==='GET')action='overview';
+ else if(path==='/api/library/reading/annual'&&method==='GET')action='reading.annual';
  else if(path==='/api/library/export'&&method==='GET')action='export';
  else if(path==='/api/library/profile'&&['GET','PATCH'].includes(method))action='profile';
  else if(path==='/api/library/content'&&['GET','POST'].includes(method))action=method==='GET'?'content':'content.create';
@@ -27,6 +28,7 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  else if(path==='/api/library/publications')action=method==='GET'?'publication':method==='POST'?'publication.publish':method==='DELETE'?'publication.revoke':method==='PATCH'?'publication.toggle':'';
  if(!action)fail('NOT_FOUND',404);
  const args:Record<string,unknown>=Object.fromEntries(u.searchParams);if(id)args.id=id;
+ if(action==='reading.annual')args.year=Number(args.year);
  const data=method==='GET'?await libraryRead(env.DB,actor,action,args):await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),action,id,await body(request));
  const response=json(data);response.headers.set('cache-control','private, no-store');return response;
 }

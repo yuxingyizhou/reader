@@ -1,6 +1,11 @@
 import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
 async function request<T>(path:string,method='GET',data?:unknown,signal?:AbortSignal):Promise<T>{const r=await fetch('/api/library/'+path,{method,credentials:'same-origin',cache:'no-store',headers:data?{'content-type':'application/json'}:undefined,body:data?JSON.stringify(data):undefined,signal});const value=await r.json() as {error?:{code?:string}};if(!r.ok)throw Error(value.error?.code||'SERVICE_UNAVAILABLE');return value as T;}
+import type {WereadAnnualReport,LocalAnnualReadingReport} from '../weread/annual';
 export const libraryApi={
+ annualSnapshot:(year:number,signal?:AbortSignal)=>request<{report:WereadAnnualReport|null;snapshotRevision:number}>(`weread/annual?year=${year}`,'GET',undefined,signal),
+ saveAnnual:(apiKey:string,year:number,expectedRevision:number,signal?:AbortSignal)=>request<{report:WereadAnnualReport|null;snapshotRevision:number}>('weread/annual','POST',{apiKey,year,expectedRevision},signal),
+ deleteAnnual:(year:number,expectedRevision:number,signal?:AbortSignal)=>request<{report:null;snapshotRevision:number}>('weread/annual','DELETE',{year,expectedRevision},signal),
+ localAnnual:(year:number,signal?:AbortSignal)=>request<LocalAnnualReadingReport>(`reading/annual?year=${year}`,'GET',undefined,signal),
  overview:(signal?:AbortSignal)=>request<LibraryOverview>('overview','GET',undefined,signal),
  details:(id:string)=>request<LibraryDetails>(`entries/${encodeURIComponent(id)}/details`),
  updateDetails:(id:string,patch:LibraryDetailsPatch)=>request<LibraryDetails>(`entries/${encodeURIComponent(id)}/details`,'PATCH',patch),
