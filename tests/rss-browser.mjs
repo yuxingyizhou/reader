@@ -117,11 +117,13 @@ try{
  await expect(pane.getByRole('link',{name:'原文链接',exact:true})).toHaveAttribute('href',article.url);
  await page.getByRole('link',{name:'管理收藏文章'}).click();
  const timeline=page.getByRole('region',{name:'RSS 收藏时间列表'});
- await expect(timeline.getByRole('link',{name:article.title,exact:true})).toBeVisible();
- const favoriteSource=timeline.getByRole('link',{name:'原文链接',exact:true});
+ const favoriteSource=timeline.getByRole('link',{name:article.title,exact:true});
  await expect(favoriteSource).toHaveAttribute('href',article.url);
  await expect(favoriteSource).toHaveAttribute('target','_blank');
- await timeline.getByRole('link',{name:article.title,exact:true}).click();
+ const [favoriteTab]=await Promise.all([page.waitForEvent('popup'),favoriteSource.click()]);
+ await favoriteTab.waitForURL(article.url);
+ await favoriteTab.close();
+ await timeline.getByRole('link',{name:'站内阅读',exact:true}).click();
  await expect(reader.getByRole('heading',{name:article.title,exact:true})).toBeVisible();
  await page.getByRole('button',{name:'未读',exact:true}).click();
  await expect(row()).toHaveCount(0);

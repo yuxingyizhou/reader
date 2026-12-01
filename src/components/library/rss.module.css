@@ -94,6 +94,8 @@
 .timelineRow{display:flex;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid var(--color-border);overflow-wrap:anywhere}
 .timelineRow>div{min-width:0;flex:1}
 .timelineRow h3{font-size:var(--font-title);margin:3px 0 8px}
+.favoriteTitle:hover{text-decoration:underline}
+.favoriteTitle svg{display:inline-block;margin-inline-start:.45em;vertical-align:-.1em}
 .timelineRow button{flex-shrink:0;min-height:44px}
 .timelineRow>.actions{flex-shrink:0}
 .favoriteSourceLink{display:inline-flex;align-items:center;gap:5px;min-height:44px;font-size:var(--font-meta)}

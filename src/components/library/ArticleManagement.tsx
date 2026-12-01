@@ -56,10 +56,14 @@ function FavoriteTimeline({onOpenRss}:{onOpenRss:(href:string)=>void}){
    return <li key={JSON.stringify([sourceId,article.id])}>
     {(index===0||savedDay(rows[index-1].savedAt)!==day)&&<h2 className={styles.day}>{day}</h2>}
     <article className={styles.timelineRow}>
-     <div><small className={styles.meta}>{sourceTitle}</small><h3><Link href={href} onClick={event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();onOpenRss(href);}}}>{article.title}</Link></h3>{article.summary&&<p className={styles.summary}>{article.summary}</p>}</div>
+     <div>
+      <small className={styles.meta}>{sourceTitle}</small>
+      <h3><a className={styles.favoriteTitle} href={article.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{article.title}<ExternalLink size={14} aria-hidden="true"/></a></h3>
+      {article.summary&&<p className={styles.summary}>{article.summary}</p>}
+     </div>
      {imageUrl&&<img className={styles.thumbnail} src={imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={event=>{event.currentTarget.hidden=true;}}/>}
      <div className={styles.actions}>
-      <a className={`quiet-link ${styles.favoriteSourceLink}`} href={article.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><ExternalLink size={14} aria-hidden="true"/>原文链接</a>
+      <Link className={`quiet-link ${styles.favoriteSourceLink}`} href={href} onClick={event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();onOpenRss(href);}}}>站内阅读</Link>
       <button className="quiet-link" disabled={busy} onClick={()=>void unstar(item)}>取消收藏</button>
      </div>
     </article>
