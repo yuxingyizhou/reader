@@ -2,7 +2,7 @@ import {chromium,expect} from '@playwright/test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 const base=process.env.LIBRARY_TEST_BASE||'http://localhost:3100';
-const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||(process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined),headless:true});
 const sourceId='00000000-0000-4000-8000-000000000001',bookId='00000000-0000-4000-8000-000000000002';
 const article={id:'rss-article-1',title:'RSS测试文章',url:'https://openai.com/index/example/',summary:'来自订阅源的摘要。',imageUrl:'https://openai.com/test-article.png',content:{format:'html',value:'<p>来自订阅源的正文。</p><ol><li><a href="#topic">目录章节</a></li></ol><h3 id="topic">保留正文标题</h3><p>这里是安全正文。</p><iframe src="https://openai.com/test-frame.html"></iframe><img src="javascript:alert(1)" onerror="window.bad=true"><script>window.bad=true</script>'},publishedAt:'2026-12-01T01:00:00Z'};
 article.content.value+='<p>这一段用于验证长文章滚动时操作栏会离开视野。</p>'.repeat(24);
@@ -115,7 +115,7 @@ try{
  await page.getByRole('button',{name:'收藏',exact:true}).click();
  await expect(row()).toBeVisible();
  await expect(pane.getByRole('link',{name:'原文链接',exact:true})).toHaveAttribute('href',article.url);
- await page.getByRole('link',{name:'管理收藏文章'}).click();
+ await page.getByRole('link',{name:'管理收藏'}).click();
  const timeline=page.getByRole('region',{name:'RSS 收藏时间列表'});
  const favoriteSource=timeline.getByRole('link',{name:article.title,exact:true});
  await expect(favoriteSource).toHaveAttribute('href',article.url);
@@ -146,6 +146,9 @@ try{
  await expect(original).toBeVisible();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await reader.getByRole('button',{name:/返回文章列表/}).click();
+ await expect(pane.getByRole('searchbox',{name:'搜索文章'})).toBeVisible();
+ await page.getByRole('button',{name:'订阅源与筛选'}).click();
+ await expect(page.getByRole('complementary',{name:'订阅源与筛选'})).toBeVisible();
  await page.setViewportSize({width:1440,height:1000});
 
  await manage();await manager.getByRole('button',{name:'编辑名称和分组'}).click();
@@ -161,8 +164,8 @@ try{
  await expect(manager.getByRole('button',{name:'暂停',exact:true})).toBeVisible();await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'刷新文章'}).click();
  await expect(pane.getByRole('alert')).toContainText('拒绝');assert.equal(rows.length,1);
- await page.getByRole('link',{name:'管理收藏文章'}).click();
- await timeline.getByRole('button',{name:'取消收藏',exact:true}).click();
+ await page.getByRole('link',{name:'管理收藏'}).click();
+ await timeline.getByRole('button',{name:'收藏操作'}).click();await timeline.getByRole('menuitem',{name:'取消收藏',exact:true}).click();
  await expect(timeline.getByText('还没有 RSS 收藏。',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'订阅管理',exact:true}).click();
  await page.getByRole('button',{name:'收藏',exact:true}).click();
