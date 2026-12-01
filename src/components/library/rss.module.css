@@ -102,3 +102,10 @@
 .articles .favoriteSourceLink{margin-inline:10px}
 .timelineSearch{min-width:min(100%,230px);font-size:var(--font-meta);color:var(--color-text-muted)}
 @media(max-width:740px){.timelineRow{align-items:flex-start;flex-wrap:wrap}}
+
+.sourceToggle{display:none}
+@media(max-width:740px){
+ .sourceToggle{display:block;min-height:44px;justify-self:start;padding:8px 12px;background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:var(--radius-sm)}
+ .layout[data-sources=false] .sidebar,.layout[data-sources=true]:not([data-preview=true]) .articlePane,
+ .layout[data-preview=true] :is(.sidebar,.sourceToggle){display:none}
+}

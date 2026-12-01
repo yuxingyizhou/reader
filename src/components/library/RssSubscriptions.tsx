@@ -33,6 +33,8 @@ const rssError=(error:unknown)=>{
 export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged:()=>void;onManageArticles:()=>void}) {
  const [sources,setSources]=useState<SubscriptionPage|null>(null),[sourcePage,setSourcePage]=useState(1),[revision,setRevision]=useState(0);
  const [filter,setFilter]=useState<Filter>('all'),[scope,setScope]=useState<Scope>(null),[query,setQuery]=useState('');
+ const [sourcesOpen,setSourcesOpen]=useState(false);
+ const listScroll=useRef(0),previewOpener=useRef<HTMLElement|null>(null);
  const [selected,setSelected]=useState<Entry|null>(null),[narrowReader,setNarrowReader]=useState(false);
  const [dialog,setDialog]=useState<'add'|'manage'|null>(null);
  const [feeds,setFeeds]=useState<Record<string,FeedResult>>({}),[marks,setMarks]=useState<Record<string,Pick<RssMark,'readAt'|'starred'>>>({});
@@ -110,6 +112,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
 
  function pick(next:Scope,nextFilter:Filter='all'){
   openedRequest.current?.abort();
+  setSourcesOpen(false);
   setScope(next);setFilter(nextFilter);setCount(batchSize);setQuery('');setStarPage(1);setSelected(null);setNarrowReader(false);setMarkError('');
  }
  function reload(){if(filter==='starred')setStarRevision(value=>value+1);else{setCount(batchSize);setRefresh(value=>value+1);}}
@@ -135,12 +138,22 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   finally{saving.current=false;if(live.current)setMarkBusy(false);}
  }
  function open(entry:Entry){
+  listScroll.current=window.scrollY;
+  previewOpener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
   openedRequest.current?.abort();setSelected(entry);setNarrowReader(true);void changeMark(entry,{opened:true});
   if(filter!=='starred'||entry.article.content)return;
   const controller=new AbortController();openedRequest.current=controller;
   void libraryApi.rssArticle(entry.sourceId,entry.article.id,controller.signal).then(saved=>{
    if(!controller.signal.aborted)setSelected(saved);
   }).catch(()=>{/* The cached summary remains readable. */});
+ }
+ function backToArticles(){
+  setNarrowReader(false);
+  requestAnimationFrame(()=>{
+   window.scrollTo(0,listScroll.current);
+   if(previewOpener.current?.isConnected)previewOpener.current.focus({preventScroll:true});
+   else document.getElementById('rss-article-search')?.focus({preventScroll:true});
+  });
  }
  function subscribed(item:LibraryContentItem,feed:RssFeed){
   fetched.current={...fetched.current,[item.id]:{feed,marks:[]}};setFeeds(fetched.current);
@@ -189,8 +202,9 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   {sourceError&&<p role="alert">{sourceError} <button onClick={updateSources}>重试</button></p>}
   {markError&&<p role="alert">{markError}</p>}
   {sources?.total===0?<div className={styles.empty}><p>还没有 RSS 订阅。</p><button className="quiet-link" onClick={()=>setDialog('add')}>试用 OpenAI 官方 RSS →</button></div>:null}
-  <div className={styles.layout} data-preview={narrowReader}>
-   <aside className={styles.sidebar} aria-label="订阅源与筛选">
+  <div className={styles.layout} data-preview={narrowReader} data-sources={sourcesOpen}>
+   <button className={styles.sourceToggle} type="button" aria-expanded={sourcesOpen} aria-controls="rss-source-list" onClick={()=>setSourcesOpen(value=>!value)}>{sourcesOpen?'关闭订阅源':'订阅源与筛选'}</button>
+   <aside id="rss-source-list" className={styles.sidebar} aria-label="订阅源与筛选">
     <nav className={styles.filters} aria-label="文章筛选">
      {([['all','全部'],['unread','未读'],['starred','收藏']] as const).map(([id,label])=><button key={id} aria-pressed={filter===id&&!scope} onClick={()=>pick(null,id)}>{label}</button>)}
     </nav>
@@ -213,7 +227,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
     <header className={styles.streamHeading}><h2>{title}</h2>
      <button className={styles.iconButton} type="button" aria-label="刷新文章" disabled={fetching||filter!=='starred'&&!active.length} onClick={reload}><RefreshCw size={17}/></button>
     </header>
-    <input className={styles.search} type="search" aria-label="搜索文章" placeholder="搜索文章" value={query} onChange={event=>setQuery(event.target.value)}/>
+    <input id="rss-article-search" className={styles.search} type="search" aria-label="搜索文章" placeholder="搜索文章" value={query} onChange={event=>setQuery(event.target.value)}/>
     {fetching&&<p role="status" className={styles.meta}>正在更新订阅…</p>}
     {feedError&&<p role="alert">{feedError}</p>}
     {!fetching&&!feedError&&scoped.length===1&&scoped[0].status==='paused'&&<p>订阅已暂停，可在订阅源管理恢复。</p>}
@@ -237,10 +251,10 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
    </section>
    <section ref={reader} className={styles.reader} aria-label="文章预览">
     {selected&&selectedMark?<article>
-     <button className={styles.back} onClick={()=>setNarrowReader(false)}>← 返回文章列表</button>
+     <button className={styles.back} onClick={backToArticles}>← 返回文章列表</button>
      <div className={styles.meta}>{items.find(item=>item.id===selected.sourceId)?.title||selected.sourceTitle}{selected.article.publishedAt&&` · ${dateLabel(selected.article.publishedAt)}`}</div>
      <h2>{selected.article.title}</h2>
-     <div className={`${styles.actions} ${styles.readerToolbar}`}>
+     <div className={`${styles.actions} ${styles.readerToolbar}`} aria-busy={markBusy}>
       <button className="button secondary" disabled={markBusy} aria-pressed={selectedMark.starred} onClick={()=>void changeMark(selected,{starred:!selectedMark.starred})}><Bookmark size={15}/>{selectedMark.starred?'取消收藏':'收藏文章'}</button>
       <button className="button secondary" disabled={markBusy} onClick={()=>void changeMark(selected,{read:!selectedMark.readAt})}>{selectedMark.readAt?'标为未读':'标为已读'}</button>
       <a className="button secondary" href={selected.article.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">

@@ -7,7 +7,7 @@ const details={rating:5,pages:200,publicationYear:2024,completedDate:'2026-09-12
 const books=[{id:'fixture-book',title:'中文夜读',author:'测试作者',isbn:'9780000000000',coverUrl:null,intro:'一本关于夜晚的书。',sourceUrl:'https://private.example.test',bookId:null,status:'read',addedAt:'2026-10-28',lastReadAt:'2026-10-28',seconds:88000,amberCreatedAt:'2026-10-28',source:'weread',details}];
 const safe={title:books[0].title,author:books[0].author,intro:books[0].intro,isbn:books[0].isbn,rating:5,pages:200,publicationYear:2024,category:'文学',tags:['中文']};
 let publication=null,jev={configured:false,enabled:false,publicEnabled:false,model:'jev-latest',dailyLimit:30,usedToday:0,encryptionReady:true,revision:0};
-const publicData={version:1,publicationRevision:1,recommendationEnabled:true,profile:{displayTitle:'测试公开书库',bio:'',links:[]},books:[safe],content:[]};
+const publicData={version:1,publicationRevision:1,recommendationEnabled:true,profile:{displayTitle:'测试公开书库',bio:'',links:[]},books:[safe],content:[{kind:'article',title:'公开文章示例',author:'作者',tags:[]}]};
 const writes=[],errors=[];
 try {
  await mkdir('artifacts/public-library-ui',{recursive:true});
@@ -38,7 +38,7 @@ try {
  await page.getByRole('button',{name:'分享管理',exact:true}).click();await share.getByRole('button',{name:'撤回分享'}).click();
  await expect(share.getByText('分享状态：已撤回')).toBeVisible();assert.deepEqual(writes.find(x=>x.path==='/api/library/publications'&&x.body.enabled===false).body,{enabled:false,expectedRevision:1,confirmed:false});
  await share.getByRole('button',{name:'开启上次发布的书库'}).click();await expect(share.getByText('分享状态：已发布')).toBeVisible();
- await share.getByRole('button',{name:'撤回分享'}).click();await page.keyboard.press('Escape');
+ await share.getByRole('button',{name:'撤回分享'}).click();await expect(share.getByText('分享状态：已撤回')).toBeVisible();await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'书库设置'}).click();await page.getByRole('menuitem',{name:'Jev 设置',exact:true}).click();const config=page.getByRole('dialog',{name:'Jev 推荐设置'});await config.getByLabel('API 密钥',{exact:true}).fill('fixture-secret');await config.getByLabel('启用我的 Jev 推荐').check();await config.getByLabel('允许访客在公开书库使用推荐').check();await config.getByRole('button',{name:'保存设置'}).click();await expect(config.getByText('设置已保存。')).toBeVisible();assert.equal(await config.locator('input[type=password]').inputValue(),'');assert.ok(!(await page.evaluate(()=>JSON.stringify(localStorage))).includes('fixture-secret'));await page.keyboard.press('Escape');
  await page.getByText('向书库提问',{exact:true}).click();await page.getByLabel('向书库提问').fill('安静夜晚');await page.getByRole('button',{name:'Jev 推荐',exact:true}).click();await expect(page.getByText('推荐结果',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'书库设置'}).click();await page.getByRole('menuitem',{name:'Jev 设置',exact:true}).click();await config.getByRole('button',{name:'删除密钥',exact:true}).click();await expect(config.getByText('删除密钥将立即关闭本人及访客推荐。确认删除？')).toBeVisible();await config.getByRole('button',{name:'确认删除密钥'}).click();await expect(config.getByText('密钥已删除，推荐已关闭。')).toBeVisible();await page.keyboard.press('Escape');
@@ -47,6 +47,14 @@ try {
  await page.getByLabel('向 Jev 寻书').fill('stale');await page.getByRole('button',{name:'Jev 推荐',exact:true}).click();await expect(page.getByText('书库已经更新，请重新载入后推荐。',{exact:false})).toBeVisible();
  await page.getByLabel('向 Jev 寻书').fill('failure');await page.getByRole('button',{name:'Jev 推荐',exact:true}).click();await expect(page.getByText('推荐暂不可用，可能已关闭或今日额度已用完。仍可使用书籍搜索。',{exact:false})).toBeVisible();
  await page.getByLabel('向 Jev 寻书').fill('中文');await page.getByRole('button',{name:'Jev 推荐',exact:true}).click();await expect(page.getByText('推荐结果',{exact:true})).toBeVisible();
+ await page.getByLabel('搜索书籍').fill('中文夜读');
+ await page.getByRole('button',{name:'文章',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'公开文章示例'})).toBeVisible();
+ await page.goBack();
+ await expect(page.getByLabel('搜索书籍')).toHaveValue('中文夜读');
+ await page.getByRole('button',{name:'从结果中随机'}).click();
+ await expect(page.getByRole('dialog',{name:'中文夜读'})).toBeVisible();
+ await page.keyboard.press('Escape');
  await page.setViewportSize({width:390,height:844});await mkdir('artifacts/public-library-ui',{recursive:true});await page.screenshot({path:'artifacts/public-library-ui/public-mobile.png',fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
  console.log('PASS: safe owner/public cards and details, no private records, share preview/confirm/off, Jev key clearing/opt-in/deletion, actual mocked recommendations, cancel/stale/error handling, mobile width.');
 } finally {await browser.close();}
