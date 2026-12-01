@@ -1,6 +1,7 @@
 import {jevSettings} from './jev';
 import {routeWereadAnnual} from './weread-annual';
 import {routeRss} from './rss';
+import {rssMarks,rssSaved,rssSavedArticle} from './rss-state';
 import type {Env} from '../env';
 import {authRuntime,coordinator} from '../auth';
 import {registered} from '../reader-file-state';
@@ -14,6 +15,18 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  const actor=registered(await authRuntime(env).resolveActor(new Request(request.url,{headers:request.headers})));
  if(request.method!=='GET')assertOrigin(request,env);
  if(path==='/api/library/rss')return routeRss(request,env);
+ if(path==='/api/library/rss/saved'&&request.method==='GET'){
+  const mode=u.searchParams.get('mode');if(mode!=='starred'&&mode!=='recent')fail('INVALID_INPUT');
+  return json(await rssSaved(env.DB,actor,mode,Number(u.searchParams.get('page')||1)));
+ }
+ const rssSource=/^\/api\/library\/rss\/sources\/([a-f0-9-]{36})$/.exec(path);
+ if(rssSource){
+  const id=rssSource[1];
+  if(request.method==='GET')return json(await rssSavedArticle(env.DB,actor,id,u.searchParams.get('article')||''));
+  if(request.method==='POST')return json(await rssMarks(env.DB,actor,id,await body(request,256000)));
+  if(request.method==='PATCH')return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.mark',id,await body(request,24000)));
+  fail('METHOD_NOT_ALLOWED',405);
+ }
  if(path==='/api/library/capabilities'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);const s=await jevSettings(env,actor.userId);return json({semanticSearch:{enabled:s.configured&&s.enabled,mode:s.configured&&s.enabled?'live':'unconfigured'}});}
  if(path==='/api/library/search'){if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);return json(await coordinator(env).jevRecommend(new Request(request.url,{headers:request.headers}),null,await body(request)));}
  if(path==='/api/library/jev'){if(request.method==='GET')return json(await jevSettings(env,actor.userId));if(!['PATCH','DELETE'].includes(request.method))fail('METHOD_NOT_ALLOWED',405);return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),request.method==='DELETE'?'jev.delete':'jev.update','',await body(request)));}
