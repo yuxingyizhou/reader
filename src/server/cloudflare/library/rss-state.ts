@@ -1,13 +1,26 @@
-import {RSS_BODY_LIMIT,type FeedArticle,type FeedArticleContent,type RssMark,type SavedRssArticle} from '../../../lib/library/rss';
+import {DEFAULT_RSS_REFRESH_DAYS,RSS_BODY_LIMIT,type FeedArticle,type FeedArticleContent,type RssMark,type RssSettings,type SavedRssArticle} from '../../../lib/library/rss';
 import type {Actor} from '../protocol';
 import {one, read, statement} from '../db';
 import {fail} from '../errors';
 import {ownContent} from './content-items';
-import {keys, record, text, url} from './validation';
+import {integer, keys, record, text, url} from './validation';
 
 type Row = {article_id:string; read_at:number|null; starred:number};
 type SavedRow = Row & {subscription_id:string; title:string; article_json:string; opened_at:number|null;updated_at:number};
 const toMark = (row:Row):RssMark => ({id:row.article_id, readAt:row.read_at, starred:Boolean(row.starred)});
+
+export async function rssSettings(db:D1Database,ownerId:string):Promise<RssSettings> {
+ const row=await one<RssSettings>(db,'SELECT refresh_days AS days FROM library_rss_settings WHERE owner_id=?',[ownerId]);
+ return row??{days:DEFAULT_RSS_REFRESH_DAYS};
+}
+
+export function rssSettingsChange(ownerId:string,input:Record<string,unknown>) {
+ keys(input,['days']);
+ const days=integer(input.days,1,Number.MAX_SAFE_INTEGER);
+ if(days===null)fail('INVALID_INPUT');
+ return {result:{days},statement:statement(`INSERT INTO library_rss_settings(owner_id,refresh_days) VALUES(?,?)
+  ON CONFLICT(owner_id) DO UPDATE SET refresh_days=excluded.refresh_days`,ownerId,days)};
+}
 
 async function ownedSource(db:D1Database, actor:Actor, sourceId:string) {
  const source=await ownContent(db,actor,sourceId);

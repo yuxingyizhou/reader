@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
+import {ExternalLink} from 'lucide-react';
 import {libraryApi} from '@/lib/library/api';
 import {rssImageUrl,type SavedRssArticle} from '@/lib/library/rss';
 import ContentCollection from './ContentCollection';
@@ -57,7 +58,10 @@ function FavoriteTimeline({onOpenRss}:{onOpenRss:(href:string)=>void}){
     <article className={styles.timelineRow}>
      <div><small className={styles.meta}>{sourceTitle}</small><h3><Link href={href} onClick={event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();onOpenRss(href);}}}>{article.title}</Link></h3>{article.summary&&<p className={styles.summary}>{article.summary}</p>}</div>
      {imageUrl&&<img className={styles.thumbnail} src={imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={event=>{event.currentTarget.hidden=true;}}/>}
-     <button className="quiet-link" disabled={busy} onClick={()=>void unstar(item)}>取消收藏</button>
+     <div className={styles.actions}>
+      <a className={`quiet-link ${styles.favoriteSourceLink}`} href={article.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><ExternalLink size={14} aria-hidden="true"/>原文链接</a>
+      <button className="quiet-link" disabled={busy} onClick={()=>void unstar(item)}>取消收藏</button>
+     </div>
     </article>
    </li>;
   })}</ol>

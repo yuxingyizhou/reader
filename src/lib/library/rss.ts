@@ -1,5 +1,7 @@
 export const OPENAI_RSS='https://openai.com/news/rss.xml';
 export const RSS_BODY_LIMIT=40_000;
+export const DEFAULT_RSS_REFRESH_DAYS=30;
+export interface RssSettings {days:number}
 export interface FeedArticleContent {format:'html'|'text';value:string;truncated?:boolean}
 export interface FeedArticle {id:string;title:string;url:string;publishedAt:string|null;summary:string;content?:FeedArticleContent;imageUrl?:string}
 export interface RssFeed {url:string;title:string;description:string;siteUrl:string|null;iconUrl?:string;items:FeedArticle[];fetchedAt:string}

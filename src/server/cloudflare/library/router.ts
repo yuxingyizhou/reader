@@ -1,7 +1,7 @@
 import {jevSettings} from './jev';
 import {routeWereadAnnual} from './weread-annual';
 import {routeRss} from './rss';
-import {rssMarks,rssSaved,rssSavedArticle} from './rss-state';
+import {rssMarks,rssSaved,rssSavedArticle,rssSettings} from './rss-state';
 import type {Env} from '../env';
 import {authRuntime,coordinator} from '../auth';
 import {registered} from '../reader-file-state';
@@ -14,7 +14,12 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  if(path==='/api/library/weread/annual')return routeWereadAnnual(request,env);
  const actor=registered(await authRuntime(env).resolveActor(new Request(request.url,{headers:request.headers})));
  if(request.method!=='GET')assertOrigin(request,env);
- if(path==='/api/library/rss')return routeRss(request,env);
+ if(path==='/api/library/rss')return routeRss(request,env,actor.userId);
+ if(path==='/api/library/rss/settings'){
+  if(request.method==='GET')return json(await rssSettings(env.DB,actor.userId));
+  if(request.method==='PATCH')return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.settings','',await body(request,4096)));
+  fail('METHOD_NOT_ALLOWED',405);
+ }
  if(path==='/api/library/rss/saved'&&request.method==='GET'){
   const mode=u.searchParams.get('mode');if(mode!=='starred'&&mode!=='recent')fail('INVALID_INPUT');
   return json(await rssSaved(env.DB,actor,mode,Number(u.searchParams.get('page')||1)));

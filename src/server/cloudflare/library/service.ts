@@ -11,7 +11,7 @@ import {record,text} from './validation';
 import {overview,profile,profileChange} from './insights';
 import {getDetails,detailsStatement} from './metadata';
 import {contentList,contentChange,contentRow} from './content-items';
-import {rssMarkChange} from './rss-state';
+import {rssMarkChange,rssSettingsChange} from './rss-state';
 import {publication,previewPublication,publicationChange} from './publications';
 import {annualSnapshot,reserveAnnualSnapshot,annualSnapshotChange,localAnnualReport,reportYear} from './reading-reports';
 export async function libraryRead(db:D1Database,actor:Actor,action:string,args:Record<string,unknown>):Promise<unknown>{registered(actor);
@@ -36,7 +36,8 @@ export async function libraryMutate(db:D1Database,actor:Actor,action:string,id:s
  }
  let receiptId:string|null=null,payload:string|null=null;
  if(action==='content.create'){receiptId=text(v.requestId,100,false)!;payload=canonical(v);const receipt=await one<{payload:string;result:string}>(db,'SELECT payload,result FROM library_receipts WHERE owner_id=? AND request_id=?',[actor.userId,receiptId]);if(receipt){if(receipt.payload!==payload)fail('SEQ_CONFLICT',409);return JSON.parse(receipt.result);}}
- const changed=action==='rss.mark'?await rssMarkChange(db,actor,id,v,now):action.startsWith('jev.')&&env?await jevChange(env,actor,action,v):action==='details'?await detailsStatement(db,actor,id,v,now):action.startsWith('content.')?await contentChange(db,actor,action,id,v,now):action==='profile'?await profileChange(db,actor,v):action.startsWith('publication.')?await publicationChange(db,actor,action,v,now):null;
+ const changed=action==='rss.settings'?rssSettingsChange(actor.userId,v):
+  action==='rss.mark'?await rssMarkChange(db,actor,id,v,now):action.startsWith('jev.')&&env?await jevChange(env,actor,action,v):action==='details'?await detailsStatement(db,actor,id,v,now):action.startsWith('content.')?await contentChange(db,actor,action,id,v,now):action==='profile'?await profileChange(db,actor,v):action.startsWith('publication.')?await publicationChange(db,actor,action,v,now):null;
  if(!changed)fail('NOT_FOUND',404);statements.push(await rateStatement(db,`library-write:${actor.userId}`,120,now),changed.statement);
  if(receiptId)statements.push(statement('INSERT INTO library_receipts(owner_id,request_id,payload,result) VALUES(?,?,?,?)',actor.userId,receiptId,payload,JSON.stringify(changed.result)));
  await write(db,statements,base);return changed.result;

@@ -113,6 +113,13 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   setScope(next);setFilter(nextFilter);setCount(batchSize);setQuery('');setStarPage(1);setSelected(null);setNarrowReader(false);setMarkError('');
  }
  function reload(){if(filter==='starred')setStarRevision(value=>value+1);else{setCount(batchSize);setRefresh(value=>value+1);}}
+ function rangeSaved(){
+  fetched.current={};
+  attempted.current.clear();
+  setFeeds({});
+  setCount(batchSize);
+  setRefresh(value=>value+1);
+ }
  function updateSources(){setRevision(value=>value+1);onChanged();}
  function markOf(entry:Entry){
   return marks[entryKey(entry.sourceId,entry.article.id)]||stars?.items.find(item=>item.sourceId===entry.sourceId&&item.article.id===entry.article.id)?.mark||feeds[entry.sourceId]?.marks.find(mark=>mark.id===entry.article.id)||emptyMark;
@@ -220,7 +227,9 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
        {entry.article.summary&&<span className={styles.summary}>{entry.article.summary}</span>}
        <small>{entry.sourceTitle}{entry.article.publishedAt&&` · ${dateLabel(entry.article.publishedAt)}`}</small></span>
       {image&&<img className={styles.thumbnail} src={image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={event=>{event.currentTarget.hidden=true;}}/>}
-     </button></li>;
+     </button>
+     {filter==='starred'&&<a className={`quiet-link ${styles.favoriteSourceLink}`} href={entry.article.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><ExternalLink size={14} aria-hidden="true"/>原文链接</a>}
+     </li>;
     })}</ul>
     {filter!=='starred'&&unloaded&&!fetching&&count<active.length&&<button className="button secondary" onClick={()=>setCount(value=>value+batchSize)}>载入更多订阅源</button>}
     {filter==='starred'&&stars&&(starPage>1||stars.more)&&<nav className="shelf-pagination" aria-label="收藏分页"><button disabled={starPage===1} onClick={()=>setStarPage(v=>v-1)}>上一页</button><span>第 {starPage} 页</span><button disabled={!stars.more} onClick={()=>setStarPage(v=>v+1)}>下一页</button></nav>}
@@ -242,7 +251,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
    </section>
   </div>
   {dialog==='add'&&<AddSubscription groups={[...groups.keys()].filter(Boolean)} onClose={()=>setDialog(null)} onSaved={subscribed}/>}
-  {dialog==='manage'&&<SourceManager sources={items} onClose={()=>setDialog(null)} onChanged={sourceChanged}/>}
+  {dialog==='manage'&&<SourceManager sources={items} onClose={()=>setDialog(null)} onChanged={sourceChanged} onRangeSaved={rangeSaved}/>}
  </section>;
 }
 
@@ -281,8 +290,26 @@ function AddSubscription({groups,onClose,onSaved}:{groups:string[];onClose:()=>v
  </Dialog>;
 }
 
-function SourceManager({sources,onClose,onChanged}:{sources:LibraryContentItem[];onClose:()=>void;onChanged:(item:LibraryContentItem,removed:boolean)=>void}){
+function SourceManager({sources,onClose,onChanged,onRangeSaved}:{sources:LibraryContentItem[];onClose:()=>void;onChanged:(item:LibraryContentItem,removed:boolean)=>void;onRangeSaved:()=>void}){
  const [editing,setEditing]=useState<LibraryContentItem|null>(null),[name,setName]=useState(''),[group,setGroup]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [savedDays,setSavedDays]=useState<number|null>(null),[days,setDays]=useState(''),[rangeError,setRangeError]=useState(''),[rangeRequest,setRangeRequest]=useState(0);
+ useEffect(()=>{
+  const controller=new AbortController();
+  void libraryApi.rssSettings(controller.signal).then(({days})=>{
+   if(!controller.signal.aborted){setSavedDays(days);setDays(String(days));}
+  }).catch(()=>{if(!controller.signal.aborted)setRangeError('更新范围读取失败。');});
+  return()=>controller.abort();
+ },[rangeRequest]);
+ async function saveRange(){
+  const value=Number(days);
+  if(busy||savedDays===null||!Number.isSafeInteger(value)||value<1||value===savedDays)return;
+  setBusy(true);setRangeError('');
+  try{
+   const {days:updated}=await libraryApi.saveRssSettings(value);
+   setSavedDays(updated);setDays(String(updated));onRangeSaved();
+  }catch{setRangeError('更新范围保存失败，请重试。');}
+  finally{setBusy(false);}
+ }
  async function update(item:LibraryContentItem,action:'group'|'toggle'|'remove'){
   if(busy)return;
   if(action==='remove'&&!confirm(`取消订阅《${item.title}》？该来源的已读记录和收藏也会移除。`))return;
@@ -294,6 +321,12 @@ function SourceManager({sources,onClose,onChanged}:{sources:LibraryContentItem[]
   }catch{setError('订阅源修改失败，请刷新列表后重试。');}finally{setBusy(false);}
  }
  return <Dialog label="订阅源管理" header={<h2>订阅源管理</h2>} closeDisabled={busy} onClose={()=>{if(!busy)onClose();}}>
+  <form className={styles.rangeSettings} onSubmit={event=>{event.preventDefault();void saveRange();}}>
+   <label>订阅更新范围（天）<input className={styles.search} type="number" inputMode="numeric" required min={1} max={Number.MAX_SAFE_INTEGER} step={1} value={days} disabled={busy||savedDays===null} onChange={event=>setDays(event.target.value)}/></label>
+   <button className="button secondary" disabled={busy||savedDays===null||!Number.isSafeInteger(Number(days))||Number(days)<1||Number(days)===savedDays}>保存范围</button>
+   <p className={styles.meta}>按发布时间查询最近几天的文章，适用于全部订阅源。</p>
+   {rangeError&&<p role="alert">{rangeError}{savedDays===null&&<> <button type="button" onClick={()=>{setRangeError('');setRangeRequest(value=>value+1);}}>重试</button></>}</p>}
+  </form>
   {!sources.length&&<p>还没有订阅源。</p>}
   {error&&<p role="alert">{error}</p>}
   {sources.map(item=><article key={item.id} className={styles.manageRow}><strong>{item.title}</strong>

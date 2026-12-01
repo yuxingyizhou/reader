@@ -1,9 +1,11 @@
 import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
-import type {FeedArticle,RssFeed,RssMark,SavedRssArticle} from './rss';
+import type {FeedArticle,RssFeed,RssMark,RssSettings,SavedRssArticle} from './rss';
 async function request<T>(path:string,method='GET',data?:unknown,signal?:AbortSignal):Promise<T>{const r=await fetch('/api/library/'+path,{method,credentials:'same-origin',cache:'no-store',headers:data?{'content-type':'application/json'}:undefined,body:data?JSON.stringify(data):undefined,signal});const value=await r.json() as {error?:{code?:string}};if(!r.ok)throw Error(value.error?.code||'SERVICE_UNAVAILABLE');return value as T;}
 import type {WereadAnnualReport,LocalAnnualReadingReport} from '../weread/annual';
 export const libraryApi={
  rss:(url:string,signal?:AbortSignal)=>request<RssFeed>('rss','POST',{url},signal),
+ rssSettings:(signal?:AbortSignal)=>request<RssSettings>('rss/settings','GET',undefined,signal),
+ saveRssSettings:(days:number)=>request<RssSettings>('rss/settings','PATCH',{days}),
  rssMarks:(sourceId:string,ids:string[],signal?:AbortSignal)=>request<{items:RssMark[]}>(`rss/sources/${encodeURIComponent(sourceId)}`,'POST',{ids},signal),
  rssMark:(sourceId:string,article:FeedArticle,patch:{read?:boolean;starred?:boolean;opened?:true})=>request<RssMark>(`rss/sources/${encodeURIComponent(sourceId)}`,'PATCH',{article,...patch}),
  rssSaved:(mode:'starred'|'recent',page=1,signal?:AbortSignal)=>request<{items:SavedRssArticle[];more:boolean}>(`rss/saved?mode=${mode}&page=${page}`,'GET',undefined,signal),

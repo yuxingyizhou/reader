@@ -5,10 +5,13 @@ const base=process.env.LIBRARY_TEST_BASE||'http://localhost:3100';
 const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 const sourceId='00000000-0000-4000-8000-000000000001',bookId='00000000-0000-4000-8000-000000000002';
 const article={id:'rss-article-1',title:'RSS测试文章',url:'https://openai.com/index/example/',summary:'来自订阅源的摘要。',imageUrl:'https://openai.com/test-article.png',content:{format:'html',value:'<p>来自订阅源的正文。</p><ol><li><a href="#topic">目录章节</a></li></ol><h3 id="topic">保留正文标题</h3><p>这里是安全正文。</p><iframe src="https://openai.com/test-frame.html"></iframe><img src="javascript:alert(1)" onerror="window.bad=true"><script>window.bad=true</script>'},publishedAt:'2026-12-01T01:00:00Z'};
-article.content.value+='<p>这一段用于验证长文章滚动时仍能前往原站。</p>'.repeat(24);
-const feed={url:'https://openai.com/news/rss.xml',title:'OpenAI News',iconUrl:'https://openai.com/test-avatar.png',description:'The OpenAI blog',siteUrl:'https://openai.com/news/',fetchedAt:new Date().toISOString(),items:[article]};
+article.content.value+='<p>这一段用于验证长文章滚动时操作栏会离开视野。</p>'.repeat(24);
+const day=24*60*60*1000;
+article.publishedAt=new Date(Date.now()-7*day).toISOString();
+const olderArticle={...article,id:'older-rss-article',title:'45 天前的文章',url:'https://openai.com/index/older/',publishedAt:new Date(Date.now()-45*day).toISOString()};
+const feed={url:'https://openai.com/news/rss.xml',title:'OpenAI News',iconUrl:'https://openai.com/test-avatar.png',description:'The OpenAI blog',siteUrl:'https://openai.com/news/',fetchedAt:new Date().toISOString(),items:[article,olderArticle]};
 const empty={items:[],total:0,pages:1,page:1};
-let rows=[],blocked=false,calls=0,mark=null,openedAt=null,savedAt=null;
+let rows=[],blocked=false,calls=0,mark=null,openedAt=null,savedAt=null,rangeDays=30;
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  const saved=()=>({sourceId,sourceTitle:rows[0]?.title||feed.title,article,mark,openedAt,savedAt});
@@ -23,7 +26,8 @@ try{
    value={data:values[data.method]||null};
   }
   else if(path==='/api/reader/recent')value={items:[{scope:{bookId,hash:'a'.repeat(64)},title:'继续读这本书',author:'作者',position:{progress:.2,sectionLabel:'第二章'},updatedAt:Date.now()}],nextCursor:null};
-  else if(path==='/api/library/rss'){calls++;if(blocked)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});value=feed;}
+  else if(path==='/api/library/rss'){calls++;if(blocked)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});value={...feed,items:feed.items.filter(item=>Date.parse(item.publishedAt)>=Date.now()-rangeDays*day)};}
+  else if(path==='/api/library/rss/settings'){if(r.method()==='PATCH')rangeDays=data.days;value={days:rangeDays};}
   else if(path==='/api/library/rss/saved')value={items:mark&&(url.searchParams.get('mode')==='recent'?openedAt:mark.starred)?[saved()]:[],more:false};
   else if(path==='/api/library/rss/sources/'+sourceId){
    if(r.method()==='POST')value={items:mark?[mark]:[]};
@@ -62,23 +66,33 @@ try{
  await expect(page.getByText('AI 与工程',{exact:true})).toBeVisible();
  const pane=page.getByRole('region',{name:'订阅文章',exact:true});
  const reader=page.getByRole('region',{name:'文章预览',exact:true});
+ const manager=page.getByRole('dialog',{name:'订阅源管理'});
+ const manage=()=>page.getByRole('button',{name:'订阅源管理',exact:true}).click();
+ const rangeInput=manager.getByRole('spinbutton',{name:'订阅更新范围（天）'});
+ async function saveRange(days){
+  await rangeInput.fill(String(days));
+  const saving=page.waitForResponse(response=>response.url().endsWith('/api/library/rss/settings')&&response.request().method()==='PATCH');
+  await manager.getByRole('button',{name:'保存范围',exact:true}).click();
+  assert.ok((await saving).ok());
+  await expect(rangeInput).toBeEnabled();
+  await page.keyboard.press('Escape');
+ }
  const row=()=>pane.getByRole('button',{name:/RSS测试文章/});
  await row().click();
  const original=reader.getByRole('link',{name:'前往原站',exact:true});
  await expect(original).toHaveAttribute('href',article.url);
  await page.setViewportSize({width:1920,height:1080});
  const workspace=await pane.locator('..').boundingBox();
- const readerBox=await reader.boundingBox();
  assert.ok(workspace.width>=1920*.9,'RSS should use most of the desktop window');
- assert.ok(readerBox.width>(await pane.boundingBox()).width,'RSS should give the reader the widest column');
+ assert.ok((await reader.boundingBox()).width>(await pane.boundingBox()).width,'RSS should give the reader the widest column');
+ await expect(original).toBeInViewport();
  assert.ok(await reader.evaluate(element=>{element.scrollTop=450;return element.scrollTop>=400;}));
- const originalBox=await original.boundingBox();
- assert.ok(originalBox.y>=readerBox.y&&originalBox.y+originalBox.height<=readerBox.y+readerBox.height);
+ await expect(original).not.toBeInViewport();
+ await reader.evaluate(element=>{element.scrollTop=0;});
  await page.context().route(article.url,route=>route.fulfill({body:'Original article'}));
  const [originalTab]=await Promise.all([page.waitForEvent('popup'),original.click()]);
  await originalTab.waitForURL(article.url);
  await originalTab.close();
- await reader.evaluate(element=>{element.scrollTop=0;});
  await expect(reader.getByRole('heading',{name:'保留正文标题'})).toBeVisible();
  await expect(reader.getByRole('link',{name:'目录章节'})).toHaveAttribute('href',/#rss-article-anchor-/);
  await expect(reader.locator('iframe,script,[onerror]')).toHaveCount(0);
@@ -89,9 +103,24 @@ try{
  await expect(reader.getByRole('button',{name:'取消收藏',exact:true})).toBeVisible();
  await mkdir('artifacts/rss-workspace',{recursive:true});
  await page.screenshot({path:'artifacts/rss-workspace/desktop.png'});
+ await expect(pane.getByRole('button',{name:/45 天前的文章/})).toHaveCount(0);
+ await manage();
+ await expect(rangeInput).toHaveValue('30');
+ await saveRange(60);
+ await expect(pane.getByRole('button',{name:/45 天前的文章/})).toBeVisible();
+ await manage();
+ await expect(rangeInput).toHaveValue('60');
+ await saveRange(3);
+ await expect(pane.getByText('订阅源暂时没有文章。',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'收藏',exact:true}).click();
+ await expect(row()).toBeVisible();
+ await expect(pane.getByRole('link',{name:'原文链接',exact:true})).toHaveAttribute('href',article.url);
  await page.getByRole('link',{name:'管理收藏文章'}).click();
  const timeline=page.getByRole('region',{name:'RSS 收藏时间列表'});
  await expect(timeline.getByRole('link',{name:article.title,exact:true})).toBeVisible();
+ const favoriteSource=timeline.getByRole('link',{name:'原文链接',exact:true});
+ await expect(favoriteSource).toHaveAttribute('href',article.url);
+ await expect(favoriteSource).toHaveAttribute('target','_blank');
  await timeline.getByRole('link',{name:article.title,exact:true}).click();
  await expect(reader.getByRole('heading',{name:article.title,exact:true})).toBeVisible();
  await page.getByRole('button',{name:'未读',exact:true}).click();
@@ -117,8 +146,6 @@ try{
  await reader.getByRole('button',{name:/返回文章列表/}).click();
  await page.setViewportSize({width:1440,height:1000});
 
- const manager=page.getByRole('dialog',{name:'订阅源管理'});
- const manage=()=>page.getByRole('button',{name:'订阅源管理',exact:true}).click();
  await manage();await manager.getByRole('button',{name:'编辑名称和分组'}).click();
  await expect(manager.getByLabel('订阅名称')).toHaveValue('我的 OpenAI');
  await manager.getByLabel('订阅名称').fill('OpenAI 新闻');
@@ -144,5 +171,5 @@ try{
  await page.getByRole('button',{name:'书架',exact:true}).click();
  await expect(page.getByRole('heading',{name:'继续阅读',exact:true})).toBeVisible();
  assert.equal(rows.length,0);assert.deepEqual(errors,[]);
- console.log('PASS: grouped subscriptions, article reader, unread and favorites, distinct reading history, history deep link, group changes, pause/resume, refresh error, unsubscribe, and retained bookshelf continue-reading.');
+ console.log('PASS: subscription range and uncapped favorite links, article reader and scrolling, history, grouping, pause/resume, refresh errors, unsubscribe, and bookshelf continue-reading.');
 }finally{await browser.close();}
