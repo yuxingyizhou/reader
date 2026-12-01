@@ -27,6 +27,7 @@ export async function libraryRead(db:D1Database,actor:Actor,action:string,args:R
 }
 export async function libraryMutate(db:D1Database,actor:Actor,action:string,id:string,input:unknown,now:number,enforceSession=false,env?:Env):Promise<unknown>{registered(actor);const base=await version(db,'business'),v=record(input),statements:Statement[]=[];
  if(enforceSession)statements.push(statement('INSERT INTO library_write_auth(owner_id,session_id,checked_at) VALUES(?,?,?)',actor.userId,actor.sessionId,now),statement('DELETE FROM library_write_auth WHERE owner_id=? AND session_id=?',actor.userId,actor.sessionId));
+ if(action==='rss.reserve'){await write(db,[...statements,await rateStatement(db,`rss:${actor.userId}`,12,now)],base);return {ok:true};}
  if(action==='annual-reserve'){const reserved=await reserveAnnualSnapshot(db,actor.userId,v);await write(db,[...statements,await rateStatement(db,`library-annual:${actor.userId}`,3,now),reserved.statement],base);return reserved.result;}
  if(action==='annual.save'||action==='annual.delete'){
   if(action==='annual.save'&&(v.expectedUserId!==actor.userId||v.expectedSessionId!==actor.sessionId))fail('UNAUTHENTICATED',401);
