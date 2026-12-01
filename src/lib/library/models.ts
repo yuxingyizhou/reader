@@ -10,10 +10,12 @@ export interface LibraryProfile {displayTitle:string;bio:string;links:string[];r
 export interface LibraryStats {readCount:number;knownReadPages:number;missingPages:number;missingCompletedDate:number;missingRating:number;averageRating:number|null;byYear:{year:number;count:number;pages:number}[];byCategory:{label:string;count:number}[];byAuthor:{label:string;count:number}[];byRating:{rating:number;count:number}[];localSeconds:number;wereadSeconds:number;fiveStarIds:string[];readingIds:string[]}
 export interface LibraryOverview {books:LibraryBook[];counts:{books:number;want:number;reading:number;read:number;articles:number;newsletters:number};stats:LibraryStats;revision:number}
 export type PublicField='rating'|'category'|'tags';
-export interface PublicationSelection {entryIds:string[];contentIds:string[];fields:PublicField[];includeProfile?:boolean}
+export interface PublicationScope {articles:boolean;subscriptions:boolean;reading:boolean}
+export interface PublicReadingSummary {fiveStarBookIndexes:number[];years:{year:number;count:number}[]}
+export interface PublicationSelection {scope?:PublicationScope;entryIds:string[];contentIds:string[];fields:PublicField[];includeProfile?:boolean}
 export interface PublicLibraryBook {title:string;author:string;coverUrl?:string;rating?:number|null;intro?:string|null;isbn?:string|null;pages?:number|null;publicationYear?:number|null;category?:string|null;tags?:string[]}
 export interface PublicLibraryContent {kind:ContentKind;title:string;author:string|null;category?:string|null;tags?:string[]}
-export interface PublicLibrary {version:1;publicationRevision?:number;recommendationEnabled?:boolean;profile?:{displayTitle:string;bio:string;links:string[]};books:PublicLibraryBook[];content:PublicLibraryContent[]}
+export interface PublicLibrary {version:1;reading?:PublicReadingSummary;publicationRevision?:number;recommendationEnabled?:boolean;profile?:{displayTitle:string;bio:string;links:string[]};books:PublicLibraryBook[];content:PublicLibraryContent[]}
 export interface LibraryPublication {slug:string;enabled:boolean;revision:number;snapshot:PublicLibrary;selection:PublicationSelection;publishedAt:number}
 
 export interface JevSettings {configured:boolean;enabled:boolean;publicEnabled:boolean;model:string;dailyLimit:number;usedToday:number;encryptionReady:boolean;revision:number}

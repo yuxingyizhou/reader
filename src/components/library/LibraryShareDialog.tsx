@@ -1,16 +1,72 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+
+import {useEffect,useState} from 'react';
+import {ExternalLink,Link2} from 'lucide-react';
 import {libraryApi} from '@/lib/library/api';
-import type {LibraryOverview,LibraryPublication,PublicationSelection,PublicLibrary,PublicField} from '@/lib/library/models';
+import type {LibraryPublication,PublicationScope} from '@/lib/library/models';
 import Dialog from '../bookshelf/Dialog';
-import ShareQr from './ShareQr';
+import styles from './share.module.css';
+
+const defaultScope:PublicationScope={articles:false,subscriptions:false,reading:false};
+const options=[
+ {key:'articles',label:'公开文章'},
+ {key:'subscriptions',label:'公开订阅'},
+ {key:'reading',label:'公开阅读记录',description:'五星书籍和每年读完的书目数量。'},
+] as const;
+
 export default function LibraryShareDialog({onClose,onChanged}:{onClose:()=>void;onChanged?:()=>void}){
- const [overview,setOverview]=useState<LibraryOverview|null>(null),[publication,setPublication]=useState<LibraryPublication|null>(null),[selection,setSelection]=useState<PublicationSelection>({entryIds:[],contentIds:[],fields:['rating','category','tags'],includeProfile:false}),[content,setContent]=useState<{id:string;title:string;kind:string}[]>([]),[preview,setPreview]=useState<PublicLibrary|null>(null),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');const live=useRef(true);
- useEffect(()=>{live.current=true;void Promise.all([libraryApi.overview(),libraryApi.publication(),libraryApi.export()]).then(([o,p,e])=>{if(live.current){setOverview(o);setPublication(p);setContent(e.content);if(p?.selection)setSelection(p.selection);}}).catch(()=>{if(live.current)setError('发布资料加载失败，请关闭后重试。');});return()=>{live.current=false;};},[]);
- const url=publication?.enabled?`${location.origin}/shelf-public?slug=${encodeURIComponent(publication.slug)}`:'';
- function change(next:PublicationSelection){setSelection(next);setPreview(null);setConfirmed(false);}
- async function run(action:()=>Promise<void>){setBusy(true);setError('');try{await action();}catch{if(live.current)setError('操作失败，请重新打开核对当前发布版本后重试。');}finally{if(live.current)setBusy(false);}}
- return <Dialog className="library-share" label="分享书库" onClose={()=>{if(!busy)onClose();}}><h2>分享书库</h2><p role="status">分享状态：{publication?.enabled?'已发布':publication?.selection?'已撤回':overview?'未发布':'正在读取'}</p><p>只发布所选元数据。私人文件、笔记、阅读记录和来源网址不会公开；撤回后已下载的副本仍可能保留。评分或资料变更后，需重新发布才会更新公开页面。</p>{overview&&<><fieldset disabled={busy}><legend>选择书籍</legend><button type="button" className="quiet-link" onClick={()=>change({...selection,entryIds:selection.entryIds.length?[]:overview.books.map(b=>b.id)})}>{selection.entryIds.length?'取消全选':'全选书籍'}</button><div style={{maxHeight:180,overflow:'auto'}}>{overview.books.map(b=><label className="field" key={b.id}><span><input type="checkbox" checked={selection.entryIds.includes(b.id)} onChange={e=>change({...selection,entryIds:e.target.checked?[...selection.entryIds,b.id]:selection.entryIds.filter(id=>id!==b.id)})}/> {b.title} · {b.author}</span></label>)}</div></fieldset><fieldset disabled={busy}><legend>文章与订阅</legend><div style={{maxHeight:150,overflow:'auto'}}>{content.map(c=><label className="field" key={c.id}><span><input type="checkbox" checked={selection.contentIds.includes(c.id)} onChange={e=>change({...selection,contentIds:e.target.checked?[...selection.contentIds,c.id]:selection.contentIds.filter(id=>id!==c.id)})}/> {c.title}</span></label>)}</div></fieldset><fieldset disabled={busy}><legend>额外公开字段</legend>{Object.entries({rating:'我的评分',category:'分类',tags:'标签'}).map(([key,label])=><label key={key} style={{display:'inline-block',marginRight:16}}><input type="checkbox" checked={selection.fields.includes(key as PublicField)} onChange={e=>change({...selection,fields:e.target.checked?[...selection.fields,key as PublicField]:selection.fields.filter(v=>v!==key)})}/> {label}</label>)}<label className="field"><span><input type="checkbox" checked={selection.includeProfile} onChange={e=>change({...selection,includeProfile:e.target.checked})}/> 展示资料与个人链接</span></label></fieldset><button className="button secondary" disabled={busy||!selection.entryIds.length&&!selection.contentIds.length} onClick={()=>void run(async()=>{const p=await libraryApi.previewPublication(selection);if(live.current)setPreview(p);})}>预览将公开的内容</button></>}
- {preview&&<><h3>发布预览</h3><div style={{maxHeight:260,overflow:'auto'}}>{preview.profile&&<p><strong>{preview.profile.displayTitle}</strong><br/>{preview.profile.bio}{preview.profile.links.map(link=><span key={link} style={{display:"block"}}>{link}</span>)}</p>}<ul>{preview.books.map((b,i)=><li key={'b'+i}>{b.title} · {b.author}{b.rating!=null&&` · ${b.rating} 星`}{b.category&&` · ${b.category}`}{b.tags?.length?` · ${b.tags.join('、')}`:''}{b.intro&&<p>{b.intro}</p>}<dl>{[['ISBN',b.isbn],['页数',b.pages],['出版年',b.publicationYear]].filter(([,value])=>value!=null&&value!=='').map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></li>)}{preview.content.map((c,i)=><li key={'c'+i}>{c.kind==='article'?'文章':'订阅'} · {c.title}{c.author&&` · ${c.author}`}{c.category&&` · ${c.category}`}{c.tags?.length?` · ${c.tags.join('、')}`:''}</li>)}</ul></div><label className="field"><span><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> 我确认公开以上元数据</span></label><button className="button primary" disabled={busy||!confirmed} onClick={()=>void run(async()=>{const p=await libraryApi.publish(selection,publication?.revision||0);if(live.current){setPublication(p);setNotice('已发布。');onChanged?.();}})}>确认发布</button></>}
- {publication&&!publication.enabled&&publication.selection&&<button className="button secondary" disabled={busy} onClick={()=>void run(async()=>{const p=await libraryApi.setSharing(true,publication.revision);if(live.current){setPublication(p);onChanged?.();setNotice('已开启上次发布的书库。');}})}>开启上次发布的书库</button>}{url&&<><h3>公开链接</h3><ShareQr value={url}/><a href={url} target="_blank" rel="noopener noreferrer">查看访客页面</a><div className="shelf-actions"><button className="button secondary" onClick={()=>void navigator.clipboard.writeText(url).then(()=>setNotice('链接已复制')).catch(()=>setError('复制失败，请手动复制下方链接。'))}>复制链接</button>{typeof navigator.share==='function'&&<button className="button secondary" onClick={()=>void navigator.share({title:'我的书库',url}).catch(()=>{})}>系统分享</button>}<a href={`https://twitter.com/intent/tweet?url=${encodeURIComponent(url)}`} target="_blank" rel="noopener noreferrer">分享到 X ↗</a></div><input aria-label="公开书库链接" readOnly value={url}/><label className="field">嵌入代码<textarea readOnly value={`<iframe src="${url}" title="我的书库" width="100%" height="640" loading="lazy"></iframe>`}/></label><button className="button secondary" disabled={busy} onClick={()=>void run(async()=>{const p=await libraryApi.setSharing(false,publication!.revision);if(live.current){setPublication(p);onChanged?.();setNotice('已撤回公开书库。');}})}>撤回分享</button></>}{notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}</Dialog>;
+ const [publication,setPublication]=useState<LibraryPublication|null>(null);
+ const [scope,setScope]=useState(defaultScope);
+ const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[retry,setRetry]=useState(0);
+ const [error,setError]=useState(''),[notice,setNotice]=useState('');
+
+ useEffect(()=>{
+  let active=true;
+  setLoading(true);setError('');
+  void libraryApi.publication().then(value=>{
+   if(!active)return;
+   setPublication(value);setScope(value?.selection.scope||defaultScope);
+  }).catch(()=>{if(active)setError('分享设置加载失败。');}).finally(()=>{if(active)setLoading(false);});
+  return ()=>{active=false;};
+ },[retry]);
+
+ const enabled=publication?.enabled===true;
+ const legacy=enabled&&!publication?.selection.scope;
+ const url=enabled&&publication?location.origin+'/shelf-public?slug='+encodeURIComponent(publication.slug):'';
+ async function save(nextEnabled:boolean,nextScope:PublicationScope){
+  if(loading||saving||error)return;
+  setSaving(true);setNotice('');
+  try{
+   const next=await libraryApi.publishScope(nextEnabled,nextScope,publication?.revision||0);
+   setPublication(next);setScope(next.selection.scope||nextScope);
+   setNotice(nextEnabled?'公开内容已更新。':'分享设置已保存。');onChanged?.();
+  }catch{
+   setNotice('');setError('保存失败。请重新加载设置后重试。');
+  }finally{setSaving(false);}
+ }
+
+ return <Dialog className={styles.dialog} label="分享书库" header={<h2>分享书库</h2>} closeDisabled={saving} onClose={()=>{if(!saving)onClose();}}>
+  {loading?<p role="status">正在读取分享设置…</p>:<>
+   <label className={styles.master}>
+    <span><strong>公开书库</strong><small>开启后公开全部书目和已填写的展示资料。</small></span>
+    <input type="checkbox" role="switch" aria-label="公开书库" checked={enabled} disabled={saving||!!error} onChange={event=>void save(event.target.checked,scope)}/>
+   </label>
+   <div className={styles.options} aria-label="公开内容范围">
+    {options.map(option=><label key={option.key}>
+     <span>{option.label}{'description' in option&&<small>{option.description}</small>}</span>
+     <input type="checkbox" role="switch" aria-label={option.label} checked={scope[option.key]} disabled={saving||!!error||legacy}
+      onChange={event=>void save(enabled,{...scope,[option.key]:event.target.checked})}/>
+    </label>)}
+   </div>
+   {legacy&&<p>当前链接仍使用原有的选书范围。关闭再开启即可公开全部书目。</p>}
+   {url&&<div className={styles.links}>
+    <a href={url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} aria-hidden="true"/>查看访客页面</a>
+    <button type="button" onClick={()=>void navigator.clipboard.writeText(url).then(()=>setNotice('链接已复制。')).catch(()=>setNotice('可从访客页面的地址栏复制链接。'))}>
+     <Link2 size={16} aria-hidden="true"/>复制链接
+    </button>
+   </div>}
+  </>}
+  {error&&<p role="alert">{error} <button type="button" onClick={()=>setRetry(value=>value+1)}>重新加载</button></p>}
+  {(saving||notice)&&<p role="status" className={styles.status}>{saving?'正在保存…':notice}</p>}
+ </Dialog>;
 }

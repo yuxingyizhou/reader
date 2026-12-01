@@ -68,6 +68,48 @@ it('rejects an in-flight recommendation when its owner changes Jev permission',a
  const config=await (await call('/api/library/jev')).json() as any;expect((await call('/api/library/jev','PATCH',{publicEnabled:false,expectedRevision:config.revision})).status).toBe(200);
  await expect(finishJev(env,reserved,[{id:'0',score:0.9}])).rejects.toThrow('JEV_REVOKED');
 });
+it('publishes all visible books and only opted-in public sections under one stable link',async()=>{
+ const path='/api/library/publications';
+ const previous=await (await call(path)).json() as any;
+ const book=await call('/api/rpc','POST',{method:'add_shelf_entry',args:{p_metadata:{title:'第二本藏书',author:'另一位作者'},p_status:'want'}});
+ const otherId=((await book.json()) as any).data.id;
+ const current=await (await call(`/api/library/entries/${id}/details`)).json() as any;
+ expect((await call(`/api/library/entries/${id}/details`,'PATCH',{expectedRevision:current.revision,completedDate:'2026-04-20'})).status).toBe(200);
+ expect((await call('/api/library/content','POST',{kind:'article',title:'公开文章',sourceUrl:'https://private.example/article',description:'private article note',requestId:crypto.randomUUID()})).status).toBe(200);
+ expect((await call('/api/library/content','POST',{kind:'newsletter',title:'公开订阅',sourceUrl:'https://private.example/rss',requestId:crypto.randomUUID()})).status).toBe(200);
+ const guest=()=>h.fetch('http://localhost/api/public/library/'+previous.slug);
+ const change=(enabled:boolean,scope:{articles:boolean;subscriptions:boolean;reading:boolean},expectedRevision:number,confirmed=enabled)=>
+  call(path,'POST',{enabled,scope,expectedRevision,confirmed});
+ const optional={articles:false,subscriptions:false,reading:false};
+ expect((await change(true,optional,previous.revision,false)).status).toBe(400);
+ const first=await change(true,optional,previous.revision);
+ expect(first.status,await first.clone().text()).toBe(200);
+ const saved=await first.json() as any;
+ expect(saved.slug).toBe(previous.slug);
+ const booksOnly=await (await guest()).json() as any;
+ expect(booksOnly.books.map((item:{title:string})=>item.title)).toEqual(expect.arrayContaining(['公开测试','第二本藏书']));
+ expect(booksOnly.content).toEqual([]);
+ expect(booksOnly.reading).toBeUndefined();
+ expect(booksOnly.books.every((item:{rating?:number})=>item.rating===undefined)).toBe(true);
+ const next=await change(true,{articles:true,subscriptions:false,reading:true},saved.revision);
+ expect(next.status,await next.clone().text()).toBe(200);
+ const all=await (await guest()).json() as any;
+ expect(all.content.map((item:{kind:string})=>item.kind)).toEqual(['article']);
+ expect(all.reading.years).toEqual([{year:2026,count:1}]);
+ expect(all.reading.fiveStarBookIndexes.map((index:number)=>all.books[index].title)).toEqual(['公开测试']);
+ expect(JSON.stringify(all)).not.toMatch(/private.example|private article note|2026-04-20|entryIds|sourceUrl|userId|seconds/);
+ expect(JSON.stringify(all)).not.toContain(otherId);
+ const subs=await change(true,{articles:false,subscriptions:true,reading:false},saved.revision+1);
+ expect(subs.status).toBe(200);
+ const subscriptionsOnly=await (await guest()).json() as any;
+ expect(subscriptionsOnly.content.map((item:{kind:string})=>item.kind)).toEqual(['newsletter']);
+ expect(subscriptionsOnly.reading).toBeUndefined();
+ expect((await change(false,optional,saved.revision+2)).status).toBe(200);
+ expect((await guest()).status).toBe(404);
+ expect((await h.fetch('http://localhost/api/public/library/'+previous.slug+'/covers/0')).status).toBe(404);
+ expect((await change(true,optional,saved.revision+2)).status).toBe(409);
+});
+
 it('rejects a transaction held across session revocation even without a business-version change',async()=>{
  const {libraryMutate}=await import('../../src/server/cloudflare/library/service');const session=await h.db.prepare('SELECT id FROM session WHERE userId=? LIMIT 1').bind(owner).first('id') as string;
  let release!:()=>void,reached!:()=>void;const gate=new Promise<void>(r=>release=r),captured=new Promise<void>(r=>reached=r);

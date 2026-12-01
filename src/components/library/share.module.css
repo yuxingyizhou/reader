@@ -1,0 +1,20 @@
+.dialog{max-width:34rem}
+.master,.options label{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem 0;cursor:pointer}
+.master{padding-top:0;border-bottom:1px solid var(--color-border)}
+.master strong{font-size:var(--font-title)}
+.master small,.options small{display:block;margin-top:.32rem;color:var(--color-text-muted);font-size:var(--font-meta);line-height:1.5}
+.options label+label{border-top:1px solid var(--color-border)}
+.master input,.options input{
+ appearance:none;position:relative;flex:none;width:2.75rem;height:1.625rem;margin:.625rem 0;border:1px solid var(--color-border-strong);
+ border-radius:var(--radius-round);background:var(--color-surface-subtle);cursor:inherit
+}
+.master input::after,.options input::after{
+ content:'';position:absolute;inset:.18rem auto .18rem .18rem;aspect-ratio:1;border-radius:50%;background:var(--color-text-muted)
+}
+.master input:checked,.options input:checked{background:var(--color-accent);border-color:var(--color-accent)}
+.master input:checked::after,.options input:checked::after{inset-inline:auto .18rem;background:var(--color-bg)}
+.master input:focus-visible,.options input:focus-visible{outline:2px solid var(--color-accent);outline-offset:3px}
+.master input:disabled,.options input:disabled{opacity:.55;cursor:default}
+.links{display:flex;gap:1rem;flex-wrap:wrap;border-top:1px solid var(--color-border);padding-top:.5rem}
+.links a,.links button{min-height:44px;display:inline-flex;align-items:center;gap:.4rem;background:none;border:0;padding:0;color:var(--color-accent)}
+.status{color:var(--color-text-muted);font-size:var(--font-meta);margin: .5rem 0 0}

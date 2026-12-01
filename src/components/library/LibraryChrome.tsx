@@ -29,5 +29,5 @@ export function LibraryAppearance(){
 }
 
 export function LibraryFooter(){
- return <footer className="site-footer library-footer"><a href="https://github.com/yuxingyizhou">作者 · @yuxingyizhou</a><a href="/about">关于</a></footer>;
+ return <footer className="site-footer library-footer"><a href="https://github.com/yuxingyizhou/reader">© 2026 yuxingyizhou · Reader</a><a href="/about">关于</a></footer>;
 }

@@ -1,22 +1,136 @@
 import type {Actor} from '../protocol';
-import type {LibraryPublication,PublicLibrary,PublicField,PublicLibraryBook,PublicLibraryContent} from '../../../lib/library/models';
-import {one,statement} from '../db';
+import type {LibraryBook,LibraryContentItem,LibraryPublication,PublicationScope,PublicationSelection,PublicLibrary,PublicField,PublicLibraryBook,PublicLibraryContent} from '../../../lib/library/models';
+import {one,read,statement} from '../db';
 import {fail} from '../errors';
 import {overview,profile} from './insights';
-import {ownContent} from './content-items';
+import {contentRow,ownContent} from './content-items';
 import {record,keys,revision} from './validation';
-export async function publication(db:D1Database,actor:Actor):Promise<LibraryPublication|null>{const p=await one<Record<string,unknown>>(db,'SELECT * FROM library_publications WHERE owner_id=?',[actor.userId]);return p?{slug:String(p.slug),enabled:!!p.enabled,revision:Number(p.revision),snapshot:sanitizePublicLibrary(JSON.parse(String(p.snapshot_json))),selection:selection(JSON.parse(String(p.selection_json))),publishedAt:Number(p.published_at)}:null;}
-export function selection(input:unknown){const v=record(input);keys(v,['entryIds','contentIds','fields','includeProfile','expectedRevision','confirmed']);for(const key of ['entryIds','contentIds'])if(!Array.isArray(v[key])||(v[key] as unknown[]).length>1000||(v[key] as unknown[]).some(id=>typeof id!=='string'||id.length>100))fail('INVALID_INPUT');if(!Array.isArray(v.fields)||v.fields.some(f=>!['rating','category','tags','status','completedDate'].includes(String(f))))fail('INVALID_INPUT');if(v.includeProfile!==undefined&&typeof v.includeProfile!=='boolean')fail('INVALID_INPUT');return {entryIds:[...new Set(v.entryIds as string[])],contentIds:[...new Set(v.contentIds as string[])],fields:[...new Set((v.fields as PublicField[]).filter(f=>['rating','category','tags'].includes(f)))],includeProfile:v.includeProfile===true};}
-export async function previewPublication(db:D1Database,actor:Actor,input:unknown):Promise<PublicLibrary>{const config=selection(input),all=await overview(db,actor),books:PublicLibraryBook[]=[],content:PublicLibraryContent[]=[];
- for(const id of config.entryIds){const b=all.books.find(b=>b.id===id);if(!b)fail('FORBIDDEN',403);const row:PublicLibraryBook={title:b.title,author:b.author,intro:b.intro,isbn:b.isbn,pages:b.details.pages,publicationYear:b.details.publicationYear};for(const f of config.fields)Object.assign(row,{[f]:b.details[f]});books.push(row);}
- for(const id of config.contentIds){const item=await ownContent(db,actor,id),row:PublicLibraryContent={kind:item.kind,title:item.title,author:item.author};if(config.fields.includes('category'))row.category=item.category;if(config.fields.includes('tags'))row.tags=item.tags;content.push(row);}
- let display:PublicLibrary['profile'];if(config.includeProfile){const p=await profile(db,actor);display={displayTitle:p.displayTitle,bio:p.bio,links:p.links};}return {version:1,...(display?{profile:display}:{}),books,content};}
-export async function publicationChange(db:D1Database,actor:Actor,action:string,input:unknown,now:number){const v=record(input),previous=await publication(db,actor);revision(v.expectedRevision,previous?.revision||0);if(action==='publication.toggle'){keys(v,['enabled','expectedRevision','confirmed']);if(typeof v.enabled!=='boolean'||!previous)fail('INVALID_INPUT');if(v.enabled&&v.confirmed!==true)fail('PUBLICATION_CONFIRMATION_REQUIRED');return {result:{...previous,enabled:v.enabled,revision:previous.revision+1},statement:statement('UPDATE library_publications SET enabled=?,revision=revision+1 WHERE owner_id=?',v.enabled?1:0,actor.userId)};}if(action==='publication.revoke'){keys(v,['expectedRevision']);return {result:{ok:true},statement:statement('UPDATE library_publications SET enabled=0,revision=revision+1 WHERE owner_id=?',actor.userId)};}if(v.confirmed!==true)fail('PUBLICATION_CONFIRMATION_REQUIRED');const config=selection(v),snapshot=await previewPublication(db,actor,v),slug=previous?.slug||crypto.randomUUID(),result:LibraryPublication={slug,enabled:true,revision:(previous?.revision||0)+1,snapshot,selection:config,publishedAt:now};return {result,statement:statement('INSERT INTO library_publications(owner_id,id,slug,enabled,revision,snapshot_json,selection_json,published_at) VALUES(?,?,?,1,?,?,?,?) ON CONFLICT(owner_id) DO UPDATE SET enabled=1,revision=excluded.revision,snapshot_json=excluded.snapshot_json,selection_json=excluded.selection_json,published_at=excluded.published_at',actor.userId,crypto.randomUUID(),slug,result.revision,JSON.stringify(snapshot),JSON.stringify(config),now)};}
+function scope(input:unknown):PublicationScope {
+ const value=record(input);
+ keys(value,['articles','subscriptions','reading']);
+ if(typeof value.articles!=='boolean'||typeof value.subscriptions!=='boolean'||typeof value.reading!=='boolean')fail('INVALID_INPUT');
+ return {articles:value.articles,subscriptions:value.subscriptions,reading:value.reading};
+}
+
+function selection(input:unknown,stored=false):PublicationSelection {
+ const value=record(input);
+ keys(value,stored?['entryIds','contentIds','fields','includeProfile','scope']:['entryIds','contentIds','fields','includeProfile','expectedRevision','confirmed']);
+ const publicationScope=stored&&value.scope!==undefined?scope(value.scope):undefined;
+ function ids(list:unknown):string[]{
+  if(!Array.isArray(list)||(!publicationScope&&list.length>1000)||list.some(id=>typeof id!=='string'||id.length>100))fail('INVALID_INPUT');
+  return [...new Set(list as string[])];
+ }
+ if(!Array.isArray(value.fields)||value.fields.some(field=>!['rating','category','tags','status','completedDate'].includes(String(field))))fail('INVALID_INPUT');
+ if(value.includeProfile!==undefined&&typeof value.includeProfile!=='boolean')fail('INVALID_INPUT');
+ const fields=[...new Set((value.fields as PublicField[]).filter(field=>['rating','category','tags'].includes(field)))];
+ return {entryIds:ids(value.entryIds),contentIds:ids(value.contentIds),fields,includeProfile:value.includeProfile===true,...(publicationScope?{scope:publicationScope}:{})};
+}
+
+export async function publication(db:D1Database,actor:Actor):Promise<LibraryPublication|null>{
+ const row=await one<Record<string,unknown>>(db,'SELECT * FROM library_publications WHERE owner_id=?',[actor.userId]);
+ if(!row)return null;
+ const config=selection(JSON.parse(String(row.selection_json)),true);
+ return {slug:String(row.slug),enabled:!!row.enabled,revision:Number(row.revision),snapshot:sanitizePublicLibrary(JSON.parse(String(row.snapshot_json)),config.scope?.reading===true),selection:config,publishedAt:Number(row.published_at)};
+}
+
+function publicBook(book:LibraryBook,fields:PublicField[]):PublicLibraryBook {
+ const result:PublicLibraryBook={title:book.title,author:book.author,intro:book.intro,isbn:book.isbn,pages:book.details.pages,publicationYear:book.details.publicationYear};
+ for(const field of fields)Object.assign(result,{[field]:book.details[field]});
+ return result;
+}
+
+function publicContent(item:LibraryContentItem,fields:PublicField[]):PublicLibraryContent {
+ const result:PublicLibraryContent={kind:item.kind,title:item.title,author:item.author};
+ if(fields.includes('category'))result.category=item.category;
+ if(fields.includes('tags'))result.tags=item.tags;
+ return result;
+}
+
+export async function previewPublication(db:D1Database,actor:Actor,input:unknown):Promise<PublicLibrary>{
+ const config=selection(input),all=await overview(db,actor),byId=new Map(all.books.map(book=>[book.id,book]));
+ const books=config.entryIds.map(id=>{const book=byId.get(id);if(!book)fail('FORBIDDEN',403);return publicBook(book,config.fields);});
+ const content:PublicLibraryContent[]=[];
+ for(const id of config.contentIds)content.push(publicContent(await ownContent(db,actor,id),config.fields));
+ const display=config.includeProfile?await profile(db,actor):undefined;
+ return {version:1,...(display?{profile:{displayTitle:display.displayTitle,bio:display.bio,links:display.links}}:{}),books,content};
+}
+
+async function scopedPublication(db:D1Database,actor:Actor,config:PublicationScope,enabled:boolean){
+ const fields:PublicField[]=config.reading?['category','tags','rating']:['category','tags'];
+ const selection:PublicationSelection={scope:config,entryIds:[],contentIds:[],fields,includeProfile:true};
+ const snapshot:PublicLibrary={version:1,books:[],content:[]};
+ if(!enabled)return {selection,snapshot};
+ const [library,display,rows]=await Promise.all([
+  overview(db,actor),profile(db,actor),
+  read<Record<string,unknown>>(db,statement("SELECT * FROM library_content_items WHERE owner_id=? AND ((?=1 AND kind='article') OR (?=1 AND kind='newsletter')) ORDER BY saved_at DESC,id",actor.userId,Number(config.articles),Number(config.subscriptions)))
+ ]);
+ selection.entryIds=library.books.map(book=>book.id);
+ selection.contentIds=rows.map(row=>String(row.id));
+ if(display.displayTitle||display.bio||display.links.length)snapshot.profile={displayTitle:display.displayTitle,bio:display.bio,links:display.links};
+ snapshot.books=library.books.map(book=>publicBook(book,fields));
+ snapshot.content=rows.map(row=>publicContent(contentRow(row),fields));
+ if(config.reading){
+  snapshot.reading={
+   fiveStarBookIndexes:library.books.flatMap((book,index)=>book.details.rating===5?[index]:[]),
+   years:library.stats.byYear.map(({year,count})=>({year,count})),
+  };
+ }
+ return {selection,snapshot};
+}
+
+export async function publicationChange(db:D1Database,actor:Actor,action:string,input:unknown,now:number){
+ const value=record(input),previous=await publication(db,actor);
+ revision(value.expectedRevision,previous?.revision||0);
+ if(action==='publication.toggle'){
+  keys(value,['enabled','expectedRevision','confirmed']);
+  if(typeof value.enabled!=='boolean'||!previous)fail('INVALID_INPUT');
+  if(value.enabled&&value.confirmed!==true)fail('PUBLICATION_CONFIRMATION_REQUIRED');
+  if(value.enabled&&previous.selection.scope)fail('INVALID_INPUT');
+  return {result:{...previous,enabled:value.enabled,revision:previous.revision+1},statement:statement('UPDATE library_publications SET enabled=?,revision=revision+1 WHERE owner_id=?',value.enabled?1:0,actor.userId)};
+ }
+ if(action==='publication.revoke'){
+  keys(value,['expectedRevision']);
+  return {result:{ok:true},statement:statement('UPDATE library_publications SET enabled=0,revision=revision+1 WHERE owner_id=?',actor.userId)};
+ }
+ let enabled=true,config:PublicationSelection,snapshot:PublicLibrary;
+ if(value.scope!==undefined){
+  keys(value,['enabled','scope','expectedRevision','confirmed']);
+  if(typeof value.enabled!=='boolean')fail('INVALID_INPUT');
+  enabled=value.enabled;
+  if(enabled&&value.confirmed!==true)fail('PUBLICATION_CONFIRMATION_REQUIRED');
+  ({selection:config,snapshot}=await scopedPublication(db,actor,scope(value.scope),enabled));
+ }else{
+  if(value.confirmed!==true)fail('PUBLICATION_CONFIRMATION_REQUIRED');
+  config=selection(value);
+  snapshot=await previewPublication(db,actor,value);
+ }
+ const slug=previous?.slug||crypto.randomUUID();
+ const result:LibraryPublication={slug,enabled,revision:(previous?.revision||0)+1,snapshot,selection:config,publishedAt:enabled?now:previous?.publishedAt||0};
+ return {result,statement:statement(`INSERT INTO library_publications(owner_id,id,slug,enabled,revision,snapshot_json,selection_json,published_at)
+  VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(owner_id) DO UPDATE SET enabled=excluded.enabled,revision=excluded.revision,
+  snapshot_json=excluded.snapshot_json,selection_json=excluded.selection_json,published_at=excluded.published_at`,
+  actor.userId,crypto.randomUUID(),slug,Number(enabled),result.revision,JSON.stringify(snapshot),JSON.stringify(config),result.publishedAt)};
+}
 // Rebuild every public response from allowed fields, including snapshots created before this boundary.
-export function sanitizePublicLibrary(value:unknown):PublicLibrary {const v=record(value);const books=(Array.isArray(v.books)?v.books:[]).map(raw=>{const b=record(raw),out:PublicLibraryBook={title:typeof b.title==='string'?b.title:'',author:typeof b.author==='string'?b.author:''};for(const key of ['intro','isbn','category'] as const)if(typeof b[key]==='string'||b[key]===null)out[key]=b[key] as string|null;for(const key of ['pages','publicationYear','rating'] as const)if(typeof b[key]==='number'||b[key]===null)out[key]=b[key] as number|null;if(Array.isArray(b.tags))out.tags=b.tags.filter((t):t is string=>typeof t==='string');return out;});const content=(Array.isArray(v.content)?v.content:[]).map(raw=>{const c=record(raw),out:PublicLibraryContent={kind:c.kind==='newsletter'?'newsletter':'article',title:typeof c.title==='string'?c.title:'',author:typeof c.author==='string'?c.author:null};if(typeof c.category==='string'||c.category===null)out.category=c.category as string|null;if(Array.isArray(c.tags))out.tags=c.tags.filter((t):t is string=>typeof t==='string');return out;});let profile:PublicLibrary['profile'];if(v.profile&&typeof v.profile==='object'){const p=record(v.profile);profile={displayTitle:typeof p.displayTitle==='string'?p.displayTitle:'',bio:typeof p.bio==='string'?p.bio:'',links:Array.isArray(p.links)?p.links.filter((x):x is string=>typeof x==='string'&&/^https?:\/\//.test(x)):[]};}return {version:1,...(profile?{profile}:{}),books,content};}
-export async function publicLibrary(db:D1Database,slug:string):Promise<PublicLibrary>{const p=await one<{snapshot_json:string;revision:number;recommendation_enabled:number}>(db,'SELECT p.snapshot_json,p.revision,COALESCE(j.enabled=1 AND j.public_enabled=1 AND j.credential IS NOT NULL,0) recommendation_enabled FROM library_publications p JOIN user u ON u.id=p.owner_id LEFT JOIN library_jev_settings j ON j.owner_id=p.owner_id WHERE p.slug=? AND p.enabled=1 AND COALESCE(u.banned,0)=0',[slug]);if(!p)fail('NOT_FOUND',404);const result=sanitizePublicLibrary(JSON.parse(p.snapshot_json));return {...result,publicationRevision:p.revision,recommendationEnabled:!!p.recommendation_enabled,books:result.books.map((b,index)=>({...b,coverUrl:`/api/public/library/${slug}/covers/${index}`}))};}
+export function sanitizePublicLibrary(value:unknown,includeReading=false):PublicLibrary {const v=record(value);const books=(Array.isArray(v.books)?v.books:[]).map(raw=>{const b=record(raw),out:PublicLibraryBook={title:typeof b.title==='string'?b.title:'',author:typeof b.author==='string'?b.author:''};for(const key of ['intro','isbn','category'] as const)if(typeof b[key]==='string'||b[key]===null)out[key]=b[key] as string|null;for(const key of ['pages','publicationYear','rating'] as const)if(typeof b[key]==='number'||b[key]===null)out[key]=b[key] as number|null;if(Array.isArray(b.tags))out.tags=b.tags.filter((t):t is string=>typeof t==='string');return out;});const content=(Array.isArray(v.content)?v.content:[]).map(raw=>{const c=record(raw),out:PublicLibraryContent={kind:c.kind==='newsletter'?'newsletter':'article',title:typeof c.title==='string'?c.title:'',author:typeof c.author==='string'?c.author:null};if(typeof c.category==='string'||c.category===null)out.category=c.category as string|null;if(Array.isArray(c.tags))out.tags=c.tags.filter((t):t is string=>typeof t==='string');return out;});let profile:PublicLibrary['profile'];if(v.profile&&typeof v.profile==='object'){const p=record(v.profile);profile={displayTitle:typeof p.displayTitle==='string'?p.displayTitle:'',bio:typeof p.bio==='string'?p.bio:'',links:Array.isArray(p.links)?p.links.filter((x):x is string=>typeof x==='string'&&/^https?:\/\//.test(x)):[]};}let reading:PublicLibrary['reading'];
+ if(includeReading&&v.reading&&typeof v.reading==='object'){
+  const summary=record(v.reading);
+  const indexes=Array.isArray(summary.fiveStarBookIndexes)?summary.fiveStarBookIndexes:[];
+  const years=Array.isArray(summary.years)?summary.years:[];
+  reading={
+   fiveStarBookIndexes:[...new Set(indexes.filter((index):index is number=>typeof index==='number'&&Number.isSafeInteger(index)&&index>=0&&index<books.length))],
+   years:years.flatMap(item=>{
+    if(!item||typeof item!=='object'||Array.isArray(item))return [];
+    const {year,count}=record(item);
+    return typeof year==='number'&&Number.isSafeInteger(year)&&year>=1&&year<=9999&&typeof count==='number'&&Number.isSafeInteger(count)&&count>0?[{year,count}]:[];
+   }),
+  };
+ }
+ return {version:1,...(profile?{profile}:{}),books,content,...(reading?{reading}:{})};
+}
+export async function publicLibrary(db:D1Database,slug:string):Promise<PublicLibrary>{const p=await one<{snapshot_json:string;reading_enabled:number;revision:number;recommendation_enabled:number}>(db,"SELECT p.snapshot_json,COALESCE(json_extract(p.selection_json,'$.scope.reading'),0) reading_enabled,p.revision,COALESCE(j.enabled=1 AND j.public_enabled=1 AND j.credential IS NOT NULL,0) recommendation_enabled FROM library_publications p JOIN user u ON u.id=p.owner_id LEFT JOIN library_jev_settings j ON j.owner_id=p.owner_id WHERE p.slug=? AND p.enabled=1 AND COALESCE(u.banned,0)=0",[slug]);if(!p)fail('NOT_FOUND',404);const result=sanitizePublicLibrary(JSON.parse(p.snapshot_json),p.reading_enabled===1);return {...result,publicationRevision:p.revision,recommendationEnabled:!!p.recommendation_enabled,books:result.books.map((b,index)=>({...b,coverUrl:`/api/public/library/${slug}/covers/${index}`}))};}
 export async function publicCover(request:Request,env:import('../env').Env,slug:string,index:number):Promise<Response>{
- if(!env.READER_FILES||!Number.isInteger(index)||index<0||index>1000)fail('NOT_FOUND',404);
+ if(!env.READER_FILES||!Number.isInteger(index)||index<0||!Number.isSafeInteger(index))fail('NOT_FOUND',404);
  const query="SELECT c.object_key,c.mime,c.generation,p.revision FROM library_publications p JOIN user u ON u.id=p.owner_id JOIN shelf_entries e ON e.id=json_extract(p.selection_json,'$.entryIds['||CAST(? AS INTEGER)||']') AND e.user_id=p.owner_id JOIN book_covers c ON c.entry_id=e.id WHERE p.slug=? AND p.enabled=1 AND COALESCE(u.banned,0)=0 AND e.hidden=0 AND c.state='ready'";
  const r=await one<{object_key:string;mime:string;generation:number;revision:number}>(env.DB,query,[index,slug]);if(!r||!['image/png','image/jpeg','image/webp','image/gif','image/avif'].includes(r.mime))fail('NOT_FOUND',404);
  const object=await env.READER_FILES.get(r.object_key),fresh=await one<{object_key:string;generation:number;revision:number}>(env.DB,query,[index,slug]);if(!object||!fresh||fresh.object_key!==r.object_key||fresh.generation!==r.generation||fresh.revision!==r.revision)fail('NOT_FOUND',404);

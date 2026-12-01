@@ -1,4 +1,4 @@
-import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
+import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,PublicationScope,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
 import type {FeedArticle,RssFeed,RssMark,RssSettings,SavedRssArticle} from './rss';
 async function request<T>(path:string,method='GET',data?:unknown,signal?:AbortSignal):Promise<T>{const r=await fetch('/api/library/'+path,{method,credentials:'same-origin',cache:'no-store',headers:data?{'content-type':'application/json'}:undefined,body:data?JSON.stringify(data):undefined,signal});const value=await r.json() as {error?:{code?:string}};if(!r.ok)throw Error(value.error?.code||'SERVICE_UNAVAILABLE');return value as T;}
 import type {WereadAnnualReport,LocalAnnualReadingReport} from '../weread/annual';
@@ -25,6 +25,7 @@ export const libraryApi={
  updateProfile:(input:Omit<LibraryProfile,'revision'>&{expectedRevision:number})=>request<LibraryProfile>('profile','PATCH',input),
  previewPublication:(selection:PublicationSelection)=>request<PublicLibrary>('publications/preview','POST',selection),
  publication:()=>request<LibraryPublication|null>('publications'),
+ publishScope:(enabled:boolean,scope:PublicationScope,expectedRevision:number)=>request<LibraryPublication>('publications','POST',{enabled,scope,expectedRevision,confirmed:enabled}),
  publish:(selection:PublicationSelection,expectedRevision:number)=>request<LibraryPublication>('publications','POST',{...selection,expectedRevision,confirmed:true}),
  revoke:(expectedRevision:number)=>request<{ok:true}>('publications','DELETE',{expectedRevision}),
  jev:()=>request<JevSettings>('jev'),
