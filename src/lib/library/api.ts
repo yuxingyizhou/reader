@@ -8,7 +8,7 @@ export const libraryApi={
  saveRssSettings:(days:number)=>request<RssSettings>('rss/settings','PATCH',{days}),
  rssMarks:(sourceId:string,ids:string[],signal?:AbortSignal)=>request<{items:RssMark[]}>(`rss/sources/${encodeURIComponent(sourceId)}`,'POST',{ids},signal),
  rssMark:(sourceId:string,article:FeedArticle,patch:{read?:boolean;starred?:boolean;opened?:true})=>request<RssMark>(`rss/sources/${encodeURIComponent(sourceId)}`,'PATCH',{article,...patch}),
- rssSaved:(mode:'starred'|'recent',page=1,signal?:AbortSignal)=>request<{items:SavedRssArticle[];more:boolean}>(`rss/saved?mode=${mode}&page=${page}`,'GET',undefined,signal),
+ rssSaved:(mode:'starred'|'recent',page=1,signal?:AbortSignal,query='')=>request<{items:SavedRssArticle[];more:boolean}>(`rss/saved?mode=${mode}&page=${page}&q=${encodeURIComponent(query)}`,'GET',undefined,signal),
  rssArticle:(sourceId:string,id:string,signal?:AbortSignal)=>request<SavedRssArticle>(`rss/sources/${encodeURIComponent(sourceId)}?${new URLSearchParams({article:id})}`,'GET',undefined,signal),
  annualSnapshot:(year:number,signal?:AbortSignal)=>request<{report:WereadAnnualReport|null;snapshotRevision:number}>(`weread/annual?year=${year}`,'GET',undefined,signal),
  saveAnnual:(apiKey:string,year:number,expectedRevision:number,signal?:AbortSignal)=>request<{report:WereadAnnualReport|null;snapshotRevision:number}>('weread/annual','POST',{apiKey,year,expectedRevision},signal),

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
 const base=process.env.REPORT_TEST_BASE||'http://localhost:3100',output=new URL('../artifacts/library-reports-browser/',import.meta.url);
 await mkdir(output,{recursive:true});
-const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||(process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined),headless:true});
 const details={rating:5,pages:240,publicationYear:2020,completedDate:'2026-02-28',startedDate:null,category:'文学',tags:[],revision:1,updatedAt:null};
 const books=Array.from({length:10},(_,i)=>({id:`book-${i}`,title:`书库年度测试 ${i+1}`,author:i<5?'鲁迅':'伍尔夫',isbn:null,coverUrl:'https://covers.openlibrary.org/b/id/1-M.jpg',intro:null,sourceUrl:null,bookId:null,status:i<7?'read':i===7?'reading':'want',addedAt:'2026-10-28',lastReadAt:null,seconds:3600,externalSeconds:99999,amberCreatedAt:null,source:'manual',details:{...details,completedDate:i===0?null:`2026-${String(i%6+1).padStart(2,'0')}-12`,pages:i===1?null:240,rating:i===2?null:i%2?4:5}}));
 const counts={books:10,read:7,reading:1,want:2,articles:0,newsletters:0};
@@ -41,13 +41,15 @@ try{
  await page.route('https://covers.openlibrary.org/**',r=>r.abort());
  await page.goto(base+'/bookshelf?experience=manage&manageTab=insights');
  await page.getByRole('heading',{name:'阅读统计',exact:true}).waitFor();
- assert.equal(await page.getByRole('button',{name:'微信读书数据',exact:true}).count(),1,'Private insights must expose WeRead directly');
- await page.getByText('1 本已读书籍尚无有效完成日期',{exact:true}).waitFor();
- await page.getByRole('heading',{name:'阅读统计',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:new URL('insights-desktop.png',output).pathname.slice(1)});await page.getByRole('button',{name:'年度阅读卡片',exact:true}).click();
+ await page.getByRole('button',{name:/查看全部.*本/}).first().click();
+ await page.getByRole('dialog',{name:'在读',exact:true}).waitFor();
+ await page.keyboard.press('Escape');
+ await page.getByText('1 本待补完成日期',{exact:true}).waitFor();
+ await page.getByRole('heading',{name:'阅读统计',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:new URL('insights-desktop.png',output).pathname});await page.getByRole('button',{name:'年度报告',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'年度阅读卡片'});
  console.log('Wait local poster');await dialog.getByRole('img',{name:/本人书库.*预览/}).waitFor();
  const localImg=dialog.getByRole('img');assert.deepEqual(await localImg.evaluate(i=>({width:i.naturalWidth,height:i.naturalHeight})),{width:1080,height:1500});
- const localDownload=page.waitForEvent('download');await dialog.getByRole('link',{name:'下载 PNG'}).click();const download=await localDownload;await download.saveAs(new URL('library-2026.png',output).pathname.slice(1));
+ const localDownload=page.waitForEvent('download');await dialog.getByRole('link',{name:'下载 PNG'}).click();const download=await localDownload;await download.saveAs(new URL('library-2026.png',output).pathname);
  const file=await readFile(new URL('library-2026.png',output));assert.equal(file.subarray(1,4).toString(),'PNG');
  await dialog.getByRole('combobox',{name:/数据来源/}).selectOption('weread');
  assert.equal(await dialog.getByRole('link',{name:'下载 PNG'}).count(),0);
@@ -56,16 +58,16 @@ try{
  await dialog.getByRole('img',{name:/微信读书.*预览/}).waitFor();assert.equal(await dialog.getByLabel('微信读书临时 API Key',{exact:true}).inputValue(),'');
  const annualRequest=writes.find(x=>x.path==='/api/library/weread/annual');assert.deepEqual(annualRequest.body,{apiKey:'wrk-fixture-key',year:2026,expectedRevision:0});
  assert.equal(await dialog.getByText('26 小时',{exact:true}).count(),1);assert.equal(await dialog.getByText('—',{exact:true}).count(),2,'Unknown read days and hourly values must remain unknown.');
- await page.screenshot({path:new URL('annual-desktop.png',output).pathname.slice(1)});
- const remoteDownload=page.waitForEvent('download');await dialog.getByRole('link',{name:'下载 PNG'}).click();await (await remoteDownload).saveAs(new URL('weread-2026.png',output).pathname.slice(1));
+ await page.screenshot({path:new URL('annual-desktop.png',output).pathname});
+ const remoteDownload=page.waitForEvent('download');await dialog.getByRole('link',{name:'下载 PNG'}).click();await (await remoteDownload).saveAs(new URL('weread-2026.png',output).pathname);
  assert.equal(writes.filter(x=>x.path.includes('publications')).length,0);assert.equal(await page.evaluate(()=>Object.values(localStorage).some(x=>x.includes('wrk-fixture-key'))),false);
- await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert.equal(await page.getByRole('button',{name:'年度阅读卡片',exact:true}).evaluate(el=>el===document.activeElement),true);
+ await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert.equal(await page.getByRole('button',{name:'年度报告',exact:true}).evaluate(el=>el===document.activeElement),true);
  // A saved snapshot must reopen without credentials; exports must preserve source evidence, never keys.
- await page.getByRole('button',{name:'微信读书数据',exact:true}).click();
+ await page.getByRole('button',{name:'年度报告',exact:true}).click();await dialog.getByLabel('数据来源').selectOption('weread');
  await dialog.getByText('26 小时',{exact:true}).waitFor();
  assert.equal(await dialog.getByLabel('数据来源').inputValue(),'weread');
  assert.equal(await dialog.getByRole('link',{name:'获取官方 Key'}).getAttribute('href'),'https://weread.qq.com/r/weread-skills');
- const backupEvent=page.waitForEvent('download');await dialog.getByRole('button',{name:'备份 JSON'}).click();const backup=await backupEvent;await backup.saveAs(new URL('weread-2026.json',output).pathname.slice(1));const json=JSON.parse(await readFile(new URL('weread-2026.json',output),'utf8'));
+ const backupEvent=page.waitForEvent('download');await dialog.getByRole('button',{name:'备份 JSON'}).click();const backup=await backupEvent;await backup.saveAs(new URL('weread-2026.json',output).pathname);const json=JSON.parse(await readFile(new URL('weread-2026.json',output),'utf8'));
  assert.equal(json.schemaVersion,1);assert.equal(json.units.time,'seconds');assert.equal(json.reports.weread.totalReadSeconds,93600);assert.ok(json.coverage.weread.missingMonths.includes(3));assert.equal(JSON.stringify(json).includes('wrk-fixture-key'),false);
  // Service disabled must not blame the key; a conflict refreshes the authoritative version.
  postError='DISABLED';await dialog.getByLabel('微信读书临时 API Key',{exact:true}).fill('wrk-disabled');await dialog.getByRole('button',{name:'获取并保存年度数据'}).click();await dialog.getByRole('alert').filter({hasText:'尚未启用'}).waitFor();assert.equal(await dialog.getByLabel('微信读书临时 API Key',{exact:true}).inputValue(),'');
@@ -81,10 +83,10 @@ try{
  delayPost=true;await dialog.getByLabel('微信读书临时 API Key',{exact:true}).fill('wrk-late');await dialog.getByRole('button',{name:'获取并保存年度数据'}).click();await dialog.getByLabel('数据来源').selectOption('local-time');await dialog.getByText('2 小时',{exact:true}).waitFor();await page.waitForTimeout(850);assert.equal(await dialog.getByLabel('数据来源').inputValue(),'local-time');assert.equal(await dialog.getByRole('alert').count(),0);delayPost=false;
  await dialog.getByLabel('数据来源').selectOption('weread');await dialog.getByText('1 小时',{exact:true}).waitFor();
  await dialog.getByRole('button',{name:'删除微信快照',exact:true}).click();await dialog.getByRole('button',{name:'取消',exact:true}).click();assert.equal(saved.totalReadSeconds,3600);await dialog.getByRole('button',{name:'删除微信快照',exact:true}).click();await dialog.getByRole('button',{name:'确认删除快照',exact:true}).click();await dialog.getByText(/该年尚无微信年度快照/).waitFor();assert.equal(saved,null);assert.equal(writes.filter(x=>x.path==='/api/library/weread/annual'&&x.body.expectedRevision!==undefined).at(-1).body.expectedRevision,snapshotRevision-1);
- await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert.equal(await page.getByRole('button',{name:'微信读书数据',exact:true}).evaluate(el=>el===document.activeElement),true);
+ await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert.equal(await page.getByRole('button',{name:'年度报告',exact:true}).evaluate(el=>el===document.activeElement),true);
 
- await page.setViewportSize({width:390,height:844});console.log('Open annual card');await page.screenshot({path:new URL('insights-desktop.png',output).pathname.slice(1)});await page.getByRole('button',{name:'年度阅读卡片',exact:true}).click();console.log('Wait local poster');await dialog.getByRole('img',{name:/本人书库.*预览/}).waitFor();assert.ok(await dialog.evaluate(el=>el.getBoundingClientRect().width<=innerWidth));await page.screenshot({path:new URL('annual-mobile.png',output).pathname.slice(1)});
- await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});await page.setViewportSize({width:768,height:1024});await page.getByRole('button',{name:'年度阅读卡片',exact:true}).click();await dialog.evaluate(el=>el.classList.add('reader-night'));await dialog.getByLabel('数据来源').selectOption('local-time');await dialog.getByRole('img',{name:/本站计时.*预览/}).waitFor();assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth));assert.equal(await dialog.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(32, 38, 32)');for(const control of await dialog.locator('button,input,select,a').all()){if(await control.isVisible())assert.ok(await control.evaluate(el=>el.getBoundingClientRect().height>=44),'Report controls must have 44px touch targets');}await page.screenshot({path:new URL('annual-dark-tablet.png',output).pathname.slice(1)});
+ await page.setViewportSize({width:390,height:844});console.log('Open annual card');await page.screenshot({path:new URL('insights-desktop.png',output).pathname});await page.getByRole('button',{name:'年度报告',exact:true}).click();console.log('Wait local poster');await dialog.getByRole('img',{name:/本人书库.*预览/}).waitFor();assert.ok(await dialog.evaluate(el=>el.getBoundingClientRect().width<=innerWidth));await page.screenshot({path:new URL('annual-mobile.png',output).pathname});
+ await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});await page.setViewportSize({width:768,height:1024});await page.getByRole('button',{name:'年度报告',exact:true}).click();await dialog.evaluate(el=>el.classList.add('reader-night'));await dialog.getByLabel('数据来源').selectOption('local-time');await dialog.getByRole('img',{name:/本站计时.*预览/}).waitFor();assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth));assert.equal(await dialog.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(32, 38, 32)');for(const control of await dialog.locator('button,input,select,a').all()){if(await control.isVisible())assert.ok(await control.evaluate(el=>el.getBoundingClientRect().height>=44),'Report controls must have 44px touch targets');}await page.screenshot({path:new URL('annual-dark-tablet.png',output).pathname});
  assert.deepEqual(errors,[]);console.log('PASS report browser: private direct entry; saved snapshots; revisions/corrections/conflicts/deletion; DISABLED; editable year; stale GET/POST; separate ledger/comparison sources; safe JSON +1080x1500 PNG; cleared keys; no publication; focus; mobile and dark tablet touch targets. '+output.pathname);
  await context.close();
 }finally{await browser.close();}

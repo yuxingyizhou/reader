@@ -3,3 +3,21 @@
 .dialog::backdrop{background:var(--color-shadow-ink);backdrop-filter:blur(6px)}.dialog button:disabled{opacity:.55;cursor:wait}.actions a{display:inline-flex;align-items:center;padding:10px 16px;background:var(--color-accent);color:var(--color-bg);border-radius:var(--radius-sm);text-decoration:none}.actions a:focus-visible{outline:2px solid var(--color-focus);outline-offset:3px}
 
 .controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end}.controls label{min-width:0}.controls input,.controls select,.dialog button,.actions a{min-height:44px;box-sizing:border-box}.controls input[type=password]{width:100%}.controls input[type=number]{width:100%}.heading{flex-wrap:wrap}.heading h2{margin-right:auto}.snapshotActions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}.snapshotActions p{flex-basis:100%;margin:0}.actions{flex-wrap:wrap}.reportBody section{min-width:0;overflow-wrap:anywhere}.reportBody h3{font-size:var(--font-title);font-weight:500}.muted{overflow-wrap:anywhere}.muted a{color:var(--color-accent);display:inline-flex;align-items:center;min-height:44px}.reportSummary>div{min-width:0}.dialog{box-sizing:border-box}.error button{margin-left:12px}.metrics>button{min-height:44px}.bars li>button{min-height:44px}@media(max-width:480px){.controls{gap:12px}.controls label:has(input[type=password]),.controls>button{grid-column:1/-1}.actions>*{flex:1;justify-content:center}.dialogHeader{gap:10px}.dialogHeader h2{font-size:var(--font-title)}}
+
+.metrics {background:var(--color-surface-subtle);border:0;border-radius:var(--radius-md);padding:clamp(16px,3vw,32px);gap:20px}
+.metrics strong {font-family:var(--serif),serif;font-size:clamp(28px,3vw,42px)}
+.metrics button:hover span {text-decoration:underline}
+.chartGrid {align-items:start;gap:32px}
+.chartGrid > * {border-top:1px solid var(--color-border);padding-top:20px}
+.insights .bars {max-height:none}
+.miniShelf {display:grid;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:clamp(112px,14%,155px);overflow-x:auto;scroll-snap-type:x proximity}
+.miniShelf button {scroll-snap-align:start}
+
+.sectionHeader{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.sectionHeader h3{margin:0}
+.sectionHeader button{min-height:44px}
+.fullList{list-style:none;margin:0;padding:0}
+.fullList li+li{border-top:1px solid var(--color-border)}
+.fullList button{width:100%;display:flex;align-items:center;gap:14px;text-align:start;background:none;color:inherit;border:0;padding:10px 0}
+.fullList small{display:block;color:var(--color-text-muted)}
+.fullList :global(.book-cover-stage){width:34px;flex:none}

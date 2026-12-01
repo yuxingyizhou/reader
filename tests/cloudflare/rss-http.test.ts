@@ -79,6 +79,17 @@ it('keeps article history separate from unread state and restricts access to the
  expect((await call(path,'PATCH',{article,read:true},{cookie:otherCookie})).status).toBe(403);
  expect((await (await call('/api/library/rss/saved?mode=recent','GET',undefined,{cookie:otherCookie})).json())).toEqual({items:[],more:false});
 
+ const savedPath='/api/library/rss/saved?mode=starred';
+ await h.db.batch(Array.from({length:30},(_,index)=>{
+  const filler={...article,id:'filler-'+index,title:'Filler '+index};
+  return h.db.prepare(`INSERT INTO library_rss_article_state(subscription_id,article_id,article_json,starred,updated_at)
+   VALUES(?,?,?,1,?)`).bind(source.id,filler.id,JSON.stringify(filler),starred.items[0].savedAt+1);
+ }));
+ expect(await (await call(savedPath)).json()).toMatchObject({more:true});
+ expect(await (await call(savedPath+'&q='+encodeURIComponent('rss 阅读'))).json()).toMatchObject({items:[{article}],more:false});
+ expect(await (await call(savedPath+'&q=OPENAI')).json()).toMatchObject({more:true,items:Array.from({length:30},()=>expect.objectContaining({sourceTitle:'OpenAI News'}))});
+ expect(await (await call(savedPath+'&q=RSS','GET',undefined,{cookie:otherCookie})).json()).toEqual({items:[],more:false});
+
  expect((await call('/api/library/content/'+source.id,'DELETE',{expectedRevision:source.revision})).status).toBe(200);
  expect(await h.db.prepare('SELECT COUNT(*) count FROM library_rss_article_state WHERE subscription_id=?').bind(source.id).first('count')).toBe(0);
 });

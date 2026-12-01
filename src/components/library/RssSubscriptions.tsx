@@ -183,7 +183,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  return <section className={styles.page}>
   <header className={styles.heading}>
    <h1>RSS 订阅</h1>
-   <div className={styles.actions}><Link href="/bookshelf?manageTab=articles&articleView=rss" className="quiet-link" onClick={event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();onManageArticles();}}}>管理收藏文章</Link><button className="button secondary" onClick={()=>setDialog('manage')}><Settings2 size={16}/>订阅源管理</button>
+   <div className={styles.actions}><button className="button secondary" aria-label="订阅源管理" title="订阅源管理" onClick={()=>setDialog('manage')}><Settings2 size={16}/></button>
     <button className="button primary" onClick={()=>setDialog('add')}><Plus size={17}/>添加订阅</button></div>
   </header>
   {sourceError&&<p role="alert">{sourceError} <button onClick={updateSources}>重试</button></p>}
@@ -194,6 +194,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
     <nav className={styles.filters} aria-label="文章筛选">
      {([['all','全部'],['unread','未读'],['starred','收藏']] as const).map(([id,label])=><button key={id} aria-pressed={filter===id&&!scope} onClick={()=>pick(null,id)}>{label}</button>)}
     </nav>
+    <Link href="/bookshelf?manageTab=articles&articleView=rss" className="quiet-link" onClick={event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();onManageArticles();}}}>管理收藏</Link>
     {Array.from(groups.entries()).sort(([a],[b])=>a.localeCompare(b,'zh-CN')).map(([group,list])=><details key={group} className={styles.group} open>
      <summary><ChevronDown size={14} aria-hidden="true"/>{group||'未分组'}</summary>
      {list.length>1&&group&&<button className={styles.source} aria-pressed={Boolean(scope&&'group'in scope&&scope.group===group)} onClick={()=>pick({group})}>浏览分组</button>}

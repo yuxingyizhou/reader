@@ -3,14 +3,22 @@ import {lazy,Suspense,useEffect,useMemo,useState} from 'react';
 import {libraryApi} from '@/lib/library/api';
 import type {LibraryOverview,LibraryBook} from '@/lib/library/models';
 import {completionYear,groupBooks,visibleBooks} from '@/lib/library/report';
+import Dialog from '../bookshelf/Dialog';
 import {Cover} from '@/components/bookshelf/BookCard';
 const ReadingWrappedDialog=lazy(()=>import('./ReadingWrappedDialog'));
 import styles from './report.module.css';
 import {Distribution} from './Distribution';
-type Filter={status?:'want'|'reading'|'read';category?:string;author?:string};
-export interface LibraryInsightsProps {userId:string;revision:number;onOpen:(id:string)=>void;onFilter?:(filter:Filter)=>void}
-function MiniShelf({title,books,onOpen}:{title:string;books:LibraryBook[];onOpen:(id:string)=>void}){return <section className={styles.shelfSection}><h3>{title}<span>{books.length}</span></h3>{books.length?<div className={styles.miniShelf}>{books.slice(0,8).map(b=><button key={b.id} onClick={()=>onOpen(b.id)} title={`${b.title} · ${b.author}`}><Cover item={b} size="M"/><strong>{b.title}</strong><small>{b.author}</small></button>)}</div>:<p className={styles.muted}>暂无书籍</p>}</section>;}
-export default function LibraryInsights({userId,revision,onOpen,onFilter}:LibraryInsightsProps){
+export interface LibraryInsightsProps {userId:string;revision:number;onOpen:(id:string)=>void}
+type ListFilter={kind:'status';value:LibraryBook['status']}|{kind:'rating'}|{kind:'author';value:string};
+const statusLabel={read:'已读',reading:'在读',want:'想读'};
+function MiniShelf({title,books,onOpen,onAll}:{title:string;books:LibraryBook[];onOpen:(id:string)=>void;onAll:()=>void}){
+ return <section className={styles.shelfSection}>
+  <header className={styles.sectionHeader}><h3>{title}<span>{books.length}</span></h3>{!!books.length&&<button className="quiet-link" onClick={onAll}>查看全部 {books.length} 本</button>}</header>
+  {books.length?<div className={styles.miniShelf}>{books.slice(0,8).map(book=><button key={book.id} onClick={()=>onOpen(book.id)} title={book.title+' · '+book.author}><Cover item={{...book,status:undefined}} size="M"/><strong>{book.title}</strong><small>{book.author}</small></button>)}</div>:<p className={styles.muted}>暂无书籍</p>}
+ </section>;
+}
+export default function LibraryInsights({userId,revision,onOpen}:LibraryInsightsProps){
+ const [filter,setFilter]=useState<ListFilter|null>(null),[allAuthors,setAllAuthors]=useState(false);
  const [snapshot,setSnapshot]=useState<{owner:string;data:LibraryOverview}|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0),[wrapped,setWrapped]=useState<'library'|'weread'|null>(null);
  useEffect(()=>{let active=true;const abort=new AbortController();setSnapshot(null);setError('');setWrapped(null);libraryApi.overview(abort.signal).then(data=>{if(active)setSnapshot({owner:userId,data});}).catch(()=>{if(active&&!abort.signal.aborted)setError('统计载入失败，请重试。');});return ()=>{active=false;abort.abort();};},[userId,revision,retry]);
  const data=snapshot?.owner===userId?snapshot.data:null;
@@ -20,19 +28,34 @@ export default function LibraryInsights({userId,revision,onOpen,onFilter}:Librar
  const avg=rated.length?rated.reduce((n,b)=>n+b.details.rating!,0)/rated.length:null;
  if(error)return <div role="alert" className={styles.empty}>{error}<button onClick={()=>setRetry(v=>v+1)}>重试</button></div>;
  if(!data)return <p className={styles.empty} role="status">正在统计书库…</p>;
+ const reading=books.filter(book=>book.status==='reading').sort((a,b)=>(b.lastReadAt||'').localeCompare(a.lastReadAt||''));
+ const fiveStars=books.filter(book=>book.details.rating===5).sort((a,b)=>(b.details.completedDate||'').localeCompare(a.details.completedDate||''));
+ const knownPages=read.filter(book=>book.details.pages!==null);
+ const undated=read.length-[...yearCounts.values()].reduce((sum,count)=>sum+count,0);
+ const authors=groupBooks(read,'author'),categories=groupBooks(read,'category');
+ const title=!filter?'':filter.kind==='rating'?'五星之选':filter.kind==='author'?filter.value:statusLabel[filter.value];
+ const list=!filter?[]:filter.kind==='rating'?fiveStars:filter.kind==='author'?read.filter(book=>(book.author.trim()||'未知作者')===filter.value):
+  filter.value==='reading'?reading:books.filter(book=>book.status===filter.value);
  return <div className={styles.insights}>
-  <div className={styles.heading}><h2>阅读统计</h2><button onClick={()=>setWrapped('library')}>年度阅读卡片</button><button onClick={()=>setWrapped('weread')}>微信读书数据</button></div>
+  <div className={styles.heading}><h2>阅读统计</h2><button onClick={()=>setWrapped('library')}>年度报告</button></div>
   <div className={styles.metrics}>
-   {onFilter?<button onClick={()=>onFilter({status:'read'})}><strong>{read.length}</strong><span>已读</span></button>:<div><strong>{read.length}</strong><span>已读</span></div>}
-   <div><strong>{read.reduce((n,b)=>n+(b.details.pages||0),0).toLocaleString()}</strong><span>已读书目页数</span><small>{read.filter(b=>b.details.pages===null).length} 本缺页数</small></div>
+   {(['read','reading','want'] as const).map(status=><button key={status} onClick={()=>setFilter({kind:'status',value:status})}><strong>{books.filter(book=>book.status===status).length}</strong><span>{statusLabel[status]}</span></button>)}
+   <div><strong>{knownPages.length?knownPages.reduce((sum,book)=>sum+(book.details.pages||0),0).toLocaleString():'—'}</strong><span>已知书目页数</span><small>{knownPages.length?knownPages.length+' 本有记录':'尚无页数记录'}</small></div>
    <div><strong>{avg===null?'—':avg.toFixed(1)}</strong><span>本人均分</span><small>{rated.length} 本已评分</small></div>
-   {onFilter?<button onClick={()=>onFilter({status:'reading'})}><strong>{books.filter(b=>b.status==='reading').length}</strong><span>在读</span></button>:<div><strong>{books.filter(b=>b.status==='reading').length}</strong><span>在读</span></div>}
-   {onFilter?<button onClick={()=>onFilter({status:'want'})}><strong>{books.filter(b=>b.status==='want').length}</strong><span>想读</span></button>:<div><strong>{books.filter(b=>b.status==='want').length}</strong><span>想读</span></div>}
   </div>
-  <MiniShelf title="正在阅读" books={books.filter(b=>b.status==='reading').sort((a,b)=>(b.lastReadAt||'').localeCompare(a.lastReadAt||''))} onOpen={onOpen}/>
-  <MiniShelf title="五星之选" books={books.filter(b=>b.details.rating===5).sort((a,b)=>(b.details.completedDate||'').localeCompare(a.details.completedDate||''))} onOpen={onOpen}/>
-  <div className={styles.chartGrid}><div><Distribution title="每年读完" rows={yearRows}/><p className={styles.muted}>{read.filter(b=>completionYear(b.details.completedDate)===null).length} 本已读书籍尚无有效完成日期</p></div><Distribution title="读些什么" rows={groupBooks(read,'category')}/><Distribution title="常读作者" rows={groupBooks(read,'author').slice(0,12)} onSelect={onFilter?(author)=>onFilter({status:'read',author}):undefined}/><Distribution title="本人评分" rows={[1,2,3,4,5].map(rating=>({label:`${rating} 星`,count:read.filter(b=>b.details.rating===rating).length})).concat([{label:'未评分',count:read.filter(b=>b.details.rating===null).length}])}/></div>
-  <p className={styles.muted}>统计范围：全部未移除书籍；图表按已读书籍统计，联合作者保留原署名。</p>
-  {wrapped&&<Suspense fallback={<p role="status">正在打开年度卡片…</p>}><ReadingWrappedDialog key={userId} initialSource={wrapped} books={books} onClose={()=>setWrapped(null)}/></Suspense>}
+  <MiniShelf title="正在阅读" books={reading} onOpen={onOpen} onAll={()=>setFilter({kind:'status',value:'reading'})}/>
+  <MiniShelf title="五星之选" books={fiveStars} onOpen={onOpen} onAll={()=>setFilter({kind:'rating'})}/>
+  <div className={styles.chartGrid}>
+   <div>{yearRows.length?<Distribution title="每年读完" rows={yearRows}/>:<h3>每年读完</h3>}{undated>0&&<p className={styles.muted}>{undated} 本待补完成日期</p>}</div>
+   {categories.length===1&&categories[0].label==='未分类'?<div><h3>读些什么</h3><p>未分类 · {categories[0].count} 本</p></div>:<Distribution title="读些什么" rows={categories}/>}
+   <div><Distribution title="常读作者" rows={allAuthors?authors:authors.slice(0,5)} onSelect={author=>setFilter({kind:'author',value:author})}/>
+    {authors.length>5&&<button className="quiet-link" aria-expanded={allAuthors} onClick={()=>setAllAuthors(!allAuthors)}>{allAuthors?'收起':'展开其余作者'}</button>}
+   </div>
+   <Distribution title="本人评分" rows={[5,4,3,2,1].map(rating=>({label:rating+' 星',count:read.filter(book=>book.details.rating===rating).length})).concat([{label:'未评分',count:read.filter(book=>book.details.rating===null).length}])}/>
+  </div>
+  {filter&&<Dialog label={title} onClose={()=>setFilter(null)} header={<h2>{title} · {list.length} 本</h2>} footer={<button className="button secondary" onClick={()=>setFilter(null)}>返回阅读统计</button>}>
+   {list.length?<ul className={styles.fullList}>{list.map(book=><li key={book.id}><button onClick={()=>onOpen(book.id)}><Cover item={{...book,status:undefined}} size="M"/><span><strong>{book.title}</strong><small>{book.author}</small></span></button></li>)}</ul>:<p>暂无书籍。</p>}
+  </Dialog>}
+  {wrapped&&<Suspense fallback={<p role="status">正在打开年度报告…</p>}><ReadingWrappedDialog key={userId} initialSource={wrapped} books={books} onClose={()=>setWrapped(null)}/></Suspense>}
  </div>;
 }

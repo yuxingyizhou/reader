@@ -4,13 +4,48 @@ import type {PublicLibraryBook} from '@/lib/library/models';
 import Dialog from '../bookshelf/Dialog';
 import styles from './public.module.css';
 
-/** Accepts only the public book DTO; private shelf objects never reach this view. */
-export default function PublicBookCollection({books,beforeBooks,extraFilters,onEditBook}:{books:PublicLibraryBook[];beforeBooks?:ReactNode;extraFilters?:ReactNode;onEditBook?:(index:number)=>void}) {
- const [query,setQuery]=useState(''),[category,setCategory]=useState(''),[sort,setSort]=useState('default'),[page,setPage]=useState(1),[selected,setSelected]=useState<{book:PublicLibraryBook;onEdit?:()=>void}|null>(null);
- const categories=[...new Set(books.map(b=>b.category).filter((v):v is string=>!!v))].sort();
- const filtered=books.filter(b=>(!category||b.category===category)&&[b.title,b.author,b.isbn,...(b.tags||[])].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase())).slice().sort((a,b)=>sort==='rating'?(b.rating??-1)-(a.rating??-1):sort==='title'?a.title.localeCompare(b.title,'zh'):sort==='year'?(b.publicationYear??0)-(a.publicationYear??0):0);
+import {Grid2X2, LibraryBig, Shuffle} from 'lucide-react';
+import PublicBookMarquee from './PublicBookMarquee';
+
+/** Accepts only the public book DTO. */
+export default function PublicBookCollection({books,extraFilters,onEditBook,motion=true,sourceFiltered=false}:{books:PublicLibraryBook[];extraFilters?:ReactNode;onEditBook?:(index:number)=>void;motion?:boolean;sourceFiltered?:boolean}) {
+ const [query,setQuery]=useState(''),[category,setCategory]=useState(''),[sort,setSort]=useState('default');
+ const [page,setPage]=useState(1),[spines,setSpines]=useState(false);
+ const [selected,setSelected]=useState<PublicLibraryBook|null>(null);
+ const categories=[...new Set(books.map(book=>book.category).filter((value):value is string=>!!value))].sort();
+ const activeCategory=categories.includes(category)?category:'';
+ const term=query.trim().toLocaleLowerCase();
+ const filtered=books.filter(book=>(!activeCategory||book.category===activeCategory)&&[book.title,book.author,book.isbn,...(book.tags||[])].join(' ').toLocaleLowerCase().includes(term))
+  .sort((a,b)=>sort==='rating'?(b.rating??-1)-(a.rating??-1):sort==='title'?a.title.localeCompare(b.title,'zh'):sort==='year'?(b.publicationYear??0)-(a.publicationYear??0):0);
  const pages=Math.max(1,Math.ceil(filtered.length/24)),current=Math.min(page,pages);
- return <><div className={styles.filters}><input aria-label="搜索书籍" placeholder="书名、作者、ISBN、标签" value={query} onChange={e=>{setQuery(e.target.value);setPage(1);}}/>{extraFilters}<select aria-label="分类" value={category} onChange={e=>{setCategory(e.target.value);setPage(1);}}><option value="">全部分类</option>{categories.map(c=><option key={c}>{c}</option>)}</select><select aria-label="书籍排序" value={sort} onChange={e=>{setSort(e.target.value);setPage(1);}}><option value="default">默认顺序</option><option value="rating">评分最高</option><option value="title">按书名</option><option value="year">出版年最新</option></select></div><p role="status">共 {filtered.length} 本</p>{!query&&!category&&beforeBooks}<div className={styles.grid}>{filtered.slice((current-1)*24,current*24).map((b,i)=><article key={i}><button className={styles.bookButton} onClick={()=>{const index=books.indexOf(b);setSelected({book:b,onEdit:onEditBook?()=>onEditBook(index):undefined});}}><PublicCover key={`${b.title}:${b.coverUrl}`} book={b} decorative/><h2>{b.title}</h2><p>{b.author}</p></button></article>)}</div>{!filtered.length&&<p>没有符合条件的书籍。</p>}{pages>1&&<nav aria-label="书籍分页"><button disabled={current===1} onClick={()=>setPage(current-1)}>上一页</button><span>{current} / {pages}</span><button disabled={current===pages} onClick={()=>setPage(current+1)}>下一页</button></nav>}{selected&&<PublicBookDetails book={selected.book} onClose={()=>setSelected(null)} onEdit={selected.onEdit}/>}</>;
+ const visible=filtered.slice((current-1)*24,current*24);
+ function clear(){setQuery('');setCategory('');setPage(1);}
+ return <>
+  <div className={styles.filters}>
+   <input type="search" aria-label="搜索书籍" placeholder="书名、作者、ISBN、标签" value={query} onChange={event=>{setQuery(event.target.value);setPage(1);}}/>
+   <details className={styles.filterOptions}>
+    <summary>筛选{(activeCategory||sourceFiltered)?' · '+(Number(!!activeCategory)+Number(sourceFiltered)):''}</summary>
+    <div>{extraFilters}
+     <select aria-label="分类" value={activeCategory} onChange={event=>{setCategory(event.target.value);setPage(1);}}><option value="">全部分类</option>{categories.map(value=><option key={value}>{value}</option>)}</select>
+     <select aria-label="书籍排序" value={sort} onChange={event=>{setSort(event.target.value);setPage(1);}}><option value="default">默认顺序</option><option value="rating">评分最高</option><option value="title">按书名</option><option value="year">出版年最新</option></select>
+    </div>
+   </details>
+  </div>
+  <div className={styles.results}>
+   <p role="status">共 {filtered.length} 本</p>
+   <button className="button secondary" disabled={!filtered.length} onClick={()=>setSelected(filtered[Math.floor(Math.random()*filtered.length)])}><Shuffle size={16} aria-hidden="true"/>从结果中随机</button>
+   <div className={styles.views} role="group" aria-label="展示方式">
+    <button aria-label="封面视图" title="封面视图" aria-pressed={!spines} onClick={()=>setSpines(false)}><Grid2X2 size={18}/></button>
+    <button aria-label="书脊视图" title="书脊视图" aria-pressed={spines} onClick={()=>setSpines(true)}><LibraryBig size={18}/></button>
+   </div>
+  </div>
+  {spines?<PublicBookMarquee books={visible} motion={motion} onOpen={setSelected}/>:<div className={styles.grid}>
+   {visible.map((book,index)=><article key={index}><button className={styles.bookButton} onClick={()=>setSelected(book)}><PublicCover key={book.title+':'+book.coverUrl} book={book} decorative/><h2>{book.title}</h2>{book.author&&<p>{book.author}</p>}</button></article>)}
+  </div>}
+  {!filtered.length&&<p>没有符合条件的书籍。 {(term||activeCategory)&&<button onClick={clear}>清除筛选</button>}</p>}
+  {pages>1&&<nav className={styles.pagination} aria-label="书籍分页"><button disabled={current===1} onClick={()=>setPage(current-1)}>上一页</button><span>{current} / {pages}</span><button disabled={current===pages} onClick={()=>setPage(current+1)}>下一页</button></nav>}
+  {selected&&<PublicBookDetails book={selected} onClose={()=>setSelected(null)} onEdit={onEditBook?()=>onEditBook(books.indexOf(selected)):undefined}/>}
+ </>;
 }
 
 export function PublicCover({book,decorative=false}:{book:PublicLibraryBook;decorative?:boolean}){const [failed,setFailed]=useState(false);return book.coverUrl&&!failed?<img src={book.coverUrl} alt={decorative?'':`${book.title}封面`} loading="lazy" onError={()=>setFailed(true)}/>:<div className={styles.cover} data-cover-fallback aria-hidden={decorative||undefined}>{book.title}</div>;}

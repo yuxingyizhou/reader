@@ -13,3 +13,11 @@
 .shelf-bulk-tools .shelf-remove-selected{margin-left:auto}
 @media(max-width:1150px){.shelf-search-tools{margin-left:0;width:100%}.shelf-tools{align-items:start}.shelf-management{margin-top:1px}}
 @media(max-width:700px){.shelf-tools{grid-template-columns:minmax(0,1fr)}.shelf-management{padding-left:0;border-left:0;justify-content:flex-end}.shelf-search-tools{flex-wrap:wrap}}
+
+.library-list-entry + .library-list-entry {border-top:1px solid var(--color-border)}
+.library-list-entry button {width:100%;display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px 24px;text-align:start;padding:16px 12px;color:var(--color-text)}
+.library-list-entry button:hover {background:var(--color-hover)}
+.library-list-entry small {color:var(--color-text-muted)}
+.library-list-entry button {display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:14px;align-items:center}
+.library-list-entry button small{display:block}
+.library-list-status{font-size:var(--font-meta);color:var(--color-text-muted)}

@@ -5,3 +5,31 @@
 @media(max-width:650px){.detailLayout{grid-template-columns:104px minmax(0,1fr);gap:18px}.detailContent{display:contents}.detailCover{grid-column:1;grid-row:1/4}.detailAuthor,.bookFacts,.bookTags{grid-column:2}.bookFacts{grid-template-columns:1fr;gap:10px}.introduction{grid-column:1/-1;margin-top:8px}.detailAuthor{margin-bottom:0}.bookTags{margin-top:0}}
 .bookButton h2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:3em;margin-top:14px}.bookButton>p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.6;min-height:3.2em}.bookButton>img{display:block;width:100%;aspect-ratio:2/3;object-fit:contain;border-radius:var(--radius-sm);background:var(--color-surface-subtle);box-shadow:var(--shadow-float)}
 @media(min-width:651px){.detailCover{position:sticky;top:0}}
+
+.headerActions,.results,.views{display:flex;align-items:center;gap:12px}
+.results{flex-wrap:wrap;margin:0 0 20px}
+.results p{margin:0;color:var(--color-text-muted)}
+.results button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px}
+.views{margin-inline-start:auto;gap:0;border:1px solid var(--color-border);border-radius:var(--radius-sm);overflow:hidden}
+.views button{border:0;background:var(--color-surface);color:var(--color-text);width:44px}
+.views button[aria-pressed=true]{background:var(--color-hover);box-shadow:inset 0 -2px var(--color-accent)}
+.views button:focus-visible{outline-offset:-3px}
+.filterOptions summary{display:none}
+.filterOptions>div{display:flex;gap:8px;flex-wrap:wrap}
+.page .pagination,.pagination{display:flex;align-items:center;justify-content:center;gap:12px;margin:24px 0}
+.pagination button{min-height:44px}
+.bookButton>p{min-height:0;-webkit-line-clamp:1}
+.bookButton h2{margin-bottom:2px}
+@media(min-width:901px){
+ .grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+ .filterOptions:not([open])>div{display:flex}
+}
+@media(max-width:640px){
+ .page{padding-inline:16px}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 12px}
+ .filters input{min-width:0}
+ .filterOptions summary{display:list-item;cursor:pointer;line-height:44px}
+ .filterOptions>div{position:absolute;inset-inline-end:16px;max-width:calc(100vw - 32px);padding:12px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-sm);z-index:2}
+ .results{gap:8px}
+}
+@media(min-width:641px){.filterOptions::details-content{content-visibility:visible}}

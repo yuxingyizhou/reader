@@ -46,16 +46,18 @@ export async function rssSavedArticle(db:D1Database, actor:Actor, sourceId:strin
  return {sourceId,sourceTitle:source.title,article:JSON.parse(row.article_json) as FeedArticle,mark:toMark(row),openedAt:row.opened_at,savedAt:row.updated_at};
 }
 
-export async function rssSaved(db:D1Database, actor:Actor, mode:'starred'|'recent', page:number) {
+export async function rssSaved(db:D1Database, actor:Actor, mode:'starred'|'recent', page:number, query='') {
  if(!Number.isSafeInteger(page)||page<1||page>1000)fail('INVALID_INPUT');
  const limit=mode==='recent'?12:30;
  const condition=mode==='recent'?'s.opened_at IS NOT NULL':'s.starred=1';
  const order=mode==='recent'?'s.opened_at':'s.updated_at';
+ const term=query.trim().slice(0,120).toLowerCase();
  const rows=await read<SavedRow>(db,statement(`SELECT s.subscription_id,s.article_id,s.read_at,s.starred,s.opened_at,s.updated_at,
    json_remove(s.article_json,'$.content') AS article_json,c.title
    FROM library_content_items c JOIN library_rss_article_state s ON c.id=s.subscription_id
    WHERE c.owner_id=? AND c.kind='newsletter' AND ${condition}
-   ORDER BY ${order} DESC, s.subscription_id, s.article_id LIMIT ? OFFSET ?`,actor.userId,limit+1,(page-1)*limit));
+   AND (?='' OR instr(lower(c.title),?)>0 OR instr(lower(json_extract(s.article_json,'$.title')),?)>0)
+   ORDER BY ${order} DESC, s.subscription_id, s.article_id LIMIT ? OFFSET ?`,actor.userId,term,term,term,limit+1,(page-1)*limit));
  const items:SavedRssArticle[]=rows.slice(0,limit).map(row=>({sourceId:row.subscription_id,sourceTitle:row.title,
    article:JSON.parse(row.article_json) as FeedArticle,mark:toMark(row),openedAt:row.opened_at,savedAt:row.updated_at}));
  return {items,more:rows.length>limit};

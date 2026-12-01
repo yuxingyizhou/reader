@@ -22,7 +22,7 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  }
  if(path==='/api/library/rss/saved'&&request.method==='GET'){
   const mode=u.searchParams.get('mode');if(mode!=='starred'&&mode!=='recent')fail('INVALID_INPUT');
-  return json(await rssSaved(env.DB,actor,mode,Number(u.searchParams.get('page')||1)));
+  return json(await rssSaved(env.DB,actor,mode,Number(u.searchParams.get('page')||1),u.searchParams.get('q')||''));
  }
  const rssSource=/^\/api\/library\/rss\/sources\/([a-f0-9-]{36})$/.exec(path);
  if(rssSource){
