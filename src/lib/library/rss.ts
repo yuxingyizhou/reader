@@ -1,5 +1,16 @@
 export const OPENAI_RSS='https://openai.com/news/rss.xml';
-export interface FeedArticle {id:string;title:string;url:string;publishedAt:string|null;summary:string}
-export interface RssFeed {url:string;title:string;description:string;siteUrl:string|null;items:FeedArticle[];fetchedAt:string}
+export const RSS_BODY_LIMIT=40_000;
+export interface FeedArticleContent {format:'html'|'text';value:string;truncated?:boolean}
+export interface FeedArticle {id:string;title:string;url:string;publishedAt:string|null;summary:string;content?:FeedArticleContent;imageUrl?:string}
+export interface RssFeed {url:string;title:string;description:string;siteUrl:string|null;iconUrl?:string;items:FeedArticle[];fetchedAt:string}
 export interface RssMark {id:string;readAt:number|null;starred:boolean}
-export interface SavedRssArticle {sourceId:string;sourceTitle:string;article:FeedArticle;mark:RssMark;openedAt:number|null}
+export interface SavedRssArticle {sourceId:string;sourceTitle:string;article:FeedArticle;mark:RssMark;openedAt:number|null;savedAt:number}
+
+export function rssImageUrl(value:string,base:string){
+ if(!value.trim())return;
+ try{
+  const url=new URL(value,base),host=url.hostname;
+  if(url.protocol==='https:'&&url.href.length<=2000&&!url.username&&!url.password&&!url.port&&host.includes('.')&&!host.includes(':')&&
+     !/^\d+(\.\d+)*$/.test(host)&&!/(^|\.)(localhost|local|internal|lan|home)\.?$/i.test(host))return url.href;
+ }catch{/* Broken artwork can be omitted. */}
+}

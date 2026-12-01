@@ -1,5 +1,5 @@
-import {DOMParser,type Element as XmlElement} from '@xmldom/xmldom';
-import type {RssFeed,FeedArticle} from '../../../lib/library/rss';
+import {DOMParser,XMLSerializer,type Element as XmlElement} from '@xmldom/xmldom';
+import {rssImageUrl,RSS_BODY_LIMIT,type RssFeed,type FeedArticle,type FeedArticleContent} from '../../../lib/library/rss';
 import {fail,json,DomainError} from '../errors';
 import {coordinator} from '../auth';
 import {body} from '../security';
@@ -14,23 +14,69 @@ export function feedUrl(value:unknown){
 }
 function child(node:XmlElement,name:string){for(let i=0;i<node.childNodes.length;i++){const n=node.childNodes.item(i);if(n?.nodeType===1&&(n as XmlElement).localName===name)return n as XmlElement;}return null;}
 function text(node:XmlElement|null,max:number){return (node?.textContent||'').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/gi,' ').replace(/\s+/g,' ').trim().slice(0,max);}
-function link(value:string,base:string){if(!value.trim())return null;try{const u=new URL(value,base);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:null;}catch{return null;}}
+function link(value:string,base:string){if(!value.trim())return null;try{const u=new URL(value,base);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password&&u.href.length<=2000?u.href:null;}catch{return null;}}
+function feedContent(item:XmlElement,atom:boolean):FeedArticleContent|undefined {
+ const supplied=child(item,atom?'content':'encoded');
+ let format:FeedArticleContent['format']='html';
+ let value='';
+ if(supplied){
+  const type=supplied.getAttribute('type')||'text';
+  if(atom&&supplied.hasAttribute('src'))return;
+  if(atom&&!['text','html','xhtml','text/plain','text/html','application/xhtml+xml'].includes(type))return;
+  if(atom&&(type==='text'||type==='text/plain'))format='text';
+  if(atom&&(type==='xhtml'||type==='application/xhtml+xml')){
+   const wrapper=child(supplied,'div');if(!wrapper)return;
+   const serializer=new XMLSerializer();
+   for(let i=0;i<wrapper.childNodes.length;i++){const node=wrapper.childNodes.item(i);if(node)value+=serializer.serializeToString(node);}
+  }else value=supplied.textContent||'';
+ }else if(!atom){
+  const description=child(item,'description')?.textContent||'';
+  if(description.length>1200||/<(?:h[1-6]|blockquote|pre|ul|ol|img)\b/i.test(description))value=description;
+ }
+ value=value.trim();
+ if(!value)return;
+ return {format,value:value.slice(0,RSS_BODY_LIMIT),...(value.length>RSS_BODY_LIMIT?{truncated:true}:{})};
+}
+function feedImage(item:XmlElement,base:string,body?:FeedArticleContent){
+ for(let i=0;i<item.childNodes.length;i++){
+  const node=item.childNodes.item(i) as XmlElement;
+  if(node?.nodeType!==1)continue;
+  const media=node.namespaceURI==='http://search.yahoo.com/mrss/';
+  const image=node.getAttribute('type')?.startsWith('image/')||node.getAttribute('medium')==='image';
+  if((media&&(node.localName==='thumbnail'||node.localName==='content'&&image))||
+   (node.localName==='enclosure'&&image)||(node.localName==='link'&&node.getAttribute('rel')==='enclosure'&&image)){
+   const url=rssImageUrl(node.getAttribute('url')||node.getAttribute('href')||'',base);
+   if(url)return url;
+  }
+ }
+ if(body?.format==='html'){
+  const firstImage=/<img\b[^>]*?\s+src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(body.value);
+  if(firstImage)return rssImageUrl((firstImage[1]||firstImage[2]||firstImage[3]).replace(/&amp;/g,'&'),base);
+ }
+}
 export function parseFeed(xml:string,url:string,now=Date.now()):RssFeed{
  if(!xml||new TextEncoder().encode(xml).length>MAX_BYTES||/<!DOCTYPE|<!ENTITY/i.test(xml))fail('RSS_INVALID_FEED',422);
  let root:XmlElement;try{const doc=new DOMParser({onError:()=>{throw Error('XML');}}).parseFromString(xml,'application/xml');root=doc.documentElement!;}catch{fail('RSS_INVALID_FEED',422);}
  const atom=root?.localName==='feed',channel=atom?root:root?.localName==='rss'?child(root,'channel'):null;if(!channel)fail('RSS_INVALID_FEED',422);
  const atomLink=(n:XmlElement)=>{for(let i=0;i<n.childNodes.length;i++){const c=n.childNodes.item(i) as XmlElement;if(c?.nodeType===1&&c.localName==='link'&&(!c.getAttribute('rel')||c.getAttribute('rel')==='alternate'))return c.getAttribute('href')||'';}return '';};
  const title=text(child(channel,'title'),300)||new URL(url).hostname,siteUrl=link(atom?atomLink(channel):text(child(channel,'link'),2000),url);
- const items:FeedArticle[]=[],seen=new Set<string>();
+ const items:{article:FeedArticle;node:XmlElement}[]=[],seen=new Set<string>();
  for(let i=0;i<channel.childNodes.length;i++){
   const n=channel.childNodes.item(i) as XmlElement;if(n?.nodeType!==1||n.localName!==(atom?'entry':'item'))continue;
   const href=link(atom?atomLink(n):text(child(n,'link'),2000),siteUrl||url),name=text(child(n,'title'),300),id=text(child(n,atom?'id':'guid'),1000)||href;
   if(!href||!name||!id||seen.has(id)||seen.has(href))continue;seen.add(id);seen.add(href);
   const date=Date.parse(text(child(n,atom?'published':'pubDate')||child(n,'updated'),100));
-  items.push({id,title:name,url:href,publishedAt:Number.isFinite(date)?new Date(date).toISOString():null,summary:text(child(n,atom?'summary':'description')||child(n,'content')||child(n,'encoded'),1200)});
+  items.push({node:n,article:{id,title:name,url:href,publishedAt:Number.isFinite(date)?new Date(date).toISOString():null,summary:text(child(n,atom?'summary':'description')||child(n,'content')||child(n,'encoded'),1200)}});
  }
- items.sort((a,b)=>(b.publishedAt||'').localeCompare(a.publishedAt||''));
- return {url,title,siteUrl,description:text(child(channel,atom?'subtitle':'description'),1200),items:items.slice(0,50),fetchedAt:new Date(now).toISOString()};
+ items.sort((a,b)=>(b.article.publishedAt||'').localeCompare(a.article.publishedAt||''));
+ const latest=items.slice(0,50).map(({article,node})=>{
+  const content=feedContent(node,atom),imageUrl=feedImage(node,article.url,content);
+  return {...article,...(content?{content}:{}),...(imageUrl?{imageUrl}:{})};
+ });
+ const image=child(channel,'image');
+ const rawIcon=atom?text(child(channel,'icon')||child(channel,'logo'),2000):text(image?child(image,'url'):null,2000);
+ const iconUrl=rssImageUrl(rawIcon,siteUrl||url);
+ return {url,title,siteUrl,...(iconUrl?{iconUrl}:{}),description:text(child(channel,atom?'subtitle':'description'),1200),items:latest,fetchedAt:new Date(now).toISOString()};
 }
 export async function fetchFeed(source:string,fetcher:(request:Request)=>Promise<Response>=fetch):Promise<RssFeed>{
  let url=feedUrl(source);const signal=AbortSignal.timeout(15000);
@@ -51,7 +97,7 @@ export async function routeRss(request:Request,env:Env){
  const input=await body<{url?:unknown}>(request,4096),url=feedUrl(input.url);
  await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.reserve','',{});
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(url)))).map(n=>n.toString(16).padStart(2,'0')).join('');
- const key=new Request(new URL(`/__rss_cache/${hash}`,env.APP_ORIGIN)),cache=typeof caches!=='undefined'?(caches as unknown as {default:Cache}).default:null;
+ const key=new Request(new URL(`/__rss_cache/v2/${hash}`,env.APP_ORIGIN)),cache=typeof caches!=='undefined'?(caches as unknown as {default:Cache}).default:null;
  const cached=await cache?.match(key);if(cached)return json(await cached.json());
  const feed=await coordinator(env).rssPreview(new Request(request.url,{headers:request.headers}),url);
  if(cache)await cache.put(key,new Response(JSON.stringify(feed),{headers:{'content-type':'application/json','cache-control':'public,max-age=600'}})).catch(()=>{});

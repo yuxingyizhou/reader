@@ -24,7 +24,7 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
   const id=rssSource[1];
   if(request.method==='GET')return json(await rssSavedArticle(env.DB,actor,id,u.searchParams.get('article')||''));
   if(request.method==='POST')return json(await rssMarks(env.DB,actor,id,await body(request,256000)));
-  if(request.method==='PATCH')return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.mark',id,await body(request,24000)));
+  if(request.method==='PATCH')return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.mark',id,await body(request,275000)));
   fail('METHOD_NOT_ALLOWED',405);
  }
  if(path==='/api/library/capabilities'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);const s=await jevSettings(env,actor.userId);return json({semanticSearch:{enabled:s.configured&&s.enabled,mode:s.configured&&s.enabled?'live':'unconfigured'}});}

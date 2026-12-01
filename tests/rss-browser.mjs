@@ -4,13 +4,14 @@ import {mkdir} from 'node:fs/promises';
 const base=process.env.LIBRARY_TEST_BASE||'http://localhost:3100';
 const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 const sourceId='00000000-0000-4000-8000-000000000001',bookId='00000000-0000-4000-8000-000000000002';
-const article={id:'rss-article-1',title:'RSS测试文章',url:'https://openai.com/index/example/',summary:'来自订阅源的摘要。',publishedAt:'2026-12-01T01:00:00Z'};
-const feed={url:'https://openai.com/news/rss.xml',title:'OpenAI News',description:'The OpenAI blog',siteUrl:'https://openai.com/news/',fetchedAt:new Date().toISOString(),items:[article]};
+const article={id:'rss-article-1',title:'RSS测试文章',url:'https://openai.com/index/example/',summary:'来自订阅源的摘要。',imageUrl:'https://openai.com/test-article.png',content:{format:'html',value:'<p>来自订阅源的正文。</p><ol><li><a href="#topic">目录章节</a></li></ol><h3 id="topic">保留正文标题</h3><p>这里是安全正文。</p><iframe src="https://openai.com/test-frame.html"></iframe><img src="javascript:alert(1)" onerror="window.bad=true"><script>window.bad=true</script>'},publishedAt:'2026-12-01T01:00:00Z'};
+const feed={url:'https://openai.com/news/rss.xml',title:'OpenAI News',iconUrl:'https://openai.com/test-avatar.png',description:'The OpenAI blog',siteUrl:'https://openai.com/news/',fetchedAt:new Date().toISOString(),items:[article]};
 const empty={items:[],total:0,pages:1,page:1};
-let rows=[],blocked=false,calls=0,mark=null,openedAt=null;
+let rows=[],blocked=false,calls=0,mark=null,openedAt=null,savedAt=null;
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
- const saved=()=>({sourceId,sourceTitle:feed.title,article,mark,openedAt});
+ const saved=()=>({sourceId,sourceTitle:rows[0]?.title||feed.title,article,mark,openedAt,savedAt});
+ await page.route('https://openai.com/test-*.png',route=>route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64')}));
  await page.route('**/api/**',async route=>{
   const r=route.request(),url=new URL(r.url()),path=url.pathname,data=r.method()==='GET'?null:r.postDataJSON();
   let value=null;
@@ -30,7 +31,7 @@ try{
     mark ||= {id:article.id,readAt:null,starred:false};
     if(data.opened){openedAt=Date.now();mark.readAt=openedAt;}
     if(typeof data.read==='boolean')mark.readAt=data.read?Date.now():null;
-    if(typeof data.starred==='boolean')mark.starred=data.starred;
+    if(typeof data.starred==='boolean'){if(data.starred&&!mark.starred)savedAt=Date.now();mark.starred=data.starred;}
     value=mark;
    }
   }
@@ -52,6 +53,8 @@ try{
  await add.getByLabel('分组',{exact:true}).fill('AI 与工程');
  await add.getByRole('button',{name:'预览订阅',exact:true}).click();
  await expect(add.getByText(feed.title,{exact:true})).toBeVisible();
+ await expect(add.getByLabel('订阅名称')).toHaveValue(feed.title);
+ await add.getByLabel('订阅名称').fill('我的 OpenAI');
  assert.equal(rows.length,0);
  await add.getByRole('button',{name:'确认订阅',exact:true}).click();
  await expect(add).not.toBeVisible();
@@ -61,11 +64,21 @@ try{
  const row=()=>pane.getByRole('button',{name:/RSS测试文章/});
  await row().click();
  await expect(reader.getByRole('link',{name:'打开原文 ↗'})).toHaveAttribute('href',article.url);
- await expect(reader.getByText(article.summary,{exact:true})).toBeVisible();
+ await expect(reader.getByRole('heading',{name:'保留正文标题'})).toBeVisible();
+ await expect(reader.getByRole('link',{name:'目录章节'})).toHaveAttribute('href',/#rss-article-anchor-/);
+ await expect(reader.locator('iframe,script,[onerror]')).toHaveCount(0);
+ assert.equal(await page.evaluate(()=>Boolean(window.bad)),false);
+ await expect(page.locator('img[src="https://openai.com/test-avatar.png"]')).toBeVisible();
+ await expect(pane.locator('img[src="https://openai.com/test-article.png"]')).toBeVisible();
  await reader.getByRole('button',{name:'收藏文章',exact:true}).click();
  await expect(reader.getByRole('button',{name:'取消收藏',exact:true})).toBeVisible();
  await mkdir('artifacts/rss-workspace',{recursive:true});
  await page.screenshot({path:'artifacts/rss-workspace/desktop.png'});
+ await page.getByRole('link',{name:'管理收藏文章'}).click();
+ const timeline=page.getByRole('region',{name:'RSS 收藏时间列表'});
+ await expect(timeline.getByRole('link',{name:article.title,exact:true})).toBeVisible();
+ await timeline.getByRole('link',{name:article.title,exact:true}).click();
+ await expect(reader.getByRole('heading',{name:article.title,exact:true})).toBeVisible();
  await page.getByRole('button',{name:'未读',exact:true}).click();
  await expect(row()).toHaveCount(0);
  await page.getByRole('button',{name:'收藏',exact:true}).click();
@@ -88,17 +101,25 @@ try{
 
  const manager=page.getByRole('dialog',{name:'订阅源管理'});
  const manage=()=>page.getByRole('button',{name:'订阅源管理',exact:true}).click();
- await manage();await manager.getByRole('button',{name:'修改分组'}).click();
- await manager.getByLabel('分组',{exact:true}).fill('新闻');await manager.getByRole('button',{name:'保存分组'}).click();
+ await manage();await manager.getByRole('button',{name:'编辑名称和分组'}).click();
+ await expect(manager.getByLabel('订阅名称')).toHaveValue('我的 OpenAI');
+ await manager.getByLabel('订阅名称').fill('OpenAI 新闻');
+ await manager.getByLabel('分组',{exact:true}).fill('新闻');await manager.getByRole('button',{name:'保存订阅源'}).click();
  await expect(manager.getByText('新闻 · 订阅中')).toBeVisible();
  await manager.getByRole('button',{name:'暂停',exact:true}).click();await expect(manager.getByRole('button',{name:'恢复',exact:true})).toBeVisible();
  await page.keyboard.press('Escape');const before=calls;
- await page.getByRole('button',{name:/OpenAI News.*已暂停/}).click();
+ await page.getByRole('button',{name:/OpenAI 新闻.*已暂停/}).click();
  await expect(page.getByRole('button',{name:'刷新文章'})).toBeDisabled();assert.equal(calls,before);
  blocked=true;await manage();await manager.getByRole('button',{name:'恢复',exact:true}).click();
  await expect(manager.getByRole('button',{name:'暂停',exact:true})).toBeVisible();await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'刷新文章'}).click();
  await expect(pane.getByRole('alert')).toContainText('拒绝');assert.equal(rows.length,1);
+ await page.getByRole('link',{name:'管理收藏文章'}).click();
+ await timeline.getByRole('button',{name:'取消收藏',exact:true}).click();
+ await expect(timeline.getByText('还没有 RSS 收藏。',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'订阅管理',exact:true}).click();
+ await page.getByRole('button',{name:'收藏',exact:true}).click();
+ await expect(pane.getByText('还没有收藏文章。',{exact:true})).toBeVisible();
  await manage();page.once('dialog',dialog=>dialog.accept());await manager.getByRole('button',{name:'取消订阅',exact:true}).click();
  await expect(manager.getByText('还没有订阅源。',{exact:true})).toBeVisible();
  await page.keyboard.press('Escape');

@@ -55,3 +55,30 @@
  .layout[data-preview=true] .reader{display:block}
  .back{display:inline-block;min-height:44px;margin-bottom:14px;color:var(--color-accent)}
 }
+.reader{max-height:min(76vh,850px);overflow-y:auto;scrollbar-gutter:stable}
+.source .avatar,.source svg{width:22px;height:22px;flex-shrink:0}
+.source .avatar{object-fit:cover;border-radius:var(--radius-round)}
+.day{font-size:var(--font-meta);font-weight:500;color:var(--color-accent);margin:14px 0 4px;padding:0 10px}
+.articleRow{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.rowCopy{display:grid;gap:6px;flex:1;min-width:0}
+.thumbnail{width:64px;height:64px;object-fit:cover;border-radius:var(--radius-sm);flex-shrink:0;background:var(--color-surface-subtle)}
+.hero{display:block;width:100%;max-height:400px;object-fit:contain;margin:24px auto;border-radius:var(--radius-sm)}
+.hero[hidden],.thumbnail[hidden]{display:none}
+.articleBody{line-height:1.9;margin:24px 0 0;color:var(--color-text);overflow-wrap:anywhere}
+.articleBody a{display:inline;padding:0;text-decoration:underline}
+.articleBody img{display:block;max-width:100%;max-height:600px;object-fit:contain;height:auto;margin:18px auto;border-radius:var(--radius-sm)}
+.articleBody :is(h1,h2,h3,h4,h5,h6){font-size:var(--font-section);line-height:1.45;margin:1.25em 0 .6em;scroll-margin-top:16px}
+.articleBody p,.articleBody :is(ol,ul,blockquote,pre,figure,table){margin:1em 0}
+.articleBody :is(ol,ul){padding-inline-start:1.5em}
+.articleBody li+li{margin-top:.3em}
+.articleBody blockquote{border-left:2px solid var(--color-border-strong);padding-left:16px;color:var(--color-text-muted)}
+.articleBody pre,.articleBody table{max-width:100%;overflow-x:auto;background:var(--color-surface-subtle);padding:12px}
+.articleBody table{display:block}
+.timeline{padding:0;list-style:none}
+.timeline .day{padding:0;margin-top:24px}
+.timelineRow{display:flex;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid var(--color-border);overflow-wrap:anywhere}
+.timelineRow>div{min-width:0;flex:1}
+.timelineRow h3{font-size:var(--font-title);margin:3px 0 8px}
+.timelineRow button{flex-shrink:0;min-height:44px}
+.timelineSearch{min-width:min(100%,230px);font-size:var(--font-meta);color:var(--color-text-muted)}
+@media(max-width:740px){.reader{max-height:none}.timelineRow{align-items:flex-start;flex-wrap:wrap}}

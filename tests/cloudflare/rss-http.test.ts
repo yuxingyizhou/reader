@@ -31,14 +31,19 @@ it('keeps article history separate from unread state and restricts access to the
  const created=await call('/api/library/content','POST',{kind:'newsletter',title:'OpenAI News',sourceUrl:'https://openai.com/news/rss.xml',status:'following',category:'AI 与工程',requestId:crypto.randomUUID()});
  const source=await created.json() as any,path='/api/library/rss/sources/'+source.id;
  const article={id:'openai-article-1',title:'RSS 阅读记录',url:'https://openai.com/index/test/',publishedAt:null,summary:'摘要'};
- const next=(await (await call(path,'PATCH',{article,opened:true})).json()) as any;
+ const content={format:'html',value:'<h2>正文</h2><p>段落</p>'};
+ const next=(await (await call(path,'PATCH',{article:{...article,content},opened:true})).json()) as any;
  expect(next).toMatchObject({id:article.id,readAt:expect.any(Number),starred:false});
  expect((await (await call(path,'PATCH',{article,starred:true})).json())).toMatchObject({readAt:next.readAt,starred:true});
  expect((await (await call(path,'PATCH',{article,read:false})).json())).toMatchObject({readAt:null,starred:true});
  expect((await (await call(path,'POST',{ids:[article.id,'missing']})).json())).toEqual({items:[{id:article.id,readAt:null,starred:true}]});
  expect((await (await call('/api/library/rss/saved?mode=recent')).json())).toMatchObject({items:[{sourceId:source.id,article,openedAt:next.readAt}]});
- expect((await (await call('/api/library/rss/saved?mode=starred')).json())).toMatchObject({items:[{article}]});
- expect((await (await call(path+'?article='+article.id)).json())).toMatchObject({article});
+ const starred=(await (await call('/api/library/rss/saved?mode=starred')).json()) as any;
+ expect(starred).toMatchObject({items:[{article,savedAt:expect.any(Number)}]});
+ expect(starred.items[0].article.content).toBeUndefined();
+ expect((await (await call(path+'?article='+article.id)).json())).toMatchObject({article:{...article,content}});
+ await call(path,'PATCH',{article,opened:true});
+ expect((await (await call('/api/library/rss/saved?mode=starred')).json()) as any).toMatchObject({items:[{savedAt:starred.items[0].savedAt}]});
 
  const other={email:'rss-second@example.test',name:'Other Reader',password:'RSS-other-password-123'};
  expect((await call('/api/admin/users','POST',other)).status).toBe(201);
