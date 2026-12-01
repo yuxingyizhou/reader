@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
-import {Bookmark,ChevronDown,Plus,RefreshCw,Rss,Settings2} from 'lucide-react';
+import {Bookmark,ChevronDown,ExternalLink,Plus,RefreshCw,Rss,Settings2} from 'lucide-react';
 import {libraryApi} from '@/lib/library/api';
 import {OPENAI_RSS,rssImageUrl,type FeedArticle,type RssFeed,type RssMark,type SavedRssArticle} from '@/lib/library/rss';
 import type {LibraryContentItem} from '@/lib/library/models';
@@ -230,12 +230,14 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
      <button className={styles.back} onClick={()=>setNarrowReader(false)}>← 返回文章列表</button>
      <div className={styles.meta}>{items.find(item=>item.id===selected.sourceId)?.title||selected.sourceTitle}{selected.article.publishedAt&&` · ${dateLabel(selected.article.publishedAt)}`}</div>
      <h2>{selected.article.title}</h2>
-     <div className={styles.actions}>
+     <div className={`${styles.actions} ${styles.readerToolbar}`}>
       <button className="button secondary" disabled={markBusy} aria-pressed={selectedMark.starred} onClick={()=>void changeMark(selected,{starred:!selectedMark.starred})}><Bookmark size={15}/>{selectedMark.starred?'取消收藏':'收藏文章'}</button>
       <button className="button secondary" disabled={markBusy} onClick={()=>void changeMark(selected,{read:!selectedMark.readAt})}>{selectedMark.readAt?'标为未读':'标为已读'}</button>
+      <a className="button secondary" href={selected.article.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+       <ExternalLink size={15} aria-hidden="true"/>前往原站
+      </a>
      </div>
      <RssArticleBody key={entryKey(selected.sourceId,selected.article.id)} article={selected.article}/>
-     <a className="quiet-link" href={selected.article.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">打开原文 ↗</a>
     </article>:<p className={styles.meta}>选择一篇文章阅读。</p>}
    </section>
   </div>
