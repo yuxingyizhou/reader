@@ -1,6 +1,6 @@
 'use client';
 import type {ReaderSettings} from '@/lib/reader/types';
-export default function ReaderToolbar({settings,onChange,onSetDefault,tablet=false}:{settings:ReaderSettings;tablet?:boolean;onSetDefault?:()=>void;onChange:(settings:ReaderSettings)=>void}){
+export default function ReaderToolbar({settings,onChange,onSetDefault,tablet=false,mobile=false}:{settings:ReaderSettings;tablet?:boolean;mobile?:boolean;onSetDefault?:()=>void;onChange:(settings:ReaderSettings)=>void}){
  const preset=(name:string)=>{if(name==='novel')onChange({...settings,fontSize:20,lineHeight:1.9,font:'serif',pageMode:'double',tabletPageMode:'auto',margin:'normal',paragraphSpacing:1,indent:true});if(name==='technical')onChange({...settings,fontSize:18,lineHeight:1.8,font:'sans',pageMode:'single',tabletPageMode:'single',margin:'normal',paragraphSpacing:.7,indent:false,animation:false});if(name==='wide')onChange({...settings,fontSize:20,lineHeight:1.8,font:'serif',pageMode:'double',tabletPageMode:'double',margin:'compact',paragraphSpacing:.7,indent:false});};
  return <div className="reader-settings" aria-label="阅读设置">
   <div className="reader-basic-settings">
@@ -14,11 +14,11 @@ export default function ReaderToolbar({settings,onChange,onSetDefault,tablet=fal
      <option value="paper">暖白</option><option value="night">夜读</option>
     </select>
    </label>
-   <label>页面布局
+   {mobile?<label className="reader-mobile-layout"><span>页面布局</span><strong>手机单页</strong><small>保留完整纸页与仿真翻页</small></label>:<label>页面布局
     <select aria-label="页面布局" value={tablet?(settings.tabletPageMode||'auto'):(settings.pageMode||'double')} onChange={event=>onChange(tablet?{...settings,tabletPageMode:event.target.value as ReaderSettings['tabletPageMode']}:{...settings,pageMode:event.target.value as ReaderSettings['pageMode']})}>
      {tablet&&<option value="auto">随屏幕方向</option>}<option value="double">双页</option><option value="single">单页</option>
     </select>
-   </label>
+   </label>}
   </div>
   <details className="reader-advanced-settings">
    <summary>高级排版</summary>

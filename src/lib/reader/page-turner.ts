@@ -1,6 +1,7 @@
 import {PageFlip} from 'page-flip/dist/js/page-flip.module.js';
 import type {SizeType,FlipCorner} from 'page-flip';
 import type {ReaderInteraction} from './interaction';
+import {horizontalSwipeDirection} from './page-gesture';
 
 export function createPageTurner(host:HTMLElement,options:{width:number;height:number;single?:boolean;reducedMotion:boolean;pages:HTMLElement[];onCommit:(direction:-1|1,requested:boolean)=>Promise<void>;onTap?:(direction:-1|1)=>void;canTurn?:(direction:-1|1)=>boolean;onError?:(error:unknown)=>void;enabled?:()=>boolean;interaction?:ReaderInteraction}){
  const center=options.single?1:2,visibleWidth=options.width*(options.single?1:2);
@@ -36,7 +37,7 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
  const point=(e:PointerEvent)=>{const box=host.getBoundingClientRect();return {x:e.clientX-box.left,y:e.clientY-box.top};};
  let dragging:number|null=null,dragEdge=1,dragStart:Point={x:0,y:0},hasMoved=false,capture:Element|null=null,holdTimer:ReturnType<typeof setTimeout>|null=null,deferredTouch=false;
  const enabled=(source:'gesture'|'wheel'='gesture')=>options.enabled?.()!==false&&options.interaction?.canTurn(source)!==false&&!document.querySelector('[aria-modal="true"],dialog[open]');
- const frames=new Set<HTMLIFrameElement>(),bindings=new Set<()=>void>();
+ const frames=new Set<HTMLIFrameElement>(),bindings=new Set<()=>void>(),swipes=new Map<number,{x:number;y:number;frame:HTMLIFrameElement}>();
  const selected=()=>Boolean(window.getSelection()?.toString()||[...frames].some(frame=>frame.getBoundingClientRect().width&&frame.contentDocument?.getSelection()?.toString()));
  const wheelControl=(target:EventTarget|null)=>Boolean((target as Element)?.closest?.('a,button,input,textarea,select,[contenteditable]'));
  const interactive=(target:EventTarget|null)=>wheelControl(target)||Boolean((target as Element)?.closest?.('img,svg'));
@@ -62,7 +63,7 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
  };
  const up=(e:PointerEvent)=>upAt(e,point(e));
  const rollback=()=>{if(dragging===null||disposed)return;release();dragging=null;if(!hasMoved)return;const edge=dragPoint({x:dragEdge?visibleWidth-2:2,y:dragStart.y});input.userMove(edge,true);input.userStop(edge);redraw();};
- const cancelPointer=(e:PointerEvent)=>{if(dragging===e.pointerId)rollback();};
+ const cancelPointer=(e:PointerEvent)=>{swipes.delete(e.pointerId);if(dragging===e.pointerId)rollback();};
  let lastWheel=-Infinity,wheelStarted=0,wheelAmount=0;
  const wheel=(event:WheelEvent)=>{if(disposed||options.enabled?.()===false||options.interaction?.canTurn('wheel')===false||document.querySelector('[aria-modal="true"],dialog[open]')||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||wheelControl(event.target)||selected()||Math.abs(event.deltaX)>Math.abs(event.deltaY)||!event.deltaY)return;const direction=event.deltaY>0?1:-1;if(options.canTurn?.(direction)===false)return;event.preventDefault();const now=performance.now();if(busy||dragging!==null||now-lastWheel<750)return;if(now-wheelStarted>180||Math.sign(wheelAmount)!==direction)wheelAmount=0;wheelStarted=now;wheelAmount+=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?options.height:1);if(Math.abs(wheelAmount)>=35){lastWheel=now;wheelAmount=0;trigger(direction,'wheel');}};
  const contextMenu=()=>rollback(),unsubscribe=options.interaction?.subscribe(()=>{if(!options.interaction?.canTurn('gesture'))rollback();});
@@ -70,10 +71,10 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
  const api={
   hasSelection:selected,
   bindFrame(frame:HTMLIFrameElement){const doc=frame.contentDocument;if(!doc||disposed)return()=>{};frames.add(frame);let origin:Point={x:0,y:0},screen:Point={x:0,y:0};
-   const frameDown=(event:PointerEvent)=>{if(interactive(event.target))return;const rect=frame.getBoundingClientRect(),book=host.getBoundingClientRect(),value={x:rect.left-book.left+event.clientX,y:rect.top-book.top+event.clientY},zone=Math.min(120,visibleWidth*.16);if(value.x>zone&&value.x<visibleWidth-zone)return;origin=value;screen={x:event.screenX,y:event.screenY};begin(event,value,doc.documentElement);};
-   const value=(event:PointerEvent)=>({x:origin.x+event.screenX-screen.x,y:origin.y+event.screenY-screen.y});const frameMove=(event:PointerEvent)=>moveAt(event,value(event)),frameUp=(event:PointerEvent)=>upAt(event,value(event));
+   const frameDown=(event:PointerEvent)=>{if(interactive(event.target))return;const rect=frame.getBoundingClientRect(),book=host.getBoundingClientRect(),value={x:rect.left-book.left+event.clientX,y:rect.top-book.top+event.clientY},zone=Math.min(120,visibleWidth*.16);if(options.single&&event.pointerType==='touch'&&value.x>zone&&value.x<visibleWidth-zone){if(enabled()&&!busy&&!selected()&&flip.getState()==='read')swipes.set(event.pointerId,{x:event.screenX,y:event.screenY,frame});return;}if(value.x>zone&&value.x<visibleWidth-zone)return;origin=value;screen={x:event.screenX,y:event.screenY};begin(event,value,doc.documentElement);};
+   const value=(event:PointerEvent)=>({x:origin.x+event.screenX-screen.x,y:origin.y+event.screenY-screen.y});const frameMove=(event:PointerEvent)=>moveAt(event,value(event));const frameUp=(event:PointerEvent)=>{const swipe=swipes.get(event.pointerId);if(swipe){swipes.delete(event.pointerId);if(swipe.frame===frame&&!selected()){const direction=horizontalSwipeDirection(event.screenX-swipe.x,event.screenY-swipe.y);if(direction)trigger(direction);}return;}upAt(event,value(event));};
    doc.addEventListener('pointerdown',frameDown);doc.addEventListener('pointermove',frameMove);doc.addEventListener('pointerup',frameUp);doc.addEventListener('pointercancel',cancelPointer);doc.addEventListener('wheel',wheel,{passive:false});doc.addEventListener('contextmenu',contextMenu);
-   const cleanup=()=>{frames.delete(frame);bindings.delete(cleanup);if(capture===doc.documentElement)rollback();doc.removeEventListener('pointerdown',frameDown);doc.removeEventListener('pointermove',frameMove);doc.removeEventListener('pointerup',frameUp);doc.removeEventListener('pointercancel',cancelPointer);doc.removeEventListener('wheel',wheel);doc.removeEventListener('contextmenu',contextMenu);};bindings.add(cleanup);return cleanup;
+   const cleanup=()=>{frames.delete(frame);for(const [pointerId,swipe] of swipes)if(swipe.frame===frame)swipes.delete(pointerId);bindings.delete(cleanup);if(capture===doc.documentElement)rollback();doc.removeEventListener('pointerdown',frameDown);doc.removeEventListener('pointermove',frameMove);doc.removeEventListener('pointerup',frameUp);doc.removeEventListener('pointercancel',cancelPointer);doc.removeEventListener('wheel',wheel);doc.removeEventListener('contextmenu',contextMenu);};bindings.add(cleanup);return cleanup;
   },
   stage(pages:HTMLElement[]){if(!disposed)stage(pages);},
   rebase(pages:HTMLElement[]){if(disposed)return;rebasing=true;try{flip.updateFromHtml(pages);options.pages=pages;flip.turnToPage(center);tick(performance.now());}finally{rebasing=false;}redraw();},
@@ -82,7 +83,7 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
    return new Promise<void>((done,fail)=>{resolve=done;reject=fail;try{if(options.reducedMotion){if(direction===1)flip.turnToNextPage();else flip.turnToPrevPage();}else{if(direction===1)flip.flipNext('bottom' as FlipCorner);else flip.flipPrev('bottom' as FlipCorner);}redraw();}catch(error){busy=false;resolve=reject=null;fail(error);}});
   },
   cancel(){rollback();},
-  dispose(){if(disposed)return;rollback();unsubscribe?.();disposed=true;cancelAnimationFrame(frame);for(const cleanup of [...bindings])cleanup();host.removeEventListener('pointerdown',down);host.removeEventListener('pointermove',move);host.removeEventListener('pointerup',up);host.removeEventListener('pointercancel',cancelPointer);host.removeEventListener('wheel',wheel);if(!committing){resolve?.();resolve=reject=null;}ui.removeHandlers();options.pages=[];flip.destroy();}
+  dispose(){if(disposed)return;rollback();swipes.clear();unsubscribe?.();disposed=true;cancelAnimationFrame(frame);for(const cleanup of [...bindings])cleanup();host.removeEventListener('pointerdown',down);host.removeEventListener('pointermove',move);host.removeEventListener('pointerup',up);host.removeEventListener('pointercancel',cancelPointer);host.removeEventListener('wheel',wheel);if(!committing){resolve?.();resolve=reject=null;}ui.removeHandlers();options.pages=[];flip.destroy();}
  };
  return api;
 }
