@@ -39,6 +39,7 @@ export async function libraryMutate(db:D1Database,actor:Actor,action:string,id:s
  const changed=action==='rss.settings'?rssSettingsChange(actor.userId,v):
   action==='rss.mark'?await rssMarkChange(db,actor,id,v,now):action.startsWith('jev.')&&env?await jevChange(env,actor,action,v):action==='details'?await detailsStatement(db,actor,id,v,now):action.startsWith('content.')?await contentChange(db,actor,action,id,v,now):action==='profile'?await profileChange(db,actor,v):action.startsWith('publication.')?await publicationChange(db,actor,action,v,now):null;
  if(!changed)fail('NOT_FOUND',404);statements.push(await rateStatement(db,`library-write:${actor.userId}`,120,now),changed.statement);
+ if('avatarStatement' in changed)statements.push(changed.avatarStatement);
  if(receiptId)statements.push(statement('INSERT INTO library_receipts(owner_id,request_id,payload,result) VALUES(?,?,?,?)',actor.userId,receiptId,payload,JSON.stringify(changed.result)));
  await write(db,statements,base);return changed.result;
 }

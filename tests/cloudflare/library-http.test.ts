@@ -136,6 +136,27 @@ it('publishes all visible books and only opted-in public sections under one stab
  expect((await change(true,optional,saved.revision+2)).status).toBe(409);
 });
 
+it('keeps a profile avatar private until republished and removes it on the next snapshot',async()=>{
+ const avatar='data:image/jpeg;base64,/9j/2wBDAAsICAoIBwsKCQoNDAsNERwSEQ8PESIZGhQcKSQrKigkJyctMkA3LTA9MCcnOEw5PUNFSElIKzZPVU5GVEBHSEX/2wBDAQwNDREPESESEiFFLicuRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUX/wAARCAEAAQADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAT/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAP/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCUBFIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB//Z';
+ const path='/api/library/profile',publicationPath='/api/library/publications';
+ const previous=await (await call(publicationPath)).json() as any;
+ const publish=(expectedRevision:number)=>call(publicationPath,'POST',{enabled:true,scope:{articles:false,subscriptions:false,reading:false},expectedRevision,confirmed:true});
+ const first=await (await publish(previous.revision)).json() as any;
+ const guest=async()=>await (await h.fetch('http://localhost/api/public/library/'+first.slug)).json() as any;
+ const original=await (await call(path)).json() as any;
+ const profile={displayTitle:'馆主的藏书',bio:'',links:[],expectedRevision:original.revision};
+ expect((await call(path,'PATCH',{...profile,avatar:'data:image/svg+xml;base64,PHN2Zz4='})).status).toBe(400);
+ expect((await call(path,'PATCH',{...profile,avatar})).status).toBe(200);
+ expect((await (await call(path)).json() as any).avatar).toBe(avatar);
+ expect((await guest()).profile?.avatar).toBeUndefined();
+ const second=await (await publish(first.revision)).json() as any;
+ expect((await guest()).profile.avatar).toBe(avatar);
+ expect((await call(path,'PATCH',{...profile,expectedRevision:original.revision+1,avatar:null})).status).toBe(200);
+ expect((await guest()).profile.avatar).toBe(avatar);
+ expect((await publish(second.revision)).status).toBe(200);
+ expect((await guest()).profile?.avatar).toBeUndefined();
+});
+
 it('rejects a transaction held across session revocation even without a business-version change',async()=>{
  const {libraryMutate}=await import('../../src/server/cloudflare/library/service');const session=await h.db.prepare('SELECT id FROM session WHERE userId=? LIMIT 1').bind(owner).first('id') as string;
  let release!:()=>void,reached!:()=>void;const gate=new Promise<void>(r=>release=r),captured=new Promise<void>(r=>reached=r);

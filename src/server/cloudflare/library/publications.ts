@@ -1,3 +1,4 @@
+import {libraryAvatar} from '../../../lib/library/avatar';
 import type {Actor} from '../protocol';
 import type {LibraryBook,LibraryContentItem,LibraryExhibition,LibraryPublication,PublicationScope,PublicationSelection,PublicLibrary,PublicField,PublicLibraryBook,PublicLibraryContent} from '../../../lib/library/models';
 import {one,read,statement} from '../db';
@@ -58,6 +59,10 @@ export async function publication(db:D1Database,actor:Actor):Promise<LibraryPubl
  return {slug:String(row.slug),enabled:!!row.enabled,revision:Number(row.revision),snapshot:sanitizePublicLibrary(JSON.parse(String(row.snapshot_json)),config.scope?.reading===true,!config.scope&&config.fields.includes('rating')),selection:config,publishedAt:Number(row.published_at)};
 }
 
+function publicProfile({displayTitle,bio,links,avatar}:import('../../../lib/library/models').PublicLibraryProfile){
+ return {displayTitle,bio,links,...(avatar?{avatar}:{})};
+}
+
 function publicBook(book:LibraryBook,fields:PublicField[]):PublicLibraryBook {
  const result:PublicLibraryBook={title:book.title,author:book.author,intro:book.intro,isbn:book.isbn,pages:book.details.pages,publicationYear:book.details.publicationYear};
  for(const field of fields)Object.assign(result,{[field]:book.details[field]});
@@ -77,7 +82,7 @@ export async function previewPublication(db:D1Database,actor:Actor,input:unknown
  const content:PublicLibraryContent[]=[];
  for(const id of config.contentIds)content.push(publicContent(await ownContent(db,actor,id),config.fields));
  const display=config.includeProfile?await profile(db,actor):undefined;
- return {version:1,...(display?{profile:{displayTitle:display.displayTitle,bio:display.bio,links:display.links}}:{}),books,content};
+ return {version:1,...(display?{profile:publicProfile(display)}:{}),books,content};
 }
 
 async function scopedPublication(db:D1Database,actor:Actor,config:PublicationScope,enabled:boolean){
@@ -91,7 +96,7 @@ async function scopedPublication(db:D1Database,actor:Actor,config:PublicationSco
  ]);
  selection.entryIds=library.books.map(book=>book.id);
  selection.contentIds=rows.map(row=>String(row.id));
- if(display.displayTitle||display.bio||display.links.length)snapshot.profile={displayTitle:display.displayTitle,bio:display.bio,links:display.links};
+ if(display.displayTitle||display.bio||display.links.length||display.avatar)snapshot.profile=publicProfile(display);
  snapshot.books=library.books.map(book=>publicBook(book,fields));
  snapshot.content=rows.map(row=>publicContent(contentRow(row),fields));
  if(config.reading){
@@ -149,7 +154,7 @@ export async function publicationChange(db:D1Database,actor:Actor,action:string,
   actor.userId,crypto.randomUUID(),slug,Number(enabled),result.revision,JSON.stringify(snapshot),JSON.stringify(config),result.publishedAt)};
 }
 // Rebuild every public response from allowed fields, including snapshots created before this boundary.
-export function sanitizePublicLibrary(value:unknown,includeReading=false,includeRating=false):PublicLibrary {const v=record(value);const books=(Array.isArray(v.books)?v.books:[]).map(raw=>{const b=record(raw),out:PublicLibraryBook={title:typeof b.title==='string'?b.title:'',author:typeof b.author==='string'?b.author:''};for(const key of ['intro','isbn','category'] as const)if(typeof b[key]==='string'||b[key]===null)out[key]=b[key] as string|null;for(const key of ['pages','publicationYear'] as const)if(typeof b[key]==='number'||b[key]===null)out[key]=b[key] as number|null;if(includeRating&&(typeof b.rating==='number'||b.rating===null))out.rating=b.rating;if(Array.isArray(b.tags))out.tags=b.tags.filter((t):t is string=>typeof t==='string');return out;});const content=(Array.isArray(v.content)?v.content:[]).map(raw=>{const c=record(raw),out:PublicLibraryContent={kind:c.kind==='newsletter'?'newsletter':'article',title:typeof c.title==='string'?c.title:'',author:typeof c.author==='string'?c.author:null};if(typeof c.category==='string'||c.category===null)out.category=c.category as string|null;if(Array.isArray(c.tags))out.tags=c.tags.filter((t):t is string=>typeof t==='string');return out;});let profile:PublicLibrary['profile'];if(v.profile&&typeof v.profile==='object'){const p=record(v.profile);profile={displayTitle:typeof p.displayTitle==='string'?p.displayTitle:'',bio:typeof p.bio==='string'?p.bio:'',links:Array.isArray(p.links)?p.links.filter((x):x is string=>typeof x==='string'&&/^https?:\/\//.test(x)):[]};}let reading:PublicLibrary['reading'];
+export function sanitizePublicLibrary(value:unknown,includeReading=false,includeRating=false):PublicLibrary {const v=record(value);const books=(Array.isArray(v.books)?v.books:[]).map(raw=>{const b=record(raw),out:PublicLibraryBook={title:typeof b.title==='string'?b.title:'',author:typeof b.author==='string'?b.author:''};for(const key of ['intro','isbn','category'] as const)if(typeof b[key]==='string'||b[key]===null)out[key]=b[key] as string|null;for(const key of ['pages','publicationYear'] as const)if(typeof b[key]==='number'||b[key]===null)out[key]=b[key] as number|null;if(includeRating&&(typeof b.rating==='number'||b.rating===null))out.rating=b.rating;if(Array.isArray(b.tags))out.tags=b.tags.filter((t):t is string=>typeof t==='string');return out;});const content=(Array.isArray(v.content)?v.content:[]).map(raw=>{const c=record(raw),out:PublicLibraryContent={kind:c.kind==='newsletter'?'newsletter':'article',title:typeof c.title==='string'?c.title:'',author:typeof c.author==='string'?c.author:null};if(typeof c.category==='string'||c.category===null)out.category=c.category as string|null;if(Array.isArray(c.tags))out.tags=c.tags.filter((t):t is string=>typeof t==='string');return out;});let profile:PublicLibrary['profile'];if(v.profile&&typeof v.profile==='object'){const p=record(v.profile),avatar=libraryAvatar(p.avatar);profile={...(avatar?{avatar}:{}),displayTitle:typeof p.displayTitle==='string'?p.displayTitle:'',bio:typeof p.bio==='string'?p.bio:'',links:Array.isArray(p.links)?p.links.filter((x):x is string=>typeof x==='string'&&/^https?:\/\//.test(x)):[]};}let reading:PublicLibrary['reading'];
  if(includeReading&&v.reading&&typeof v.reading==='object'){
   const summary=record(v.reading);
   const indexes=Array.isArray(summary.fiveStarBookIndexes)?summary.fiveStarBookIndexes:[];

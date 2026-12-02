@@ -71,6 +71,7 @@ export default function LibraryShareDialog({onClose,onChanged}:{onClose:()=>void
     <button type="button" onClick={()=>void navigator.clipboard.writeText(url).then(()=>setNotice('链接已复制。')).catch(()=>setNotice('可从访客页面的地址栏复制链接。'))}>
      <Link2 size={16} aria-hidden="true"/>复制链接
     </button>
+    {!legacy&&<button type="button" disabled={saving||!!error} onClick={()=>void save(true,scope)}>更新公开内容</button>}
     <button type="button" disabled={saving} onClick={()=>setEditingExhibitions(true)}>编排主题展览</button>
    </div>}
   </>}
