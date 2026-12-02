@@ -1,22 +1,46 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {libraryApi} from '@/lib/library/api';
+import {LibraryApiError,libraryApi} from '@/lib/library/api';
 import type {RssFeishuSettings as Settings} from '@/lib/library/rss';
 import styles from './rss.module.css';
 
+const errors:Record<string,string>={
+ FEISHU_NOT_CONFIGURED:'请先填写并保存机器人凭证。',
+ FEISHU_INVALID_WEBHOOK:'请检查飞书群机器人 Webhook 地址。',
+ FEISHU_ENCRYPTION_UNAVAILABLE:'当前凭证无法加密或读取。请重新绑定机器人，仍然失败时联系管理员。',
+ FEISHU_MIGRATIONS_REQUIRED:'飞书设置所需的数据库迁移尚未应用，请联系管理员。',
+ FEISHU_DELIVERY_UNKNOWN:'飞书送达状态未知。请先检查群里是否收到消息。',
+ RATE_LIMITED:'请间隔 60 秒后再测试。',
+ REVISION_CONFLICT:'设置已更新，请重新打开窗口再保存。',
+};
+const rejections:Record<number,string>={
+ 19001:'机器人 Webhook 无效，请复制当前群机器人的地址。',
+ 19021:'签名校验失败，请核对飞书签名密钥。',
+ 19022:'飞书 IP 白名单拦截了 Reader 的请求。',
+ 19024:'消息未命中飞书关键词，请检查机器人关键词是否包含 Reader。',
+};
+function describeError(error:unknown,fallback:string){
+ if(!(error instanceof LibraryApiError))return fallback;
+ if(error.message==='FEISHU_REJECTED'){
+  const code=error.providerCode;
+  if(typeof code==='number'&&Number.isSafeInteger(code)&&code!==0)return (rejections[code]??'飞书拒绝了请求。')+`（飞书 ${code}）`;
+  if(Number.isSafeInteger(error.providerStatus))return `飞书拒绝了请求（HTTP ${error.providerStatus}）。`;
+ }
+ return errors[error.message]??fallback;
+}
 export default function RssFeishuSettings(){
  const [saved,setSaved]=useState<Settings|null>(null),[enabled,setEnabled]=useState(false),[time,setTime]=useState('08:00'),[timezone,setTimezone]=useState('Asia/Shanghai');
  const [webhook,setWebhook]=useState(''),[secret,setSecret]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  function apply(s:Settings){setSaved(s);setEnabled(s.enabled);setTime(s.time);setTimezone(s.timezone);setWebhook('');setSecret('');}
- useEffect(()=>{const controller=new AbortController();void libraryApi.rssFeishu(controller.signal).then(s=>{if(!controller.signal.aborted)apply(s);}).catch(()=>{if(!controller.signal.aborted)setMessage('飞书设置读取失败，请重新打开窗口。');});return()=>controller.abort();},[]);
+ useEffect(()=>{const controller=new AbortController();void libraryApi.rssFeishu(controller.signal).then(s=>{if(!controller.signal.aborted)apply(s);}).catch(error=>{if(!controller.signal.aborted)setMessage(describeError(error,'飞书设置读取失败，请重新打开窗口。'));});return()=>controller.abort();},[]);
  async function save(disconnect=false){
   if(!saved||busy)return;
   setBusy(true);setMessage('');
   try{const s=await libraryApi.saveRssFeishu({enabled:disconnect?false:enabled,time,timezone,revision:saved.revision,...(disconnect?{disconnect:true}:webhook.trim()?{webhook:webhook.trim(),secret}: {})});apply(s);setMessage(disconnect?'已解除绑定。':'设置已保存。');}
-  catch{setMessage('保存失败，请检查 Webhook、时间或重新打开窗口。');}
+  catch(error){setMessage(describeError(error,'保存失败，请检查 Webhook、时间或重新打开窗口。'));}
   finally{setBusy(false);}
  }
- async function test(){if(busy)return;setBusy(true);setMessage('');try{await libraryApi.testRssFeishu();setMessage('测试消息已发送，请检查飞书群。');}catch{setMessage('测试未确认成功，请检查机器人地址、签名和群安全设置；避免频繁重试。');}finally{setBusy(false);}}
+ async function test(){if(busy)return;setBusy(true);setMessage('');try{await libraryApi.testRssFeishu();setMessage('测试消息已发送，请检查飞书群。');}catch(error){setMessage(describeError(error,'Reader 暂时无法完成测试，请稍后再试。'));}finally{setBusy(false);}}
  return <section className={styles.rangeSettings} aria-label="飞书每日简报">
   <h3>飞书每日简报</h3>
   <form onSubmit={event=>{event.preventDefault();void save();}}>

@@ -65,6 +65,6 @@ select public.service_ready(), public.books_service_ready(), public.bookshelf_se
 
 ## 接口与验证边界
 
-服务端验证本站访问令牌真实用户，拒绝访客及伪造 / 过期令牌；数据库按账户最多允许每分钟三次预览。网关固定 POST 地址和官方 `1.0.5` 版本，业务参数平铺；收到升级提示停止预览。单请求十秒、整次预览二十秒超时，错误信息使用固定中文提示，不返回上游原始错误或 Key。响应 no-store。[腾讯官方接入规范](https://github.com/Tencent/WeChatReading/blob/main/skills/SKILL.md)
+服务端验证本站访问令牌真实用户，拒绝访客及伪造 / 过期令牌；数据库按账户最多允许每分钟三次预览。网关固定 POST 地址和官方 `1.0.6` 版本，业务参数平铺；升级提示可以和书架数据一并返回，预览继续校验实际数据。单请求十秒、整次预览二十秒超时，错误信息使用固定中文提示，不返回上游原始错误或 Key。响应 no-store。[腾讯官方接入规范](https://github.com/Tencent/WeChatReading/blob/main/skills/SKILL.md)
 
 开发与 CI 使用静态文档 fixture，不能等同于真实微信账户联调。生产数据库迁移、Cloudflare 实际发布和本人 Key 联调由管理员按上述步骤完成；接入条件、实际配额与费用应以微信读书当前官方要求为准。

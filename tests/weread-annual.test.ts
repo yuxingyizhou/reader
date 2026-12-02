@@ -19,7 +19,7 @@ describe('WeRead annual statistics',()=>{
   expect(r.months.every(x=>x===null)).toBe(true);expect(r.daily).toEqual([]);
  });
  it('calls official annual endpoint with Unix seconds and never forwards redirects',async()=>{
-  const fetcher=vi.fn(async()=>new Response(JSON.stringify({totalReadTime:3600,readDays:1})));
+  const fetcher=vi.fn(async()=>Response.json({totalReadTime:3600,readDays:1,upgrade_info:{}}));
   const r=await loadWereadAnnual('wrk-test',2025,{fetcher:fetcher as typeof fetch,signal:new AbortController().signal});
   expect(r.totalReadSeconds).toBe(3600);const req=fetcher.mock.calls[0] as unknown as [string,RequestInit];
   const b=JSON.parse(String(req[1].body));expect(b.api_name).toBe('/readdata/detail');expect(b.mode).toBe('annually');expect(b.baseTime).toBeLessThan(1e11);expect(req[1].redirect).toBe('manual');

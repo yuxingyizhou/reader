@@ -2,7 +2,7 @@ import {normalizeCandidate} from '../bookshelf/normalize';
 import type {ImportPreviewData} from '../bookshelf/types';
 import type {WereadProgress} from './types';
 const GATEWAY='https://i.weread.qq.com/api/agent/gateway';
-export const SKILL_VERSION='1.0.5';
+export const SKILL_VERSION='1.0.6';
 export async function readLimitedJson(response:Response,limit:number):Promise<any>{
  if(Number(response.headers.get('content-length'))>limit)throw Error('RESPONSE_TOO_LARGE');
  const reader=response.body?.getReader();if(!reader)throw Error('UPSTREAM_INVALID');let size=0;const chunks:Uint8Array[]=[];
@@ -19,11 +19,11 @@ export async function loadWereadProgress(apiKey:string,ids:string[],{fetcher,sig
   try{
    const r=await fetcher(GATEWAY,{method:'POST',redirect:'manual',cache:'no-store',signal:AbortSignal.any([total,AbortSignal.timeout(8000)]),headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},body:JSON.stringify({api_name:'/book/getprogress',skill_version:SKILL_VERSION,bookId:externalId})});
    if(r.status===401||r.status===403)throw Error('KEY_REJECTED');if(r.status===429)throw Error('UPSTREAM_RATE_LIMITED');if(!r.ok)throw Error('UPSTREAM_INVALID');
-   const data=await readLimitedJson(r,100_000);if(data&&typeof data==='object'&&'upgrade_info' in data)throw Error('UPGRADE_REQUIRED');if(stopped)return;
+   const data=await readLimitedJson(r,100_000);if(stopped)return;
    // Live gateway readingTime matches ordinary reading totals; recordReadingTime is a separate counter.
    const b=data?.book;if(data?.errcode!=null&&data.errcode!==0||!b||data.bookId!=null&&data.bookId!==externalId||!Number.isInteger(b.progress)||b.progress<0||b.progress>100||!Number.isSafeInteger(b.readingTime)||b.readingTime<0||b.readingTime>10_000_000_000||b.updateTime!=null&&(typeof b.updateTime!=='number'||!Number.isFinite(b.updateTime)||b.updateTime<0))throw Error('UPSTREAM_INVALID');
    items.push({externalId,status:b.progress===100&&date(b.finishTime)?'read':b.progress>0||b.readingTime>0||b.isStartReading===1||b.isStartReading===true?'reading':'want',lastReadAt:date(b.updateTime),seconds:b.readingTime,progress:b.progress});
-  }catch(e){if(e instanceof Error&&['KEY_REJECTED','UPSTREAM_RATE_LIMITED','UPGRADE_REQUIRED'].includes(e.message)){stopped=true;stop.abort();throw e;}if(stopped)return;if(total.aborted)throw Error('UPSTREAM_TIMEOUT');failed.push(externalId);}
+  }catch(e){if(e instanceof Error&&['KEY_REJECTED','UPSTREAM_RATE_LIMITED'].includes(e.message)){stopped=true;stop.abort();throw e;}if(stopped)return;if(total.aborted)throw Error('UPSTREAM_TIMEOUT');failed.push(externalId);}
  }}));
  return {items:items.sort((a,b)=>ids.indexOf(a.externalId)-ids.indexOf(b.externalId)),failed:ids.filter(id=>failed.includes(id))};
 }
@@ -40,7 +40,8 @@ export async function loadWereadPreview(apiKey:string,{fetcher,signal}:{fetcher:
   try{const r=await fetcher(GATEWAY,{method:'POST',redirect:'manual',cache:'no-store',signal:AbortSignal.any([total,AbortSignal.timeout(10_000)]),headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},body:JSON.stringify({api_name,skill_version:SKILL_VERSION,...params})});
    if(r.status===401||r.status===403)throw Error('KEY_REJECTED');if(r.status===429)throw Error('UPSTREAM_RATE_LIMITED');if(!r.ok)throw Error('UPSTREAM_INVALID');
    const data=await readLimitedJson(r,8_000_000);if(!data||typeof data!=='object'||Array.isArray(data))throw Error('UPSTREAM_INVALID');
-   if('upgrade_info' in data)throw Error('UPGRADE_REQUIRED');if(data.errcode!=null&&data.errcode!==0)throw Error('UPSTREAM_INVALID');return data;
+   // upgrade_info is advisory; validate the accompanying data for each endpoint.
+   if(data.errcode!=null&&data.errcode!==0)throw Error('UPSTREAM_INVALID');return data;
   }catch(e){if(total.aborted||e instanceof Error&&['TimeoutError','AbortError'].includes(e.name))throw Error('UPSTREAM_TIMEOUT');throw e;}
  }
  const data=await gateway('/shelf/sync');if(!Array.isArray(data.books)||data.books.length>10000)throw Error(data.books?.length>10000?'RESPONSE_TOO_LARGE':'UPSTREAM_INVALID');
@@ -51,7 +52,7 @@ export async function loadWereadPreview(apiKey:string,{fetcher,signal}:{fetcher:
  let cursor=0;await Promise.all([0,1].map(async()=>{while(cursor<recent.length){const item=recent[cursor++];try{const result=await gateway('/book/getprogress',{bookId:item.externalId}),b=result.book;
    if(!b||!Number.isInteger(b.progress)||b.progress<0||b.progress>100)throw Error('UPSTREAM_INVALID');item.externalProgress=b.progress;
    item.status=b.progress===100?date(b.finishTime)?'read':null:b.progress>0||b.isStartReading===1||b.isStartReading===true?'reading':null;
-  }catch(e){if(String(e).includes('UPGRADE_REQUIRED')||total.aborted)throw e;warnings.push('部分近期书籍的进度暂未取得，请手动确认状态。');item.status=null;}
+  }catch(e){if(total.aborted)throw e;warnings.push('部分近期书籍的进度暂未取得，请手动确认状态。');item.status=null;}
  }}));
  const albums=Array.isArray(data.albums)?data.albums.length:0,articleCollection=Boolean(data.mp&&typeof data.mp==='object'&&Object.keys(data.mp).length);
  return {items,total:items.length,invalid:items.filter((x:any)=>x.issues.length).length,detected:{ebooks:items.length,albums,articleCollection},warnings:[...new Set(warnings)]};

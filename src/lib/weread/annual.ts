@@ -22,6 +22,6 @@ export async function loadWereadAnnual(apiKey:string,year:number,{fetcher,signal
  const timeout=AbortSignal.any([signal,AbortSignal.timeout(20000)]);
  try{const r=await fetcher('https://i.weread.qq.com/api/agent/gateway',{method:'POST',redirect:'manual',cache:'no-store',signal:timeout,headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},body:JSON.stringify({api_name:'/readdata/detail',skill_version:SKILL_VERSION,mode:'annually',baseTime:Math.floor(Date.UTC(year,6,1)/1000)})});
   if(r.status===401||r.status===403)throw Error('KEY_REJECTED');if(r.status===429)throw Error('UPSTREAM_RATE_LIMITED');if(!r.ok)throw Error('UPSTREAM_INVALID');
-  const d=await readLimitedJson(r,1_000_000);if(d&&typeof d==='object'&&'upgrade_info'in d)throw Error('UPGRADE_REQUIRED');if(d?.errcode!=null&&d.errcode!==0)throw Error('UPSTREAM_INVALID');return normalizeWereadAnnual(d,year);
+  const d=await readLimitedJson(r,1_000_000);if(d?.errcode!=null&&d.errcode!==0)throw Error('UPSTREAM_INVALID');return normalizeWereadAnnual(d,year);
  }catch(e){if(timeout.aborted)throw Error('UPSTREAM_TIMEOUT');if(e instanceof Error&&['KEY_REJECTED','UPSTREAM_RATE_LIMITED','UPGRADE_REQUIRED','UPSTREAM_INVALID','RESPONSE_TOO_LARGE'].includes(e.message))throw e;throw Error('UPSTREAM_INVALID');}
 }

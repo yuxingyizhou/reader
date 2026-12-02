@@ -20,18 +20,32 @@ it('uses flat fixed gateway, full 600-book preview, only five progress calls, co
  const calls:{url:string;body:any}[]=[],books=Array.from({length:600},(_,i)=>({bookId:String(i),title:`书${i}`,author:'人',readUpdateTime:600-i,finishReading:i===8?1:0,secret:i===0?1:0}));
  let concurrent=0,max=0;
  const fetcher=vi.fn(async(url:any,init:any)=>{expect(init.redirect).toBe('manual');const b=JSON.parse(init.body);calls.push({url:String(url),body:b});if(b.api_name==='/shelf/sync')return Response.json({books,albums:[{}],mp:{name:'文章'}});concurrent++;max=Math.max(max,concurrent);await new Promise(r=>setTimeout(r,5));concurrent--;return Response.json({book:{progress:b.bookId==='0'?1:100,finishTime:b.bookId==='0'?0:1748563200,recordReadingTime:999999}});}) as typeof fetch;
- const p=await loadWereadPreview(key,{fetcher,signal:new AbortController().signal});expect(p.items).toHaveLength(600);expect(p.items[0]).toMatchObject({status:'reading',externalProgress:1,sourcePrivate:true});expect(p.items[1].status).toBe('read');expect(p.detected).toEqual({ebooks:600,albums:1,articleCollection:true});expect(max).toBeLessThanOrEqual(2);expect(calls).toHaveLength(6);expect(calls[0]).toEqual({url:'https://i.weread.qq.com/api/agent/gateway',body:{api_name:'/shelf/sync',skill_version:'1.0.5'}});
+ const p=await loadWereadPreview(key,{fetcher,signal:new AbortController().signal});expect(p.items).toHaveLength(600);expect(p.items[0]).toMatchObject({status:'reading',externalProgress:1,sourcePrivate:true});expect(p.items[1].status).toBe('read');expect(p.detected).toEqual({ebooks:600,albums:1,articleCollection:true});expect(max).toBeLessThanOrEqual(2);expect(calls).toHaveLength(6);expect(calls[0]).toEqual({url:'https://i.weread.qq.com/api/agent/gateway',body:{api_name:'/shelf/sync',skill_version:'1.0.6'}});
  expect(JSON.stringify(p)).not.toContain('999999');expect(JSON.stringify(p)).not.toContain(key);
 });
-it('stops on upgrade/errors, malformed or oversized JSON and never returns private upstream error',async()=>{
- for(const data of [{upgrade_info:{message:'upgrade'}},{errcode:3,errmsg:key}])await expect(loadWereadPreview(key,{fetcher:async()=>Response.json(data),signal:new AbortController().signal})).rejects.toThrow();
+it('accepts shelf and progress data alongside an upgrade notice without retrying',async()=>{
+ const books=[{bookId:'1',title:'书',author:'人'}];
+ const upgrade_info={message:'upgrade'};
+ const fetcher=vi.fn(async(_url:RequestInfo|URL,init?:RequestInit)=>Response.json(
+  JSON.parse(String(init?.body)).api_name==='/shelf/sync'
+   ?{books,upgrade_info}
+   :{book:{progress:32},upgrade_info}
+ ));
+ const preview=await loadWereadPreview(key,{fetcher,signal:new AbortController().signal});
+ expect(preview.items[0]).toMatchObject({externalId:'1',status:'reading',externalProgress:32});
+ expect(preview.warnings).toEqual([]);
+ expect(fetcher).toHaveBeenCalledTimes(2);
+});
+it('rejects missing shelf data, provider errors and malformed or oversized JSON without exposing upstream details',async()=>{
+ for(const data of [{upgrade_info:{message:'upgrade'}},{books:[],errcode:3,errmsg:key}])await expect(loadWereadPreview(key,{fetcher:async()=>Response.json(data),signal:new AbortController().signal})).rejects.toThrow('UPSTREAM_INVALID');
  await expect(readLimitedJson(new Response('not json'),100)).rejects.toThrow('UPSTREAM_INVALID');
  await expect(readLimitedJson(new Response('x'.repeat(101)),100)).rejects.toThrow('RESPONSE_TOO_LARGE');
  const d=deps(),r=await handleWereadPreview(request(),{...d,load:async()=>{throw Error(key);}});expect(r.status).toBe(502);expect(await r.text()).not.toContain(key);
 });
-it('100 percent without finishTime stays pending, partial progress failure warns but version failure stops',async()=>{
+it('100 percent without finishTime stays pending and missing progress only warns',async()=>{
  const books=[{bookId:'1',title:'书',author:'人',finishReading:0}];
  const preview=await loadWereadPreview(key,{fetcher:async(_url,init)=>Response.json(JSON.parse(String(init?.body)).api_name==='/shelf/sync'?{books}:{book:{progress:100}}),signal:new AbortController().signal});expect(preview.items[0].status).toBeNull();
  const failed=await loadWereadPreview(key,{fetcher:async(_url,init)=>Response.json(JSON.parse(String(init?.body)).api_name==='/shelf/sync'?{books}:{errcode:1}),signal:new AbortController().signal});expect(failed.warnings).toHaveLength(1);expect(failed.items[0].status).toBeNull();
- await expect(loadWereadPreview(key,{fetcher:async(_url,init)=>Response.json(JSON.parse(String(init?.body)).api_name==='/shelf/sync'?{books}:{upgrade_info:{}}),signal:new AbortController().signal})).rejects.toThrow('UPGRADE_REQUIRED');
+ const missing=await loadWereadPreview(key,{fetcher:async(_url,init)=>Response.json(JSON.parse(String(init?.body)).api_name==='/shelf/sync'?{books}:{upgrade_info:{}}),signal:new AbortController().signal});
+ expect(missing.warnings).toHaveLength(1);expect(missing.items[0].status).toBeNull();
 });

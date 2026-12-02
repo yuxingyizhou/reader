@@ -1,7 +1,7 @@
 import type {Env} from '../env';
 import type {Actor} from '../protocol';
 import type {FeedArticle} from '../../../lib/library/rss';
-import {fail,json} from '../errors';
+import {DomainError,fail,json} from '../errors';
 import {body} from '../security';
 import {one,read} from '../db';
 import {fetchFeed} from './rss';
@@ -49,16 +49,22 @@ export async function feishuSign(timestamp:string,secret:string){
  const k=await crypto.subtle.importKey('raw',enc.encode(timestamp+'\n'+secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  return b64(new Uint8Array(await crypto.subtle.sign('HMAC',k,new Uint8Array(0))));
 }
+class FeishuRejection extends DomainError{
+ constructor(public providerCode:number|null,public providerStatus:number){
+  super('FEISHU_REJECTED',502);
+ }
+}
 async function send(c:Credentials,payload:Record<string,unknown>,fetcher:typeof fetch=fetch){
  const timestamp=String(Math.floor(Date.now()/1000));
  const data={...payload,...(c.secret?{timestamp,sign:await feishuSign(timestamp,c.secret)}:{})};
  let response:Response;
- try{response=await fetcher(validateWebhook(c.webhook),{method:'POST',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(10000)});}
+ try{response=await fetcher(validateWebhook(c.webhook),{method:'POST',redirect:'manual',headers:{'content-type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(10000)});}
  catch{fail('FEISHU_DELIVERY_UNKNOWN',502);}
- if(!response.ok){await response.body?.cancel();fail('FEISHU_REJECTED',502);}
- let result:{code?:number;StatusCode?:number};
- try{result=await response.json();}catch{fail('FEISHU_DELIVERY_UNKNOWN',502);}
- if((result?.code??result?.StatusCode)!==0)fail('FEISHU_REJECTED',502);
+ const result=await response.json().catch(()=>null) as {code?:unknown;StatusCode?:unknown}|null;
+ const value=result?.code??result?.StatusCode;
+ const code=typeof value==='number'&&Number.isSafeInteger(value)?value:null;
+ if(!response.ok||code!==null&&code!==0)throw new FeishuRejection(code,response.status);
+ if(code===null)fail('FEISHU_DELIVERY_UNKNOWN',502);
 }
 async function config(env:Env,owner:string){return one<Settings>(env.DB,'SELECT * FROM library_rss_feishu WHERE owner_id=?',[owner]);}
 async function view(env:Env,owner:string){
@@ -75,6 +81,14 @@ async function writeAs(env:Env,actor:Actor,query:D1PreparedStatement){
  return result[1].meta.changes??0;
 }
 export async function routeFeishu(request:Request,env:Env,actor:Actor){
+ try{return await handleFeishu(request,env,actor);}
+ catch(error){
+  if(error instanceof FeishuRejection)return json({error:{code:error.code,message:error.code,retryable:false,providerCode:error.providerCode,providerStatus:error.providerStatus}},error.status);
+  if(error instanceof Error&&/no such table: (?:main\.)?library_rss_feishu(?:_runs)?\b/i.test(error.message))fail('FEISHU_MIGRATIONS_REQUIRED',503);
+  throw error;
+ }
+}
+async function handleFeishu(request:Request,env:Env,actor:Actor){
  const method=request.method, path=new URL(request.url).pathname;
  if(path.endsWith('/test')){
   if(method!=='POST')fail('METHOD_NOT_ALLOWED',405);
@@ -96,7 +110,7 @@ export async function routeFeishu(request:Request,env:Env,actor:Actor){
  if(input.disconnect===true){if(input.enabled)fail('INVALID_INPUT');credential=null;}
  else if(input.webhook!==undefined&&input.webhook!==''){
   if(input.secret!==undefined&&(typeof input.secret!=='string'||input.secret.length>512))fail('INVALID_INPUT');
-  credential=await seal(env,actor.userId,{webhook:validateWebhook(input.webhook),secret:typeof input.secret==='string'?input.secret:''});
+  credential=await seal(env,actor.userId,{webhook:validateWebhook(input.webhook),secret:typeof input.secret==='string'?input.secret.trim():''});
  }
  if(input.enabled&&!credential)fail('FEISHU_NOT_CONFIGURED');
  const query=row?env.DB.prepare('UPDATE library_rss_feishu SET enabled=?,time=?,timezone=?,credential=?,next_run_at=?,revision=revision+1 WHERE owner_id=? AND revision=?').bind(Number(input.enabled),input.time,input.timezone,credential,next,actor.userId,row.revision):

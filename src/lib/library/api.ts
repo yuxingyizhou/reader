@@ -1,6 +1,9 @@
 import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,PublicationScope,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
 import type {FeedArticle,RssFeed,RssMark,RssSettings,SavedRssArticle,RssFeishuSettings,RssFeishuPatch} from './rss';
-async function request<T>(path:string,method='GET',data?:unknown,signal?:AbortSignal):Promise<T>{const r=await fetch('/api/library/'+path,{method,credentials:'same-origin',cache:'no-store',headers:data?{'content-type':'application/json'}:undefined,body:data?JSON.stringify(data):undefined,signal});const value=await r.json() as {error?:{code?:string}};if(!r.ok)throw Error(value.error?.code||'SERVICE_UNAVAILABLE');return value as T;}
+export class LibraryApiError extends Error{
+ constructor(code:string,public providerCode?:number|null,public providerStatus?:number){super(code);}
+}
+async function request<T>(path:string,method='GET',data?:unknown,signal?:AbortSignal):Promise<T>{const r=await fetch('/api/library/'+path,{method,credentials:'same-origin',cache:'no-store',headers:data?{'content-type':'application/json'}:undefined,body:data?JSON.stringify(data):undefined,signal});const value=await r.json() as {error?:{code?:string;providerCode?:number|null;providerStatus?:number}};if(!r.ok)throw new LibraryApiError(value.error?.code||'SERVICE_UNAVAILABLE',value.error?.providerCode,value.error?.providerStatus);return value as T;}
 import type {WereadAnnualReport,LocalAnnualReadingReport} from '../weread/annual';
 export const libraryApi={
  rssFeishu:(signal?:AbortSignal)=>request<RssFeishuSettings>('rss/feishu','GET',undefined,signal),
