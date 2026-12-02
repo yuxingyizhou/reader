@@ -5,10 +5,11 @@ const base=process.env.LIBRARY_TEST_BASE||'http://localhost:3100';
 const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||(process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined),headless:true});
 const details={rating:5,pages:200,publicationYear:2024,completedDate:'2026-09-12',startedDate:'2026-08-01',category:'文学',tags:['中文'],revision:1,updatedAt:null};
 const books=[{id:'fixture-book',title:'中文夜读',author:'测试作者',isbn:'9780000000000',coverUrl:null,intro:'一本关于夜晚的书。',sourceUrl:'https://private.example.test',bookId:null,status:'read',addedAt:'2026-10-28',lastReadAt:'2026-10-28',seconds:88000,amberCreatedAt:'2026-10-28',source:'weread',details}];
-const safe={title:books[0].title,author:books[0].author,intro:books[0].intro,isbn:books[0].isbn,rating:5,pages:200,publicationYear:2024,category:'文学',tags:['中文']};
+const safe={publicId:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',title:books[0].title,author:books[0].author,intro:books[0].intro,isbn:books[0].isbn,pages:200,publicationYear:2024,category:'文学',tags:['中文']};
 let publication=null,jev={configured:false,enabled:false,publicEnabled:false,model:'jev-latest',dailyLimit:30,usedToday:0,encryptionReady:true,revision:0};
 const publicData={version:1,publicationRevision:1,recommendationEnabled:true,profile:{displayTitle:'测试公开书库',bio:'',links:[]},books:[safe],content:[{kind:'article',title:'公开文章示例',author:'作者',tags:[]}],reading:{fiveStarBookIndexes:[0],years:[{year:2026,count:1}]}};
 const writes=[],errors=[];
+let visitorFailure=0;
 try {
  await mkdir('artifacts/public-library-ui',{recursive:true});
  const page=await browser.newPage({viewport:{width:1440,height:1000}});page.on('pageerror',e=>errors.push(e.message));
@@ -22,10 +23,11 @@ try {
  else if(path==='/api/library/export')data={version:1,books,content:[],profile:{displayTitle:'测试公开书库',bio:'',links:[],revision:1}};
  else if(path==='/api/library/capabilities')data={semanticSearch:{enabled:jev.enabled,mode:jev.enabled?'live':'unconfigured'}};
  else if(path==='/api/library/publications/preview')data=publicData;
- else if(path==='/api/library/publications'){if(r.method()==='POST')publication={slug:'10000000-0000-4000-8000-000000000001',enabled:body.enabled,revision:(publication?.revision||0)+1,selection:{scope:body.scope},snapshot:publicData,publishedAt:1};if(r.method()==='PATCH')publication={...publication,enabled:body.enabled,revision:publication.revision+1};data=publication;}
+ else if(path==='/api/library/publications'){if(r.method()==='POST')publication={slug:'10000000-0000-4000-8000-000000000001',enabled:body.enabled,revision:(publication?.revision||0)+1,selection:{scope:body.scope,entryIds:books.map(book=>book.id)},snapshot:publicData,publishedAt:1};if(r.method()==='PATCH')publication={...publication,enabled:body.enabled,revision:publication.revision+1};data=publication;}
+ else if(path==='/api/library/publications/exhibitions'){assert.equal(body.expectedRevision,publication.revision);publication={...publication,revision:publication.revision+1,selection:{...publication.selection,exhibitions:body.exhibitions}};data=publication;}
  else if(path==='/api/library/jev'){if(r.method()==='PATCH')jev={...jev,...body,configured:true,revision:jev.revision+1};if(r.method()==='DELETE')jev={...jev,configured:false,enabled:false,publicEnabled:false,revision:jev.revision+1};const {apiKey,expectedRevision,...safeSettings}=jev;data=safeSettings;}
  else if(path==='/api/library/search')data={mode:'live',results:[{entryId:'fixture-book',score:1}]};
- else if(path.startsWith('/api/public/library/')){if(body?.query==='slow')await new Promise(resolve=>setTimeout(resolve,800));if(body?.query==='failure')return route.fulfill({status:429,json:{error:{code:'RATE_LIMITED'}}});data=path.endsWith('/recommend')?{mode:'live',results:[{index:0,score:1}],publicationRevision:body?.query==='stale'?2:1}:publicData;}
+ else if(path.startsWith('/api/public/library/')){if(visitorFailure&&!path.endsWith('/recommend'))return route.fulfill({status:visitorFailure,json:{}});if(body?.query==='slow')await new Promise(resolve=>setTimeout(resolve,800));if(body?.query==='failure')return route.fulfill({status:429,json:{error:{code:'RATE_LIMITED'}}});data=path.endsWith('/recommend')?{mode:'live',results:[{index:0,score:1}],publicationRevision:body?.query==='stale'?2:1}:publicData;}
  else if(path==='/api/bookshelf/config')data={registrationEnabled:true,mailEnabled:false,wereadImportEnabled:true};
  else return route.fulfill({status:404,json:{error:{code:'FIXTURE_NOT_FOUND'}}});
  await route.fulfill({json:data});});
@@ -47,6 +49,15 @@ try {
  assert.deepEqual(writes.at(-1).body,{enabled:true,scope:{articles:true,subscriptions:false,reading:false},expectedRevision:1,confirmed:true});
  await share.getByRole('switch',{name:'公开阅读记录'}).click();
  await expect(share.getByRole('switch',{name:'公开阅读记录'})).toBeChecked();
+ await share.getByRole('button',{name:'编排主题展览'}).click();
+ const studio=page.getByRole('dialog',{name:'编排主题展览'});
+ await studio.getByRole('button',{name:'添加主题展览'}).click();
+ await studio.getByLabel('展览标题').fill('主人自己的展览');
+ await studio.getByLabel('加入藏书').selectOption(books[0].id);
+ await studio.getByLabel('荐语',{exact:true}).fill('主人自己写的荐语');
+ await studio.getByRole('button',{name:'发布展览变更'}).click();
+ await expect(studio).toBeHidden();
+ assert.equal(writes.at(-1).body.exhibitions[0].books[0].note,'主人自己写的荐语');
  await share.getByRole('switch',{name:'公开书库'}).click();
  await expect(share.getByRole('link',{name:'查看访客页面'})).toHaveCount(0);
  await expect(share.getByText('分享设置已保存。')).toBeVisible();
@@ -75,6 +86,51 @@ try {
  await expect(page.getByRole('dialog',{name:'中文夜读'})).toBeVisible();
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'书籍',exact:true}).click();
+ const second={...safe,publicId:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',title:'主题藏书 02'};
+ publicData.books=[safe,second,...Array.from({length:70},(_,i)=>({...second,publicId:String(i+2).padStart(32,'0'),title:`目录藏书 ${String(i+3).padStart(2,'0')}`}))];
+ publicData.exhibitions=[{id:'test-exhibit',title:'夜读展览',books:[{bookId:second.publicId,note:'馆主希望先读这本。'},{bookId:safe.publicId,note:'接着读夜读。'}]}];
+ const home='/shelf-public?slug=10000000-0000-4000-8000-000000000001';
+ for(const width of [390,1440]){
+  await page.setViewportSize({width,height:844});
+  await page.goto(base+home);
+  const displayed=page.getByRole('button',{name:'打开《主题藏书 02》',exact:true});
+  await displayed.focus();await page.keyboard.press('Enter');
+  const first=page.getByRole('dialog',{name:second.title});
+  await expect(first.getByText('馆主希望先读这本。')).toBeVisible();
+  await first.getByRole('button',{name:'本展下一本'}).click();
+  await expect(page.getByRole('dialog',{name:safe.title})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(displayed).toBeFocused();
+  await page.getByRole('button',{name:'查找藏书'}).click();
+  await expect(page.getByLabel('搜索书籍')).toBeFocused();
+  await page.getByRole('navigation',{name:'书籍分页'}).getByRole('button',{name:'下一页'}).click();
+  const result=page.getByRole('status').filter({hasText:'第 2 页，第 25 至 48 本'});
+  await expect(result).toBeFocused();
+  await expect(result).toBeInViewport();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button',{name:/目录藏书 25/})).toBeFocused();
+  await page.getByRole('button',{name:/目录藏书 30/}).click();
+  await expect(page.getByRole('dialog',{name:'目录藏书 30'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button',{name:/目录藏书 30/})).toBeFocused();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.reload();
+  await expect(result).toBeVisible();
+ }
+ await page.goto(base+home+'&book='+second.publicId);
+ await expect(page.getByRole('dialog',{name:second.title})).toBeVisible();
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:/看这组书/}).click();
+ await expect(page.getByRole('heading',{name:'夜读展览',exact:true})).toBeFocused();
+ visitorFailure=503;await page.goto(base+home+'&q=目录藏书');
+ await expect(page.getByRole('alert').filter({hasText:'暂时载入失败'})).toBeVisible();
+ visitorFailure=0;await page.getByRole('button',{name:'重试',exact:true}).click();
+ await expect(page.getByLabel('搜索书籍')).toHaveValue('目录藏书');
+ visitorFailure=404;await page.goto(base+home+'&book='+second.publicId);
+ await expect(page.getByRole('alert').filter({hasText:'尚未公开或已撤回'})).toBeVisible();
+ visitorFailure=0;
+ await page.goto(base+home);
+ await expect(page.getByRole('button',{name:'查找藏书'})).toBeVisible();
  await page.setViewportSize({width:390,height:844});await mkdir('artifacts/public-library-ui',{recursive:true});await page.screenshot({path:'artifacts/public-library-ui/public-mobile.png',fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
  console.log('PASS: safe owner/public cards and details, no private records, share scope switches, public reading summary, Jev key clearing/opt-in/deletion, actual mocked recommendations, cancel/stale/error handling, mobile width.');
 } finally {await browser.close();}

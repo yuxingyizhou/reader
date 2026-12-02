@@ -36,6 +36,7 @@ function FavoriteTimeline({onOpenRss}:{onOpenRss:(href:string)=>void}){
  const [page,setPage]=useState(1),[revision,setRevision]=useState(0),[query,setQuery]=useState('');
  const [data,setData]=useState<{items:SavedRssArticle[];more:boolean}|null>(null);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [failedItem,setFailedItem]=useState<SavedRssArticle|null>(null);
  const live=useRef(true);
  const term=query.trim();
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
@@ -46,18 +47,18 @@ function FavoriteTimeline({onOpenRss}:{onOpenRss:(href:string)=>void}){
   return ()=>{clearTimeout(timer);controller.abort();};
  },[page,revision,term]);
  async function unstar(item:SavedRssArticle){
-  if(busy)return;setBusy(true);setError('');
+  if(busy)return;setBusy(true);setError('');setFailedItem(null);
   try{
    await libraryApi.rssMark(item.sourceId,item.article,{starred:false});
    if(!live.current)return;
    if(data?.items.length===1&&page>1&&!data.more)setPage(v=>v-1);else setRevision(v=>v+1);
-  }catch{if(live.current)setError('取消收藏失败，请重试。');}
+  }catch{if(live.current){setFailedItem(item);setError('取消收藏失败，请重试。');}}
   finally{if(live.current)setBusy(false);}
  }
  const rows=data?.items||[];
  return <section aria-label="RSS 收藏时间列表">
   <header className={styles.heading}><h1>RSS 收藏</h1><label className={styles.timelineSearch}>搜索全部收藏<input className={styles.search} type="search" value={query} maxLength={120} onChange={event=>{setPage(1);setQuery(event.target.value);}}/></label></header>
-  {error&&<p role="alert">{error} <button onClick={()=>setRevision(v=>v+1)}>重试</button></p>}
+  {error&&<p role="alert">{error} <button onClick={()=>failedItem?void unstar(failedItem):setRevision(v=>v+1)}>重试</button></p>}
   {!data&&!error&&<p role="status">正在读取收藏…</p>}
   {data&&!rows.length&&<p>{term?'没有匹配的收藏。':'还没有 RSS 收藏。'}</p>}
   <ol className={styles.timeline}>{rows.map((item,index)=>{

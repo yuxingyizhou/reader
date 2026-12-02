@@ -3,8 +3,9 @@
 import {useEffect,useState} from 'react';
 import {ExternalLink,Link2} from 'lucide-react';
 import {libraryApi} from '@/lib/library/api';
-import type {LibraryPublication,PublicationScope} from '@/lib/library/models';
+import type {LibraryExhibition,LibraryPublication,PublicationScope} from '@/lib/library/models';
 import Dialog from '../bookshelf/Dialog';
+import LibraryExhibitionEditor from './LibraryExhibitionEditor';
 import styles from './share.module.css';
 
 const defaultScope:PublicationScope={articles:false,subscriptions:false,reading:false};
@@ -19,6 +20,7 @@ export default function LibraryShareDialog({onClose,onChanged}:{onClose:()=>void
  const [scope,setScope]=useState(defaultScope);
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[retry,setRetry]=useState(0);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [editingExhibitions,setEditingExhibitions]=useState(false);
 
  useEffect(()=>{
   let active=true;
@@ -33,6 +35,11 @@ export default function LibraryShareDialog({onClose,onChanged}:{onClose:()=>void
  const enabled=publication?.enabled===true;
  const legacy=enabled&&!publication?.selection.scope;
  const url=enabled&&publication?location.origin+'/shelf-public?slug='+encodeURIComponent(publication.slug):'';
+ async function publishExhibitions(lists:LibraryExhibition[]){
+  if(!publication)return;
+  const next=await libraryApi.publishExhibitions(lists,publication.revision);
+  setPublication(next);setEditingExhibitions(false);setNotice('公开展览已更新。');onChanged?.();
+ }
  async function save(nextEnabled:boolean,nextScope:PublicationScope){
   if(loading||saving||error)return;
   setSaving(true);setNotice('');
@@ -45,7 +52,7 @@ export default function LibraryShareDialog({onClose,onChanged}:{onClose:()=>void
   }finally{setSaving(false);}
  }
 
- return <Dialog className={styles.dialog} label="分享书库" header={<h2>分享书库</h2>} closeDisabled={saving} onClose={()=>{if(!saving)onClose();}}>
+ return <><Dialog className={styles.dialog} label="分享书库" header={<h2>分享书库</h2>} closeDisabled={saving} onClose={()=>{if(!saving)onClose();}}>
   {loading?<p role="status">正在读取分享设置…</p>:<>
    <label className={styles.master}>
     <span><strong>公开书库</strong><small>开启后公开全部书目和已填写的展示资料。</small></span>
@@ -64,9 +71,10 @@ export default function LibraryShareDialog({onClose,onChanged}:{onClose:()=>void
     <button type="button" onClick={()=>void navigator.clipboard.writeText(url).then(()=>setNotice('链接已复制。')).catch(()=>setNotice('可从访客页面的地址栏复制链接。'))}>
      <Link2 size={16} aria-hidden="true"/>复制链接
     </button>
+    <button type="button" disabled={saving} onClick={()=>setEditingExhibitions(true)}>编排主题展览</button>
    </div>}
   </>}
   {error&&<p role="alert">{error} <button type="button" onClick={()=>setRetry(value=>value+1)}>重新加载</button></p>}
   {(saving||notice)&&<p role="status" className={styles.status}>{saving?'正在保存…':notice}</p>}
- </Dialog>;
+ </Dialog>{editingExhibitions&&publication&&<LibraryExhibitionEditor publication={publication} onSave={publishExhibitions} onClose={()=>setEditingExhibitions(false)}/>}</>;
 }

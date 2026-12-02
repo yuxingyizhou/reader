@@ -26,6 +26,7 @@ try{
    value={data:values[data.method]||null};
   }
   else if(path==='/api/reader/recent')value={items:[{scope:{bookId,hash:'a'.repeat(64)},title:'继续读这本书',author:'作者',position:{progress:.2,sectionLabel:'第二章'},updatedAt:Date.now()}],nextCursor:null};
+  else if(path==='/api/reader/uploads')value={items:[],total:0,page:1,pages:1};
   else if(path==='/api/library/rss'){calls++;if(blocked)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});value={...feed,items:feed.items.filter(item=>Date.parse(item.publishedAt)>=Date.now()-rangeDays*day)};}
   else if(path==='/api/library/rss/settings'){if(r.method()==='PATCH')rangeDays=data.days;value={days:rangeDays};}
   else if(path==='/api/library/rss/saved')value={items:mark&&(url.searchParams.get('mode')==='recent'?openedAt:mark.starred)?[saved()]:[],more:false};
@@ -175,6 +176,10 @@ try{
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'书架',exact:true}).click();
  await expect(page.getByRole('heading',{name:'继续阅读',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'继续阅读《继续读这本书》'}).click();
+ await expect(page.getByText('原版本在此设备不可用。',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'查看可用版本'}).click();
+ await page.waitForURL(url=>url.pathname.startsWith('/read')&&url.searchParams.get('versions')==='1'&&url.searchParams.get('version')==='a'.repeat(64));
  assert.equal(rows.length,0);assert.deepEqual(errors,[]);
  console.log('PASS: subscription range and uncapped favorite links, article reader and scrolling, history, grouping, pause/resume, refresh errors, unsubscribe, and bookshelf continue-reading.');
 }finally{await browser.close();}

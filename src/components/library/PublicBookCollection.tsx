@@ -1,5 +1,5 @@
 'use client';
-import {useState,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
 import type {PublicLibraryBook} from '@/lib/library/models';
 import Dialog from '../bookshelf/Dialog';
 import styles from './public.module.css';
@@ -8,55 +8,97 @@ import {Grid2X2, LibraryBig, Shuffle} from 'lucide-react';
 import PublicBookMarquee from './PublicBookMarquee';
 
 /** Accepts only the public book DTO. */
-export default function PublicBookCollection({books,extraFilters,onEditBook,motion=true,sourceFiltered=false}:{books:PublicLibraryBook[];extraFilters?:ReactNode;onEditBook?:(index:number)=>void;motion?:boolean;sourceFiltered?:boolean}) {
- const [query,setQuery]=useState(''),[category,setCategory]=useState(''),[sort,setSort]=useState('default');
- const [page,setPage]=useState(1),[spines,setSpines]=useState(false);
+const initial={query:'',category:'',sort:'default',page:1,spines:false};
+export default function PublicBookCollection({books,extraFilters,onEditBook,onOpen,motion=true,sourceFiltered=false,sourceKey}:{books:PublicLibraryBook[];extraFilters?:ReactNode;onEditBook?:(index:number)=>void;onOpen?:(book:PublicLibraryBook)=>void;motion?:boolean;sourceFiltered?:boolean;sourceKey?:string}) {
+ const [view,setView]=useState(initial),{query,category,sort,page,spines}=view;
+ const results=useRef<HTMLParagraphElement>(null);
+ const locate=useRef(false);
  const [selected,setSelected]=useState<PublicLibraryBook|null>(null);
+ useEffect(()=>{if(sourceKey!==undefined)setView(current=>({...current,page:1}));},[sourceKey]);
+ useEffect(()=>{
+  if(!onOpen)return;
+  function restore(){
+   const params=new URLSearchParams(location.search),page=Number(params.get('page'));
+   const sort=params.get('sort');
+   setView({query:(params.get('q')||'').slice(0,120),category:(params.get('category')||'').slice(0,80),
+    sort:sort==='title'||sort==='year'?sort:'default',page:Number.isSafeInteger(page)&&page>0?page:1,spines:params.get('view')==='spines'});
+  }
+  restore();window.addEventListener('popstate',restore);
+  return()=>window.removeEventListener('popstate',restore);
+ },[Boolean(onOpen)]);
+ function update(patch:Partial<typeof initial>){
+  const next={...view,...patch};setView(next);
+  if(!onOpen)return;
+  const url=new URL(location.href);
+  for(const [key,value] of Object.entries({q:next.query,category:next.category,sort:next.sort==='default'?'':next.sort,page:next.page>1?String(next.page):'',view:next.spines?'spines':''})){
+   if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);
+  }
+  history.replaceState(null,'',url);
+ }
+ const open=onOpen||setSelected;
  const categories=[...new Set(books.map(book=>book.category).filter((value):value is string=>!!value))].sort();
  const activeCategory=categories.includes(category)?category:'';
  const term=query.trim().toLocaleLowerCase();
  const filtered=books.filter(book=>(!activeCategory||book.category===activeCategory)&&[book.title,book.author,book.isbn,...(book.tags||[])].join(' ').toLocaleLowerCase().includes(term))
-  .sort((a,b)=>sort==='rating'?(b.rating??-1)-(a.rating??-1):sort==='title'?a.title.localeCompare(b.title,'zh'):sort==='year'?(b.publicationYear??0)-(a.publicationYear??0):0);
+  .sort((a,b)=>!onOpen&&sort==='rating'?(b.rating??-1)-(a.rating??-1):sort==='title'?a.title.localeCompare(b.title,'zh'):sort==='year'?(b.publicationYear??0)-(a.publicationYear??0):0);
  const pages=Math.max(1,Math.ceil(filtered.length/24)),current=Math.min(page,pages);
  const visible=filtered.slice((current-1)*24,current*24);
- function clear(){setQuery('');setCategory('');setPage(1);}
+ useEffect(()=>{
+  if(!locate.current)return;
+  locate.current=false;results.current?.focus({preventScroll:true});results.current?.scrollIntoView({block:'start'});
+ },[current]);
+ function changePage(page:number){locate.current=true;update({page});}
+ function clear(){update({query:'',category:'',page:1});}
  return <>
   <div className={styles.filters}>
-   <input type="search" aria-label="搜索书籍" placeholder="书名、作者、ISBN、标签" value={query} onChange={event=>{setQuery(event.target.value);setPage(1);}}/>
+   <input id={onOpen?'public-catalog-search':undefined} type="search" aria-label="搜索书籍" placeholder="书名、作者、ISBN、标签" maxLength={120} value={query} onChange={event=>update({query:event.target.value,page:1})}/>
    <details className={styles.filterOptions}>
     <summary>筛选{(activeCategory||sourceFiltered)?' · '+(Number(!!activeCategory)+Number(sourceFiltered)):''}</summary>
     <div>{extraFilters}
-     <select aria-label="分类" value={activeCategory} onChange={event=>{setCategory(event.target.value);setPage(1);}}><option value="">全部分类</option>{categories.map(value=><option key={value}>{value}</option>)}</select>
-     <select aria-label="书籍排序" value={sort} onChange={event=>{setSort(event.target.value);setPage(1);}}><option value="default">默认顺序</option><option value="rating">评分最高</option><option value="title">按书名</option><option value="year">出版年最新</option></select>
+     <select aria-label="分类" value={activeCategory} onChange={event=>update({category:event.target.value,page:1})}><option value="">全部分类</option>{categories.map(value=><option key={value}>{value}</option>)}</select>
+     <select aria-label="书籍排序" value={sort} onChange={event=>update({sort:event.target.value,page:1})}><option value="default">默认顺序</option>{!onOpen&&<option value="rating">评分最高</option>}<option value="title">按书名</option><option value="year">出版年最新</option></select>
     </div>
    </details>
   </div>
   <div className={styles.results}>
-   <p role="status">共 {filtered.length} 本</p>
-   <button className="button secondary" disabled={!filtered.length} onClick={()=>setSelected(filtered[Math.floor(Math.random()*filtered.length)])}><Shuffle size={16} aria-hidden="true"/>从结果中随机</button>
+   <button className="button secondary" disabled={!filtered.length} onClick={()=>open(filtered[Math.floor(Math.random()*filtered.length)])}><Shuffle size={16} aria-hidden="true"/>从结果中随机</button>
    <div className={styles.views} role="group" aria-label="展示方式">
-    <button aria-label="封面视图" title="封面视图" aria-pressed={!spines} onClick={()=>setSpines(false)}><Grid2X2 size={18}/></button>
-    <button aria-label="书脊视图" title="书脊视图" aria-pressed={spines} onClick={()=>setSpines(true)}><LibraryBig size={18}/></button>
+    <button aria-label="封面视图" title="封面视图" aria-pressed={!spines} onClick={()=>update({spines:false})}><Grid2X2 size={18}/></button>
+    <button aria-label="书脊视图" title="书脊视图" aria-pressed={spines} onClick={()=>update({spines:true})}><LibraryBig size={18}/></button>
    </div>
   </div>
-  {spines?<PublicBookMarquee books={visible} motion={motion} onOpen={setSelected}/>:<div className={styles.grid}>
-   {visible.map((book,index)=><article key={index}><button className={styles.bookButton} onClick={()=>setSelected(book)}><PublicCover key={book.title+':'+book.coverUrl} book={book} decorative/><h2>{book.title}</h2>{book.author&&<p>{book.author}</p>}</button></article>)}
+  <p ref={results} role="status" tabIndex={-1} className={styles.resultStatus}>共 {filtered.length} 本{pages>1&&` · 第 ${current} 页，第 ${(current-1)*24+1} 至 ${Math.min(current*24,filtered.length)} 本`}</p>
+  {spines?<PublicBookMarquee books={visible} motion={motion} onOpen={open}/>:<div className={styles.grid}>
+   {visible.map((book,index)=><article key={book.publicId||index}><button className={styles.bookButton} onClick={event=>{event.currentTarget.focus({preventScroll:true});open(book);}}><PublicCover key={book.title+':'+book.coverUrl} book={book} decorative/><h2>{book.title}</h2>{book.author&&<p>{book.author}</p>}</button></article>)}
   </div>}
   {!filtered.length&&<p>没有符合条件的书籍。 {(term||activeCategory)&&<button onClick={clear}>清除筛选</button>}</p>}
-  {pages>1&&<nav className={styles.pagination} aria-label="书籍分页"><button disabled={current===1} onClick={()=>setPage(current-1)}>上一页</button><span>{current} / {pages}</span><button disabled={current===pages} onClick={()=>setPage(current+1)}>下一页</button></nav>}
+  {pages>1&&<nav className={styles.pagination} aria-label="书籍分页"><button disabled={current===1} onClick={()=>changePage(current-1)}>上一页</button><span>{current} / {pages}</span><button disabled={current===pages} onClick={()=>changePage(current+1)}>下一页</button></nav>}
   {selected&&<PublicBookDetails book={selected} onClose={()=>setSelected(null)} onEdit={onEditBook?()=>onEditBook(books.indexOf(selected)):undefined}/>}
  </>;
 }
 
-export function PublicCover({book,decorative=false}:{book:PublicLibraryBook;decorative?:boolean}){const [failed,setFailed]=useState(false);return book.coverUrl&&!failed?<img src={book.coverUrl} alt={decorative?'':`${book.title}封面`} loading="lazy" onError={()=>setFailed(true)}/>:<div className={styles.cover} data-cover-fallback aria-hidden={decorative||undefined}>{book.title}</div>;}
+export function PublicCover({book,decorative=false,eager=false}:{book:PublicLibraryBook;decorative?:boolean;eager?:boolean}){
+ const [failed,setFailed]=useState('');
+ const seed=[...(book.title+'|'+book.author)].reduce((hash,char)=>(Math.imul(hash,31)+char.charCodeAt(0))>>>0,7);
+ return book.coverUrl&&failed!==book.coverUrl
+  ?<img src={book.coverUrl} alt={decorative?'':`${book.title}封面`} loading={eager?'eager':'lazy'} onError={()=>setFailed(book.coverUrl!)}/>
+  :<div className={styles.cover} data-cover-fallback={seed%3} aria-hidden={decorative||undefined}><strong>{book.title}</strong>{book.author&&<small>{book.author}</small>}</div>;
+}
 
-export function PublicBookDetails({book,onClose,onEdit}:{book:PublicLibraryBook;onClose:()=>void;onEdit?:()=>void}) {
- return <Dialog className="library-book-dialog" label={book.title} onClose={onClose} header={<h2>{book.title}</h2>} footer={<><div>{onEdit&&<button className="button secondary" onClick={onEdit}>管理书籍资料</button>}</div><button className="button secondary" onClick={onClose}>完成</button></>}>
+export function PublicBookDetails({book,onClose,onEdit,note,related,onRelated,actions}:{
+ book:PublicLibraryBook;onClose:()=>void;onEdit?:()=>void;note?:string;
+ related?:PublicLibraryBook[];onRelated?:(book:PublicLibraryBook)=>void;actions?:ReactNode;
+}) {
+ const facts=[['ISBN',book.isbn],['页数',book.pages],['出版年',book.publicationYear],['分类',book.category]].filter(([,value])=>value!=null&&value!=='');
+ return <Dialog className="library-book-dialog" label={book.title} onClose={onClose} header={<h2>{book.title}</h2>} footer={<><div className={styles.detailActions}>{onEdit&&<button className="button secondary" onClick={onEdit}>管理书籍资料</button>}{actions}</div><button className="button secondary" onClick={onClose}>完成</button></>}>
   <div className={styles.detailLayout}><aside className={styles.detailCover}><PublicCover key={`${book.title}:${book.coverUrl}`} book={book}/></aside><div className={styles.detailContent}>
    <p className={styles.detailAuthor}>{book.author}</p>
-   <dl className={styles.bookFacts}>{[['书架评分',book.rating!=null?`${book.rating} / 5`:null],['ISBN',book.isbn],['页数',book.pages],['出版年',book.publicationYear],['分类',book.category]].filter(([,v])=>v!=null&&v!=='').map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+   {note&&<section className={styles.introduction}><h3>馆主荐语</h3><p className={styles.intro}>{note}</p></section>}
+   {book.rating!=null&&<p>书架评分 {book.rating} / 5</p>}
    {!!book.tags?.length&&<ul className={styles.bookTags} aria-label="书籍标签">{book.tags.map(t=><li key={t}>{t}</li>)}</ul>}
    <section className={styles.introduction}><h3>内容简介</h3>{book.intro?<p className={styles.intro}>{book.intro}</p>:<p className={styles.missing}>暂无简介。{onEdit?'可在书籍资料中补充。':''}</p>}</section>
+   {!!facts.length&&<details className={styles.introduction} open={onEdit?true:undefined}><summary>版本资料</summary><dl className={styles.bookFacts}>{facts.map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl></details>}
+   {!!related?.length&&<section className={styles.introduction}><h3>相关藏书</h3><ul>{related.map((item,index)=><li key={item.publicId||index}><button className="quiet-link" onClick={()=>onRelated?.(item)}>{item.author&&item.author===book.author?'同作者':'同主题'} · {item.title}</button></li>)}</ul></section>}
   </div></div>
  </Dialog>;
 }

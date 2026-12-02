@@ -13,6 +13,7 @@ type Filter='all'|'unread'|'starred';
 type Scope={source:string}|{group:string}|null;
 type FeedResult={feed:RssFeed;marks:RssMark[]};
 type Entry={sourceId:string;sourceTitle:string;article:FeedArticle};
+type MarkPatch={read?:boolean;starred?:boolean;opened?:true};
 type SubscriptionPage={items:LibraryContentItem[];total:number;page:number;pages:number};
 const batchSize=4;
 const emptyMark={readAt:null,starred:false};
@@ -41,9 +42,11 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  const [count,setCount]=useState(batchSize),[fetching,setFetching]=useState(false),[refresh,setRefresh]=useState(0);
  const [stars,setStars]=useState<{items:SavedRssArticle[];more:boolean}|null>(null),[starPage,setStarPage]=useState(1),[starRevision,setStarRevision]=useState(0);
  const [feedError,setFeedError]=useState(''),[sourceError,setSourceError]=useState(''),[markError,setMarkError]=useState('');
- const [markBusy,setMarkBusy]=useState(false);
+ const [pendingMarks,setPendingMarks]=useState<Set<string>>(()=>new Set());
+ const [failedMark,setFailedMark]=useState<{key:string;patch:MarkPatch}|null>(null);
+ const saving=useRef(new Set<string>());
  const reader=useRef<HTMLElement>(null),openedRequest=useRef<AbortController|null>(null);
- const fetched=useRef<Record<string,FeedResult>>({}),attempted=useRef(new Set<string>()),lastRefresh=useRef(0),saving=useRef(false),live=useRef(true);
+ const fetched=useRef<Record<string,FeedResult>>({}),attempted=useRef(new Set<string>()),lastRefresh=useRef(0),live=useRef(true);
 
  useEffect(()=>{live.current=true;return()=>{live.current=false;openedRequest.current?.abort();};},[]);
  useEffect(()=>{if(reader.current)reader.current.scrollTop=0;},[selected?.sourceId,selected?.article.id]);
@@ -57,6 +60,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   const params=new URLSearchParams(location.search),sourceId=params.get('rssSource'),articleId=params.get('rssArticle');
   if(!sourceId||!articleId)return;
   const controller=new AbortController();
+  openedRequest.current=controller;
   void libraryApi.rssArticle(sourceId,articleId,controller.signal).then(saved=>{
    if(controller.signal.aborted)return;
    setSelected(saved);setNarrowReader(true);
@@ -66,12 +70,12 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  },[]);
  useEffect(()=>{
   if(filter!=='starred')return;
-  const controller=new AbortController();setFeedError('');
-  void libraryApi.rssSaved('starred',starPage,controller.signal).then(result=>{
+  const controller=new AbortController();setFeedError('');setStars(null);
+  const timer=setTimeout(()=>void libraryApi.rssSaved('starred',starPage,controller.signal,query.trim()).then(result=>{
    if(!controller.signal.aborted)setStars(result);
-  }).catch(()=>{if(!controller.signal.aborted)setFeedError('收藏加载失败，请重试。');});
-  return()=>controller.abort();
- },[filter,starPage,starRevision]);
+  }).catch(()=>{if(!controller.signal.aborted)setFeedError('收藏加载失败，请重试。');}),query.trim()?180:0);
+  return()=>{clearTimeout(timer);controller.abort();};
+ },[filter,starPage,starRevision,query]);
 
  const items=sources?.items||[];
  const scoped=items.filter(item=>!scope||('source' in scope?item.id===scope.source:groupName(item)===scope.group));
@@ -127,15 +131,16 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  function markOf(entry:Entry){
   return marks[entryKey(entry.sourceId,entry.article.id)]||stars?.items.find(item=>item.sourceId===entry.sourceId&&item.article.id===entry.article.id)?.mark||feeds[entry.sourceId]?.marks.find(mark=>mark.id===entry.article.id)||emptyMark;
  }
- async function changeMark(entry:Entry,patch:{read?:boolean;starred?:boolean;opened?:true}){
-  if(saving.current)return;
-  saving.current=true;setMarkBusy(true);setMarkError('');
+ async function changeMark(entry:Entry,patch:MarkPatch){
+  const key=entryKey(entry.sourceId,entry.article.id);
+  if(saving.current.has(key))return;
+  saving.current.add(key);setPendingMarks(new Set(saving.current));setFailedMark(old=>old?.key===key?null:old);
   try{
    const mark=await libraryApi.rssMark(entry.sourceId,entry.article,patch);
    if(!live.current)return;
-   setMarks(old=>({...old,[entryKey(entry.sourceId,entry.article.id)]:mark}));
-  }catch{if(live.current)setMarkError('文章状态保存失败，请重试。');}
-  finally{saving.current=false;if(live.current)setMarkBusy(false);}
+   setMarks(old=>({...old,[key]:mark}));
+  }catch{if(live.current)setFailedMark({key,patch});}
+  finally{saving.current.delete(key);if(live.current)setPendingMarks(new Set(saving.current));}
  }
  function open(entry:Entry){
   listScroll.current=window.scrollY;
@@ -182,11 +187,13 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   const mark=markOf(entry);
   if(filter==='unread'&&mark.readAt)return false;
   if(filter==='starred'&&marks[entryKey(entry.sourceId,entry.article.id)]?.starred===false)return false;
-  return !search||[entry.article.title,entry.sourceTitle,entry.article.summary].some(text=>text.toLocaleLowerCase().includes(search));
+  return filter==='starred'||!search||[entry.article.title,entry.sourceTitle,entry.article.summary].some(text=>text.toLocaleLowerCase().includes(search));
  });
  if(filter!=='starred')visible.sort((a,b)=>(b.article.publishedAt||'').localeCompare(a.article.publishedAt||''));
  const title=filter==='starred'?'收藏':scope&&'source'in scope?scoped[0]?.title||'订阅源':scope&&'group'in scope?scope.group||'未分组':filter==='unread'?'未读文章':'全部文章';
  const selectedMark=selected?markOf(selected):null;
+ const selectedKey=selected?entryKey(selected.sourceId,selected.article.id):'';
+ const markBusy=pendingMarks.has(selectedKey);
  const unloaded=active.some(item=>!feeds[item.id]);
  const unread=(source:LibraryContentItem)=>{
   const data=feeds[source.id];if(!data||source.status==='paused')return undefined;
@@ -227,7 +234,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
     <header className={styles.streamHeading}><h2>{title}</h2>
      <button className={styles.iconButton} type="button" aria-label="刷新文章" disabled={fetching||filter!=='starred'&&!active.length} onClick={reload}><RefreshCw size={17}/></button>
     </header>
-    <input id="rss-article-search" className={styles.search} type="search" aria-label="搜索文章" placeholder="搜索文章" value={query} onChange={event=>setQuery(event.target.value)}/>
+    <input id="rss-article-search" className={styles.search} type="search" aria-label="搜索文章" placeholder={filter==='starred'?'搜索全部收藏':'搜索文章'} maxLength={120} value={query} onChange={event=>{setQuery(event.target.value);setStarPage(1);}}/>
     {fetching&&<p role="status" className={styles.meta}>正在更新订阅…</p>}
     {feedError&&<p role="alert">{feedError}</p>}
     {!fetching&&!feedError&&scoped.length===1&&scoped[0].status==='paused'&&<p>订阅已暂停，可在订阅源管理恢复。</p>}
@@ -237,7 +244,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
      const date=entry.article.publishedAt&&dateLabel(entry.article.publishedAt),previous=visible[index-1]?.article.publishedAt;
      const image=rssImageUrl(entry.article.imageUrl||'',entry.article.url);
      return <li key={key}>{filter!=='starred'&&date&&(!previous||dateLabel(previous)!==date)&&<div className={styles.day}>{date===today()?'今天':date}</div>}
-     <button className={styles.articleRow} disabled={markBusy} aria-pressed={selected?key===entryKey(selected.sourceId,selected.article.id):false} onClick={()=>open(entry)}>
+     <button className={styles.articleRow} aria-pressed={key===selectedKey} onClick={()=>open(entry)}>
       <span className={styles.rowCopy}><strong>{!mark.readAt&&<span className={styles.unreadDot} aria-label="未读"/>}{entry.article.title}</strong>
        {entry.article.summary&&<span className={styles.summary}>{entry.article.summary}</span>}
        <small>{entry.sourceTitle}{entry.article.publishedAt&&` · ${dateLabel(entry.article.publishedAt)}`}</small></span>
@@ -261,6 +268,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
        <ExternalLink size={15} aria-hidden="true"/>前往原站
       </a>
      </div>
+     {failedMark?.key===selectedKey&&<p role="alert">文章状态保存失败。 <button className="quiet-link" onClick={()=>void changeMark(selected,failedMark.patch)}>重试</button></p>}
      <RssArticleBody key={entryKey(selected.sourceId,selected.article.id)} article={selected.article}/>
     </article>:<p className={styles.meta}>选择一篇文章阅读。</p>}
    </section>

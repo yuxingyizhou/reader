@@ -1,5 +1,5 @@
 'use client';
-import {lazy,Suspense,useEffect,useMemo,useState} from 'react';
+import {lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react';
 import {libraryApi} from '@/lib/library/api';
 import type {LibraryOverview,LibraryBook} from '@/lib/library/models';
 import {completionYear,groupBooks,visibleBooks} from '@/lib/library/report';
@@ -8,17 +8,31 @@ import {Cover} from '@/components/bookshelf/BookCard';
 const ReadingWrappedDialog=lazy(()=>import('./ReadingWrappedDialog'));
 import styles from './report.module.css';
 import {Distribution} from './Distribution';
-export interface LibraryInsightsProps {userId:string;revision:number;onOpen:(id:string)=>void}
+export interface LibraryInsightsProps {userId:string;revision:number;onOpen:(id:string,isCurrent:()=>boolean)=>Promise<void>}
 type ListFilter={kind:'status';value:LibraryBook['status']}|{kind:'rating'}|{kind:'author';value:string};
 const statusLabel={read:'已读',reading:'在读',want:'想读'};
-function MiniShelf({title,books,onOpen,onAll}:{title:string;books:LibraryBook[];onOpen:(id:string)=>void;onAll:()=>void}){
+function MiniShelf({title,books,onOpen,onAll,status}:{title:string;books:LibraryBook[];onOpen:(id:string)=>void;onAll:()=>void;status:(id:string)=>React.ReactNode}){
  return <section className={styles.shelfSection}>
   <header className={styles.sectionHeader}><h3>{title}<span>{books.length}</span></h3>{!!books.length&&<button className="quiet-link" onClick={onAll}>查看全部 {books.length} 本</button>}</header>
-  {books.length?<div className={styles.miniShelf}>{books.slice(0,8).map(book=><button key={book.id} onClick={()=>onOpen(book.id)} title={book.title+' · '+book.author}><Cover item={{...book,status:undefined}} size="M"/><strong>{book.title}</strong><small>{book.author}</small></button>)}</div>:<p className={styles.muted}>暂无书籍</p>}
+  {books.length?<div className={styles.miniShelf}>{books.slice(0,8).map(book=><div key={book.id}><button onClick={()=>onOpen(book.id)} title={book.title+' · '+book.author}><Cover item={{...book,status:undefined}} size="M"/><strong>{book.title}</strong><small>{book.author}</small></button>{status(book.id)}</div>)}</div>:<p className={styles.muted}>暂无书籍</p>}
  </section>;
 }
 export default function LibraryInsights({userId,revision,onOpen}:LibraryInsightsProps){
  const [filter,setFilter]=useState<ListFilter|null>(null),[allAuthors,setAllAuthors]=useState(false);
+ const ticket=useRef(0);
+ const [opening,setOpening]=useState<{id:string;failed:boolean}|null>(null);
+ useEffect(()=>()=>{ticket.current++;},[]);
+ async function open(id:string){
+  const current=++ticket.current;
+  setOpening({id,failed:false});
+  try{await onOpen(id,()=>ticket.current===current);if(ticket.current===current)setOpening(null);}
+  catch{if(ticket.current===current)setOpening({id,failed:true});}
+ }
+ function closeList(){ticket.current++;setOpening(null);setFilter(null);}
+ function detailStatus(id:string){
+  if(opening?.id!==id)return null;
+  return opening.failed?<div role="alert">详情载入失败。 <button className="quiet-link" onClick={event=>{const trigger=event.currentTarget.parentElement?.previousElementSibling;if(trigger instanceof HTMLElement)trigger.focus();void open(id);}}>重试此书</button></div>:<small role="status">正在载入详情…</small>;
+ }
  const [snapshot,setSnapshot]=useState<{owner:string;data:LibraryOverview}|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0),[wrapped,setWrapped]=useState<'library'|'weread'|null>(null);
  useEffect(()=>{let active=true;const abort=new AbortController();setSnapshot(null);setError('');setWrapped(null);libraryApi.overview(abort.signal).then(data=>{if(active)setSnapshot({owner:userId,data});}).catch(()=>{if(active&&!abort.signal.aborted)setError('统计载入失败，请重试。');});return ()=>{active=false;abort.abort();};},[userId,revision,retry]);
  const data=snapshot?.owner===userId?snapshot.data:null;
@@ -43,8 +57,8 @@ export default function LibraryInsights({userId,revision,onOpen}:LibraryInsights
    <div><strong>{knownPages.length?knownPages.reduce((sum,book)=>sum+(book.details.pages||0),0).toLocaleString():'—'}</strong><span>已知书目页数</span><small>{knownPages.length?knownPages.length+' 本有记录':'尚无页数记录'}</small></div>
    <div><strong>{avg===null?'—':avg.toFixed(1)}</strong><span>本人均分</span><small>{rated.length} 本已评分</small></div>
   </div>
-  <MiniShelf title="正在阅读" books={reading} onOpen={onOpen} onAll={()=>setFilter({kind:'status',value:'reading'})}/>
-  <MiniShelf title="五星之选" books={fiveStars} onOpen={onOpen} onAll={()=>setFilter({kind:'rating'})}/>
+  <MiniShelf title="正在阅读" books={reading} onOpen={open} status={id=>!filter&&detailStatus(id)} onAll={()=>setFilter({kind:'status',value:'reading'})}/>
+  <MiniShelf title="五星之选" books={fiveStars} onOpen={open} status={id=>!filter&&detailStatus(id)} onAll={()=>setFilter({kind:'rating'})}/>
   <div className={styles.chartGrid}>
    <div>{yearRows.length?<Distribution title="每年读完" rows={yearRows}/>:<h3>每年读完</h3>}{undated>0&&<p className={styles.muted}>{undated} 本待补完成日期</p>}</div>
    {categories.length===1&&categories[0].label==='未分类'?<div><h3>读些什么</h3><p>未分类 · {categories[0].count} 本</p></div>:<Distribution title="读些什么" rows={categories}/>}
@@ -53,8 +67,8 @@ export default function LibraryInsights({userId,revision,onOpen}:LibraryInsights
    </div>
    <Distribution title="本人评分" rows={[5,4,3,2,1].map(rating=>({label:rating+' 星',count:read.filter(book=>book.details.rating===rating).length})).concat([{label:'未评分',count:read.filter(book=>book.details.rating===null).length}])}/>
   </div>
-  {filter&&<Dialog label={title} onClose={()=>setFilter(null)} header={<h2>{title} · {list.length} 本</h2>} footer={<button className="button secondary" onClick={()=>setFilter(null)}>返回阅读统计</button>}>
-   {list.length?<ul className={styles.fullList}>{list.map(book=><li key={book.id}><button onClick={()=>onOpen(book.id)}><Cover item={{...book,status:undefined}} size="M"/><span><strong>{book.title}</strong><small>{book.author}</small></span></button></li>)}</ul>:<p>暂无书籍。</p>}
+  {filter&&<Dialog label={title} onClose={closeList} header={<h2>{title} · {list.length} 本</h2>} footer={<button className="button secondary" onClick={closeList}>返回阅读统计</button>}>
+   {list.length?<ul className={styles.fullList}>{list.map(book=><li key={book.id}><button onClick={()=>void open(book.id)}><Cover item={{...book,status:undefined}} size="M"/><span><strong>{book.title}</strong><small>{book.author}</small></span></button>{detailStatus(book.id)}</li>)}</ul>:<p>暂无书籍。</p>}
   </Dialog>}
   {wrapped&&<Suspense fallback={<p role="status">正在打开年度报告…</p>}><ReadingWrappedDialog key={userId} initialSource={wrapped} books={books} onClose={()=>setWrapped(null)}/></Suspense>}
  </div>;

@@ -26,6 +26,7 @@ export const libraryApi={
  previewPublication:(selection:PublicationSelection)=>request<PublicLibrary>('publications/preview','POST',selection),
  publication:()=>request<LibraryPublication|null>('publications'),
  publishScope:(enabled:boolean,scope:PublicationScope,expectedRevision:number)=>request<LibraryPublication>('publications','POST',{enabled,scope,expectedRevision,confirmed:enabled}),
+ publishExhibitions:(exhibitions:import('./models').LibraryExhibition[],expectedRevision:number)=>request<LibraryPublication>('publications/exhibitions','PATCH',{exhibitions,expectedRevision}),
  publish:(selection:PublicationSelection,expectedRevision:number)=>request<LibraryPublication>('publications','POST',{...selection,expectedRevision,confirmed:true}),
  revoke:(expectedRevision:number)=>request<{ok:true}>('publications','DELETE',{expectedRevision}),
  jev:()=>request<JevSettings>('jev'),

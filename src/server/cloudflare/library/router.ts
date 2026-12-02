@@ -45,6 +45,7 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  else if(path==='/api/library/profile'&&['GET','PATCH'].includes(method))action='profile';
  else if(path==='/api/library/content'&&['GET','POST'].includes(method))action=method==='GET'?'content':'content.create';
  else if(path==='/api/library/publications/preview'&&method==='POST')return json(await libraryRead(env.DB,actor,'publication.preview',await body(request)));
+ else if(path==='/api/library/publications/exhibitions'&&method==='PATCH')return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'publication.exhibitions','',await body(request,300000)));
  else if(path==='/api/library/publications')action=method==='GET'?'publication':method==='POST'?'publication.publish':method==='DELETE'?'publication.revoke':method==='PATCH'?'publication.toggle':'';
  if(!action)fail('NOT_FOUND',404);
  const args:Record<string,unknown>=Object.fromEntries(u.searchParams);if(id)args.id=id;
