@@ -12,6 +12,7 @@ const olderArticle={...article,id:'older-rss-article',title:'45 天前的文章'
 const feed={url:'https://openai.com/news/rss.xml',title:'OpenAI News',iconUrl:'https://openai.com/test-avatar.png',description:'The OpenAI blog',siteUrl:'https://openai.com/news/',fetchedAt:new Date().toISOString(),items:[article,olderArticle]};
 const empty={items:[],total:0,pages:1,page:1};
 let rows=[],blocked=false,calls=0,mark=null,openedAt=null,savedAt=null,rangeDays=30;
+let feishuSettings={enabled:true,time:'13:45',timezone:'Asia/Shanghai',configured:true,nextRunAt:Date.now()+day,revision:1,lastRun:null};
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  const saved=()=>({sourceId,sourceTitle:rows[0]?.title||feed.title,article,mark,openedAt,savedAt});
@@ -29,6 +30,10 @@ try{
   else if(path==='/api/reader/uploads')value={items:[],total:0,page:1,pages:1};
   else if(path==='/api/library/rss'){calls++;if(blocked)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});value={...feed,items:feed.items.filter(item=>Date.parse(item.publishedAt)>=Date.now()-rangeDays*day)};}
   else if(path==='/api/library/rss/settings'){if(r.method()==='PATCH')rangeDays=data.days;value={days:rangeDays};}
+  else if(path==='/api/library/rss/feishu'){
+   if(r.method()==='PATCH')feishuSettings={...feishuSettings,time:data.time,timezone:data.timezone,enabled:data.enabled,revision:feishuSettings.revision+1};
+   value=feishuSettings;
+  }
   else if(path==='/api/library/rss/saved')value={items:mark&&(url.searchParams.get('mode')==='recent'?openedAt:mark.starred)?[saved()]:[],more:false};
   else if(path==='/api/library/rss/sources/'+sourceId){
    if(r.method()==='POST')value={items:mark?[mark]:[]};
@@ -107,6 +112,39 @@ try{
  await expect(pane.getByRole('button',{name:/45 天前的文章/})).toHaveCount(0);
  await manage();
  await expect(rangeInput).toHaveValue('30');
+ const feishu=manager.getByRole('region',{name:'飞书每日简报'});
+ const hour=feishu.getByRole('combobox',{name:'小时',exact:true});
+ const minute=feishu.getByRole('combobox',{name:'分钟',exact:true});
+ const webhook=feishu.getByLabel('机器人 Webhook');
+ await expect(hour).toHaveValue('13');
+ await expect(minute).toHaveValue('45');
+ const values=control=>control.locator('option').evaluateAll(options=>options.map(option=>option.value));
+ const clockRange=length=>Array.from({length},(_,index)=>String(index).padStart(2,'0'));
+ assert.deepEqual(await values(hour),clockRange(24));
+ assert.deepEqual(await values(minute),clockRange(60));
+ const desktopTime=await hour.boundingBox(),desktopWebhook=await webhook.boundingBox();
+ assert.ok(desktopWebhook.x>desktopTime.x&&Math.abs(desktopWebhook.y-desktopTime.y)<5,'Feishu time and credentials should align across two columns');
+ await page.screenshot({path:'artifacts/rss-workspace/feishu-desktop.png'});
+ await page.setViewportSize({width:390,height:844});
+ const mobileTime=await hour.boundingBox(),mobileWebhook=await webhook.boundingBox();
+ assert.ok(Math.abs(mobileWebhook.x-mobileTime.x)<5&&mobileWebhook.y>mobileTime.y,'Feishu fields should stack in one column on mobile');
+ assert.ok(await manager.evaluate(element=>element.scrollWidth<=element.clientWidth));
+ await hour.selectOption('23');
+ await minute.selectOption('59');
+ await page.screenshot({path:'artifacts/rss-workspace/feishu-mobile.png'});
+ await feishu.getByRole('button',{name:'保存设置',exact:true}).click();
+ await expect(feishu.getByRole('status')).toHaveText('设置已保存。');
+ assert.equal(feishuSettings.time,'23:59');
+ await page.keyboard.press('Escape');
+ await manage();
+ await expect(hour).toHaveValue('23');
+ await expect(minute).toHaveValue('59');
+ await hour.selectOption('00');
+ await minute.selectOption('00');
+ await feishu.getByRole('button',{name:'保存设置',exact:true}).click();
+ await expect(feishu.getByRole('status')).toHaveText('设置已保存。');
+ assert.equal(feishuSettings.time,'00:00');
+ await page.setViewportSize({width:1920,height:1080});
  await saveRange(60);
  await expect(pane.getByRole('button',{name:/45 天前的文章/})).toBeVisible();
  await manage();

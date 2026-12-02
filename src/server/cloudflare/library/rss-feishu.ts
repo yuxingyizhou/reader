@@ -1,19 +1,18 @@
 import type {Env} from '../env';
 import type {Actor} from '../protocol';
-import type {FeedArticle} from '../../../lib/library/rss';
+import type {ReadingCoordinator} from '../coordinator';
 import {DomainError,fail,json} from '../errors';
 import {body} from '../security';
 import {one,read} from '../db';
-import {fetchFeed} from './rss';
+import {digestPayload,type DigestSource} from './rss-feishu-card';
 
 const DAY=86400000;
 const OFFSETS:Record<string,number>={'Asia/Shanghai':8,'Asia/Tokyo':9,'UTC':0};
-const MAX_SOURCES=20;
+const FETCH_CONCURRENCY=4;
 const enc=new TextEncoder();
 type Credentials={webhook:string;secret:string};
 type Settings={owner_id:string;enabled:number;time:string;timezone:string;credential:string|null;next_run_at:number;revision:number;last_test_at:number};
 type Source={id:string;title:string;source_url:string};
-type Summary={title:string;articles:FeedArticle[];failed:boolean;undated:number};
 export function scheduleNext(now:number,time:string,timezone:string){
  if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)||!Object.hasOwn(OFFSETS,timezone))fail('INVALID_INPUT');
  const offset=OFFSETS[timezone]*3600000;
@@ -118,28 +117,6 @@ async function handleFeishu(request:Request,env:Env,actor:Actor){
  if(!await writeAs(env,actor,query))fail('REVISION_CONFLICT',409);
  return json(await view(env,actor.userId));
 }
-export function articlesInWindow(items:FeedArticle[],end:number,start=end-DAY){
- return items.filter(a=>{const date=a.publishedAt?Date.parse(a.publishedAt):NaN;return date>start&&date<=end;});
-}
-type PostElement={tag:'text';text:string}|{tag:'a';text:string;href:string};
-export function digestPayload(day:string,summaries:Summary[],skipped:number,origin:string){
- const total=summaries.reduce((n,s)=>n+s.articles.length,0),failed=summaries.filter(s=>s.failed).length;
- const content:PostElement[][]=[[{tag:'text',text:'订阅源 '+summaries.length+'｜成功 '+(summaries.length-failed)+'｜失败 '+failed+'｜新增 '+total+' 篇'}]];
- if(skipped)content.push([{tag:'text',text:'另有 '+skipped+' 个订阅源超过本版单次上限，未检查。'}]);
- const undated=summaries.reduce((n,s)=>n+s.undated,0);
- if(undated)content.push([{tag:'text',text:'另有 '+undated+' 篇无有效发布日期，不计入每日新增。'}]);
- for(const source of summaries)content.push([{tag:'text',text:source.title.slice(0,60)+'：'+(source.failed?'更新失败':source.articles.length+' 篇新增')}]);
- const recent=summaries.flatMap(s=>s.articles.map(article=>({source:s.title,article}))).sort((a,b)=>(b.article.publishedAt??'').localeCompare(a.article.publishedAt??''));
- let shown=0;
- for(const {source,article} of recent.slice(0,20)){
-  const line:PostElement[]=[{tag:'text',text:source.slice(0,40)+' · '},{tag:'a',text:article.title.slice(0,120),href:article.url}];
-  if(enc.encode(JSON.stringify([...content,line])).length>15000)break;
-  content.push(line);shown++;
- }
- if(total>shown)content.push([{tag:'text',text:'另有 '+(total-shown)+' 篇未在简报展开。'}]);
- content.push([{tag:'a',text:'打开 Reader',href:origin}]);
- return {msg_type:'post',content:{post:{zh_cn:{title:'Reader｜每日 RSS 简报 · '+day,content}}}};
-}
 async function finish(env:Env,owner:string,day:string,status:string,sources=0,failed=0,articles=0){
  await env.DB.prepare("UPDATE library_rss_feishu_runs SET status=?,source_count=?,failed_count=?,article_count=?,finished_at=? WHERE owner_id=? AND local_day=? AND status='running'").bind(status,sources,failed,articles,Date.now(),owner,day).run();
 }
@@ -154,21 +131,25 @@ async function runOne(env:Env,row:Settings,now:number){
  let sources=0,failed=0,articles=0;
  try{
   const credential=await unseal(env,row.owner_id,row.credential!);
-  const params=[row.owner_id];
-  const where="owner_id=? AND kind='newsletter' AND status='following' AND source_url IS NOT NULL";
-  const count=(await one<{n:number}>(env.DB,'SELECT COUNT(*) n FROM library_content_items WHERE '+where,params))?.n??0;
-  const selected=await read<Source>(env.DB,{sql:'SELECT id,title,source_url FROM library_content_items WHERE '+where+' ORDER BY saved_at,id LIMIT '+MAX_SOURCES,params});
-  const summaries:Summary[]=[];
-  for(let i=0;i<selected.length;i+=3){
-   const group=await Promise.all(selected.slice(i,i+3).map(async source=>{
-    try{const feed=await fetchFeed(source.source_url);return {title:source.title,articles:articlesInWindow(feed.items,due),failed:false,undated:feed.items.filter(a=>!a.publishedAt).length};}
-    catch{return {title:source.title,articles:[],failed:true,undated:0};}
-   }));summaries.push(...group);
+  const selected=await read<Source>(env.DB,{
+   sql:"SELECT id,title,source_url FROM library_content_items WHERE owner_id=? AND kind='newsletter' AND status='following' AND source_url IS NOT NULL ORDER BY saved_at,id",
+   params:[row.owner_id],
+  });
+  const summaries:DigestSource[]=[];
+  for(let i=0;i<selected.length;i+=FETCH_CONCURRENCY){
+   const group=await Promise.all(selected.slice(i,i+FETCH_CONCURRENCY).map(async source=>{
+    try{
+     // Each feed gets its own runtime budget, including any redirects.
+     const reader=env.READING_COORDINATOR.getByName('rss-feishu:'+source.id) as unknown as Pick<ReadingCoordinator,'rssDigestFeed'>;
+     return {title:source.title,feed:await reader.rssDigestFeed(source.source_url,due)};
+    }catch{return {title:source.title,feed:null};}
+   }));
+   summaries.push(...group);
   }
-  sources=summaries.length;failed=summaries.filter(s=>s.failed).length;articles=summaries.reduce((n,s)=>n+s.articles.length,0);
+  sources=summaries.length;failed=summaries.filter(source=>!source.feed).length;articles=summaries.reduce((n,source)=>n+(source.feed?.count??0),0);
   const current=await one<Settings>(env.DB,'SELECT f.* FROM library_rss_feishu f JOIN user u ON u.id=f.owner_id WHERE f.owner_id=? AND COALESCE(u.banned,0)=0',[row.owner_id]);
   if(!current?.enabled||current.revision!==row.revision){await finish(env,row.owner_id,day,'cancelled',sources,failed,articles);return;}
-  await send(credential,digestPayload(day,summaries,Math.max(0,count-selected.length),env.APP_ORIGIN));
+  await send(credential,digestPayload(day,summaries,env.APP_ORIGIN));
   await finish(env,row.owner_id,day,'sent',sources,failed,articles);
  }catch(error){
   await finish(env,row.owner_id,day,error instanceof Error&&error.message==='FEISHU_DELIVERY_UNKNOWN'?'unknown':'failed',sources,failed,articles);

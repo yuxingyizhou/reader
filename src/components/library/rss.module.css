@@ -53,6 +53,24 @@
 .rangeSettings label{display:grid;gap:6px;font-size:var(--font-control)}
 .rangeSettings input{width:9rem}
 .rangeSettings p{flex-basis:100%;margin:0}
+.feishuSettings{padding:14px 0 16px;border-bottom:1px solid var(--color-border)}
+.feishuHeading,.feishuFooter{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+.feishuHeading h3{margin:0;font-size:var(--font-section);font-weight:500}
+.feishuToggle{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:var(--font-control)}
+.feishuToggle input{width:16px;height:16px;margin:0;accent-color:var(--color-accent)}
+.feishuFields{display:grid;grid-auto-flow:column;grid-template-rows:auto auto;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:12px 24px;margin:6px 0 16px}
+.feishuField{display:grid;gap:6px;min-width:0;margin:0;padding:0;border:0;font-size:var(--font-control);color:var(--color-text)}
+.feishuField legend{margin-bottom:6px;padding:0}
+.feishuField :is(input,select){box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:8px 12px;border:1px solid var(--color-border);border-radius:var(--radius-sm);background:var(--color-surface);color:var(--color-text);font:inherit}
+.feishuTime{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.feishuSettings :is(input,select,button):focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
+.feishuRun{display:grid;gap:2px}
+.feishuRun p{margin:0}
+.feishuStatus{margin:8px 0 0;font-size:var(--font-control)}
+@media(max-width:640px){
+ .feishuFields{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr)}
+ .feishuFooter .actions{gap:8px}
+}
 .manageRow{border-bottom:1px solid var(--color-border)}
 .manageRow button{min-height:44px}
 .back{display:none}

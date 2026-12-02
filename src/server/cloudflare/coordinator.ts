@@ -1,6 +1,7 @@
 import {reserveJev,runJev,finishJev} from './library/jev';
 import {libraryMutate} from './library/service';
 import {fetchFeed} from './library/rss';
+import {summarizeDigestFeed} from './library/rss-feishu-card';
 import {DurableObject} from 'cloudflare:workers';
 import type {Env} from './env';
 import {SerialQueue} from './queue';
@@ -28,6 +29,10 @@ export class ReadingCoordinator extends DurableObject<Env>{
  private sockets=new RoomSockets(this.ctx,this.env);
  private previewInFlight=0;
  async rssPreview(request:Request,url:string){assertOrigin(request,this.env);registered(await authRuntime(this.env).resolveActor(request));const result=await fetchFeed(url);registered(await authRuntime(this.env).resolveActor(request));return result;}
+ async rssDigestFeed(url:string,end:number){
+  const feed=await fetchFeed(url);
+  return summarizeDigestFeed(feed.items,end);
+ }
  async fetch(request:Request):Promise<Response>{try{
   const path=new URL(request.url).pathname;
   if(path==='/api/rpc'){
