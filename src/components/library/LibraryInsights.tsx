@@ -18,7 +18,7 @@ function MiniShelf({title,books,onOpen,onAll,status}:{title:string;books:Library
  </section>;
 }
 export default function LibraryInsights({userId,revision,onOpen}:LibraryInsightsProps){
- const [filter,setFilter]=useState<ListFilter|null>(null),[allAuthors,setAllAuthors]=useState(false);
+ const [filter,setFilter]=useState<ListFilter|null>(null);
  const ticket=useRef(0);
  const [opening,setOpening]=useState<{id:string;failed:boolean}|null>(null);
  useEffect(()=>()=>{ticket.current++;},[]);
@@ -62,9 +62,7 @@ export default function LibraryInsights({userId,revision,onOpen}:LibraryInsights
   <div className={styles.chartGrid}>
    <div>{yearRows.length?<Distribution title="每年读完" rows={yearRows}/>:<h3>每年读完</h3>}{undated>0&&<p className={styles.muted}>{undated} 本待补完成日期</p>}</div>
    {categories.length===1&&categories[0].label==='未分类'?<div><h3>读些什么</h3><p>未分类 · {categories[0].count} 本</p></div>:<Distribution title="读些什么" rows={categories}/>}
-   <div><Distribution title="常读作者" rows={allAuthors?authors:authors.slice(0,5)} onSelect={author=>setFilter({kind:'author',value:author})}/>
-    {authors.length>5&&<button className="quiet-link" aria-expanded={allAuthors} onClick={()=>setAllAuthors(!allAuthors)}>{allAuthors?'收起':'展开其余作者'}</button>}
-   </div>
+   <div><Distribution title="常读作者" rows={authors.slice(0,5)} onSelect={author=>setFilter({kind:'author',value:author})}/></div>
    <Distribution title="本人评分" rows={[5,4,3,2,1].map(rating=>({label:rating+' 星',count:read.filter(book=>book.details.rating===rating).length})).concat([{label:'未评分',count:read.filter(book=>book.details.rating===null).length}])}/>
   </div>
   {filter&&<Dialog label={title} onClose={closeList} header={<h2>{title} · {list.length} 本</h2>} footer={<button className="button secondary" onClick={closeList}>返回阅读统计</button>}>

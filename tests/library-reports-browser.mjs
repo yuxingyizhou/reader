@@ -8,6 +8,8 @@ const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROM
 const details={rating:5,pages:240,publicationYear:2020,completedDate:'2026-02-28',startedDate:null,category:'文学',tags:[],revision:1,updatedAt:null};
 const books=Array.from({length:10},(_,i)=>({id:`book-${i}`,title:`书库年度测试 ${i+1}`,author:i<5?'鲁迅':'伍尔夫',isbn:null,coverUrl:'https://covers.openlibrary.org/b/id/1-M.jpg',intro:null,sourceUrl:null,bookId:null,status:i<7?'read':i===7?'reading':'want',addedAt:'2026-10-28',lastReadAt:null,seconds:3600,externalSeconds:99999,amberCreatedAt:null,source:'manual',details:{...details,completedDate:i===0?null:`2026-${String(i%6+1).padStart(2,'0')}-12`,pages:i===1?null:240,rating:i===2?null:i%2?4:5}}));
 const counts={books:10,read:7,reading:1,want:2,articles:0,newsletters:0};
+books[7].title='阅读统计超长书名测试：'+('中美相遇，大国外交与晚清兴衰及其背景，').repeat(12);
+books.slice(0,7).forEach((book,i)=>{book.author='作者 '+(i+1);});
 const overview={books,counts,stats:{},revision:1};
 const annual={year:2026,source:'weread',fetchedAt:'2026-10-28T00:00:00Z',totalReadSeconds:93600,readDays:null,months:[3600,7200,null,0,18000,null,null,null,null,null,null,null],daily:[],topBooks:[{id:'wr1',title:'微信年度长书名测试：春夜与群星之间',author:'测试作者',seconds:18000}],summary:[{label:'读完',value:'3本'}],categories:[{name:'文学',seconds:7200}],hourly:[{hour:0,seconds:null},{hour:1,seconds:0},{hour:2,seconds:600}]};
 try{
@@ -50,6 +52,16 @@ try{
  await page.route('https://covers.openlibrary.org/**',r=>r.abort());
  await page.goto(base+'/bookshelf?experience=manage&manageTab=insights');
  await page.getByRole('heading',{name:'阅读统计',exact:true}).waitFor();
+ for(const width of [390,1440]){
+  await page.setViewportSize({width,height:844});
+  const shelf=page.getByRole('heading',{name:/正在阅读/}).locator('../..');
+  const card=shelf.getByRole('button',{name:/超长书名测试/});
+  assert.ok(await card.evaluate(node=>node.getBoundingClientRect().width<=node.parentElement.getBoundingClientRect().width+1),'Long titles must stay within their grid tracks');
+  assert.ok(await card.locator('.book-cover-stage').evaluate(node=>node.getBoundingClientRect().height<260));
+ }
+ const authorChart=page.getByRole('heading',{name:'常读作者',exact:true}).locator('..');
+ await expect(authorChart.getByRole('listitem')).toHaveCount(5);
+ await expect(page.getByRole('button',{name:'展开其余作者'})).toHaveCount(0);
  await page.getByRole('button',{name:/查看全部.*本/}).first().click();
  await page.getByRole('dialog',{name:'在读',exact:true}).waitFor();
  await page.keyboard.press('Escape');
