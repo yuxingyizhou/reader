@@ -23,3 +23,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ### UI review checklist
 
 Check for repeated kicker/heading/subtitle/CTA meanings, needless normal-state warnings, invisible navigation, nested buttons, new hardcoded UI colors or radii, and redundant cards. Verify keyboard focus, touch targets, night theme, overflow and private data boundaries before publishing.
+
+Test the changed controls and any workflows they affect with realistic data and input methods. Check how lists and pickers behave on desktop and narrow screens as their contents grow.

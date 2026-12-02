@@ -53,7 +53,7 @@ it('tests stored credentials through the authenticated Worker and only exposes s
  const feedRequests=new Map<string,number>();
  const digests:unknown[]=[];
  const publishedAt=new Date(Date.now()-120_000).toUTCString();
- const deliveries:{url:string;timestamp:string;sign:string;content:{text:string}}[]=[];
+ const deliveries:{url:string;timestamp:string;sign:string;card:{header:{title:{content:string};subtitle:{content:string}}}}[]=[];
  const h=await createHarness({outbound:async request=>{
   const url=new URL(request.url);
   if(url.hostname==='feeds.example.org'){
@@ -65,8 +65,9 @@ it('tests stored credentials through the authenticated Worker and only exposes s
    return new Response(`<rss><channel><title>来源 ${id}</title>${item}</channel></rss>`);
   }
   if(request.url!==webhook){unexpectedRequests++;return new Response(null,{status:404});}
-  const payload=await request.json() as {msg_type:string;timestamp:string;sign:string;content:{text:string}};
-  if(payload.msg_type==='interactive'){digests.push(payload);return Response.json({code:0});}
+  const payload=await request.json() as Omit<typeof deliveries[number],'url'>&{msg_type:string};
+  expect(payload.msg_type).toBe('interactive');
+  if(payload.card.header.title.content==='Reader｜每日 RSS 简报'){digests.push(payload);return Response.json({code:0});}
   deliveries.push({url:request.url,...payload});
   if(replyWithRedirect)return new Response(null,{status:307,headers:{location:'https://example.test/redirect'}});
   return Response.json(providerReply);
@@ -94,7 +95,8 @@ it('tests stored credentials through the authenticated Worker and only exposes s
   expect(deliveries).toHaveLength(1);
   expect(deliveries[0].url).toBe(webhook);
   expect(deliveries[0].sign).toBe(await feishuSign(deliveries[0].timestamp,secret));
-  expect(deliveries[0].content.text).toContain('Reader');
+  expect(deliveries[0].card.header.title.content).toContain('简报测试');
+  expect(deliveries[0].card.header.subtitle.content).toContain('示例数据');
   const reply=await rejected.text();
   expect(JSON.parse(reply)).toMatchObject({error:{code:'FEISHU_REJECTED',providerCode:19021,providerStatus:200}});
   expect(reply).not.toContain(webhook);
@@ -114,7 +116,8 @@ it('tests stored credentials through the authenticated Worker and only exposes s
   await h.db.batch(Array.from({length:49},(_,index)=>h.db.prepare(
    "INSERT INTO library_content_items(id,owner_id,kind,title,source_url,status,saved_at) VALUES(?,?,'newsletter',?,?,?,?)"
   ).bind(`rss-${index}`,owner,`来源 ${index}`,`https://feeds.example.org/rss/${index}`,index===48?'paused':'following',index)));
-  await h.db.prepare('UPDATE library_rss_feishu SET enabled=1,next_run_at=?').bind(Date.now()-60_000).run();
+  const firstDue=Date.now()-60_000;
+  await h.db.prepare('UPDATE library_rss_feishu SET enabled=1,next_run_at=?').bind(firstDue).run();
   const run=()=>call('/__test/feishu-cron');
   const firstRun=await run();
   expect(firstRun.ok,await firstRun.clone().text()).toBe(true);
@@ -133,6 +136,14 @@ it('tests stored credentials through the authenticated Worker and only exposes s
   });
   expect((await run()).ok).toBe(true);
   expect(digests).toHaveLength(1);
+  const timezone='Asia/Shanghai',time='23:59';
+  const later=scheduleNext(Date.now(),time,timezone);
+  const expected=localDay(later,timezone)===localDay(firstDue,timezone)?later+86400000:later;
+  await h.db.prepare('UPDATE library_rss_feishu SET next_run_at=?').bind(later).run();
+  expect(await (await call(settings)).json()).toMatchObject({nextRunAt:expected});
+  const updated=await call(settings,'PATCH',{enabled:true,time,timezone,revision:1});
+  expect(updated.status).toBe(200);
+  expect(await updated.json()).toMatchObject({time,nextRunAt:expected});
   await h.db.prepare('DROP TABLE library_rss_feishu').run();
   const missing=await call(settings);
   expect(missing.status).toBe(503);

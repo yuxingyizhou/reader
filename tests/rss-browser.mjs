@@ -30,6 +30,21 @@ try{
   else if(path==='/api/reader/uploads')value={items:[],total:0,page:1,pages:1};
   else if(path==='/api/library/rss'){calls++;if(blocked)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});value={...feed,items:feed.items.filter(item=>Date.parse(item.publishedAt)>=Date.now()-rangeDays*day)};}
   else if(path==='/api/library/rss/settings'){if(r.method()==='PATCH')rangeDays=data.days;value={days:rangeDays};}
+  else if(path==='/api/library/rss/opml/preview')value={total:35,valid:35,invalid:0,skipped:0,upgraded:0,groups:data.keepGroups?1:0,sample:[{title:'导入来源 0',category:data.keepGroups?'导入分类':null}]};
+  else if(path==='/api/library/rss/opml'){
+   for(let index=0;index<35;index++)rows.push({
+    id:crypto.randomUUID(),kind:'newsletter',title:'导入来源 '+index,
+    category:data.keepGroups?'导入分类':null,status:'following',sourceUrl:feed.url,revision:1,tags:[],
+   });
+   value={added:35,skipped:0,invalid:0};
+  }
+  else if(path==='/api/library/rss/groups'){
+   if(r.method()==='DELETE'){rows=rows.map(row=>row.category===data.name?{...row,category:null}:row);value={ok:true};}
+   else{
+    const categories=[...new Set(rows.map(row=>row.category).filter(Boolean))];
+    value=categories.map(name=>({name,count:rows.filter(row=>row.category===name).length}));
+   }
+  }
   else if(path==='/api/library/rss/feishu'){
    if(r.method()==='PATCH')feishuSettings={...feishuSettings,time:data.time,timezone:data.timezone,enabled:data.enabled,revision:feishuSettings.revision+1};
    value=feishuSettings;
@@ -48,7 +63,12 @@ try{
   }
   else if(path==='/api/library/content'){
    if(r.method()==='POST'){const item={...data,id:sourceId,revision:1,tags:[]};rows.push(item);value=item;}
-   else value={...empty,items:rows,total:rows.length};
+   else{
+    const query=url.searchParams.get('query')||'',category=url.searchParams.get('category');
+    const matching=rows.filter(row=>(!category||row.category===category)&&row.title.includes(query));
+    const limit=Number(url.searchParams.get('limit')||24),pages=Math.max(1,Math.ceil(matching.length/limit)),page=Math.min(Number(url.searchParams.get('page')||1),pages);
+    value={items:matching.slice((page-1)*limit,page*limit),total:matching.length,pages,page};
+   }
   }
   else if(path==='/api/library/content/'+sourceId){
    if(r.method()==='PATCH'){rows=rows.map(row=>({...row,...data,revision:row.revision+1}));value=rows[0];}
@@ -113,15 +133,18 @@ try{
  await manage();
  await expect(rangeInput).toHaveValue('30');
  const feishu=manager.getByRole('region',{name:'飞书每日简报'});
- const hour=feishu.getByRole('combobox',{name:'小时',exact:true});
- const minute=feishu.getByRole('combobox',{name:'分钟',exact:true});
+ const hour=feishu.getByRole('spinbutton',{name:'小时',exact:true});
+ const minute=feishu.getByRole('spinbutton',{name:'分钟',exact:true});
  const webhook=feishu.getByLabel('机器人 Webhook');
  await expect(hour).toHaveValue('13');
  await expect(minute).toHaveValue('45');
- const values=control=>control.locator('option').evaluateAll(options=>options.map(option=>option.value));
- const clockRange=length=>Array.from({length},(_,index)=>String(index).padStart(2,'0'));
- assert.deepEqual(await values(hour),clockRange(24));
- assert.deepEqual(await values(minute),clockRange(60));
+ await expect(hour).toHaveAttribute('max','23');
+ await expect(minute).toHaveAttribute('max','59');
+ await hour.fill('24');
+ await expect(feishu.getByRole('button',{name:'保存设置',exact:true})).toBeDisabled();
+ await hour.fill('13');
+ await minute.press('ArrowUp');
+ await expect(minute).toHaveValue('46');
  const desktopTime=await hour.boundingBox(),desktopWebhook=await webhook.boundingBox();
  assert.ok(desktopWebhook.x>desktopTime.x&&Math.abs(desktopWebhook.y-desktopTime.y)<5,'Feishu time and credentials should align across two columns');
  await page.screenshot({path:'artifacts/rss-workspace/feishu-desktop.png'});
@@ -129,8 +152,8 @@ try{
  const mobileTime=await hour.boundingBox(),mobileWebhook=await webhook.boundingBox();
  assert.ok(Math.abs(mobileWebhook.x-mobileTime.x)<5&&mobileWebhook.y>mobileTime.y,'Feishu fields should stack in one column on mobile');
  assert.ok(await manager.evaluate(element=>element.scrollWidth<=element.clientWidth));
- await hour.selectOption('23');
- await minute.selectOption('59');
+ await hour.fill('23');
+ await minute.fill('59');
  await page.screenshot({path:'artifacts/rss-workspace/feishu-mobile.png'});
  await feishu.getByRole('button',{name:'保存设置',exact:true}).click();
  await expect(feishu.getByRole('status')).toHaveText('设置已保存。');
@@ -139,8 +162,8 @@ try{
  await manage();
  await expect(hour).toHaveValue('23');
  await expect(minute).toHaveValue('59');
- await hour.selectOption('00');
- await minute.selectOption('00');
+ await hour.fill('0');
+ await minute.fill('0');
  await feishu.getByRole('button',{name:'保存设置',exact:true}).click();
  await expect(feishu.getByRole('status')).toHaveText('设置已保存。');
  assert.equal(feishuSettings.time,'00:00');
@@ -212,12 +235,33 @@ try{
  await manage();page.once('dialog',dialog=>dialog.accept());await manager.getByRole('button',{name:'取消订阅',exact:true}).click();
  await expect(manager.getByText('还没有订阅源。',{exact:true})).toBeVisible();
  await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'导入 OPML',exact:true}).click();
+ const importer=page.getByRole('dialog',{name:'导入 OPML'});
+ await importer.getByLabel('OPML 文件').setInputFiles({name:'feeds.opml',mimeType:'application/xml',buffer:Buffer.from('<opml><body/></opml>')});
+ await expect(importer.getByRole('status')).toContainText('共 35 个来源');
+ await importer.getByRole('button',{name:'导入 35 个订阅源'}).click();
+ await expect(importer.getByRole('status')).toHaveText('已导入 35 个订阅源。');
+ await importer.getByRole('button',{name:'完成',exact:true}).click();
+ await manage();
+ const pages=manager.getByRole('navigation',{name:'管理订阅源分页'});
+ await expect(pages).toContainText('1 / 5');
+ await pages.getByRole('button',{name:'下一页'}).click();
+ await expect(pages).toContainText('2 / 5');
+ await manager.getByRole('searchbox',{name:'搜索订阅源'}).fill('导入来源 34');
+ await expect(manager.getByText('导入来源 34',{exact:true})).toBeVisible();
+ await manager.getByRole('combobox',{name:'管理分类'}).selectOption('导入分类');
+ page.once('dialog',dialog=>dialog.accept());
+ await manager.getByRole('button',{name:'删除分类'}).click();
+ await expect(manager.getByText('未分组 · 订阅中',{exact:true})).toBeVisible();
+ assert.equal(rows.length,35);
+ assert.ok(rows.every(row=>row.category===null));
+ await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'书架',exact:true}).click();
  await expect(page.getByRole('heading',{name:'继续阅读',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'继续阅读《继续读这本书》'}).click();
  await expect(page.getByText('原版本在此设备不可用。',{exact:false})).toBeVisible();
  await page.getByRole('button',{name:'查看可用版本'}).click();
  await page.waitForURL(url=>url.pathname.startsWith('/read')&&url.searchParams.get('versions')==='1'&&url.searchParams.get('version')==='a'.repeat(64));
- assert.equal(rows.length,0);assert.deepEqual(errors,[]);
+ assert.equal(rows.length,35);assert.deepEqual(errors,[]);
  console.log('PASS: subscription range and uncapped favorite links, article reader and scrolling, history, grouping, pause/resume, refresh errors, unsubscribe, and bookshelf continue-reading.');
 }finally{await browser.close();}

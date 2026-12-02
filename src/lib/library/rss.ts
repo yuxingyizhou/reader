@@ -19,3 +19,8 @@ export function rssImageUrl(value:string,base:string){
 
 export interface RssFeishuSettings {enabled:boolean;time:string;timezone:string;configured:boolean;nextRunAt:number|null;revision:number;lastRun:{day:string;status:'running'|'sent'|'failed'|'unknown'|'cancelled';sources:number;failed:number;articles:number;finishedAt:number|null}|null}
 export interface RssFeishuPatch {enabled:boolean;time:string;timezone:string;revision:number;webhook?:string;secret?:string;disconnect?:boolean}
+export type RssImportPreview={
+ total:number;valid:number;invalid:number;skipped:number;upgraded:number;groups:number;
+ sample:{title:string;category:string|null}[];
+};
+export type RssImportResult={added:number;skipped:number;invalid:number};

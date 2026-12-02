@@ -4,9 +4,7 @@ import {LibraryApiError,libraryApi} from '@/lib/library/api';
 import type {RssFeishuSettings as Settings} from '@/lib/library/rss';
 import styles from './rss.module.css';
 
-const clockValues=(length:number)=>Array.from({length},(_,value)=>String(value).padStart(2,'0'));
-const hours=clockValues(24);
-const minutes=clockValues(60);
+const clockPart=(value:string,max:number)=>/^\d{1,2}$/.test(value)&&Number(value)<=max?value.padStart(2,'0'):null;
 const errors:Record<string,string>={
  FEISHU_NOT_CONFIGURED:'请先填写并保存机器人凭证。',
  FEISHU_INVALID_WEBHOOK:'请检查飞书群机器人 Webhook 地址。',
@@ -32,37 +30,40 @@ function describeError(error:unknown,fallback:string){
  return errors[error.message]??fallback;
 }
 export default function RssFeishuSettings(){
- const [saved,setSaved]=useState<Settings|null>(null),[enabled,setEnabled]=useState(false),[time,setTime]=useState('08:00'),[timezone,setTimezone]=useState('Asia/Shanghai');
+ const [saved,setSaved]=useState<Settings|null>(null),[enabled,setEnabled]=useState(false),[hour,setHour]=useState('08'),[minute,setMinute]=useState('00'),[timezone,setTimezone]=useState('Asia/Shanghai');
  const [webhook,setWebhook]=useState(''),[secret,setSecret]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
- function apply(s:Settings){setSaved(s);setEnabled(s.enabled);setTime(s.time);setTimezone(s.timezone);setWebhook('');setSecret('');}
+ const validHour=clockPart(hour,23),validMinute=clockPart(minute,59);
+ const time=validHour&&validMinute?`${validHour}:${validMinute}`:null;
+ function apply(s:Settings){
+  const [storedHour,storedMinute]=s.time.split(':');
+  setSaved(s);setEnabled(s.enabled);setHour(storedHour);setMinute(storedMinute);setTimezone(s.timezone);setWebhook('');setSecret('');
+ }
  useEffect(()=>{const controller=new AbortController();void libraryApi.rssFeishu(controller.signal).then(s=>{if(!controller.signal.aborted)apply(s);}).catch(error=>{if(!controller.signal.aborted)setMessage(describeError(error,'飞书设置读取失败，请重新打开窗口。'));});return()=>controller.abort();},[]);
  async function save(disconnect=false){
-  if(!saved||busy)return;
+  if(!saved||busy||!disconnect&&!time)return;
   setBusy(true);setMessage('');
-  try{const s=await libraryApi.saveRssFeishu({enabled:disconnect?false:enabled,time,timezone,revision:saved.revision,...(disconnect?{disconnect:true}:webhook.trim()?{webhook:webhook.trim(),secret}: {})});apply(s);setMessage(disconnect?'已解除绑定。':'设置已保存。');}
+  try{const s=await libraryApi.saveRssFeishu({enabled:disconnect?false:enabled,time:time??saved.time,timezone,revision:saved.revision,...(disconnect?{disconnect:true}:webhook.trim()?{webhook:webhook.trim(),secret}: {})});apply(s);setMessage(disconnect?'已解除绑定。':'设置已保存。');}
   catch(error){setMessage(describeError(error,'保存失败，请检查 Webhook、时间或重新打开窗口。'));}
   finally{setBusy(false);}
  }
  async function test(){if(busy)return;setBusy(true);setMessage('');try{await libraryApi.testRssFeishu();setMessage('测试消息已发送，请检查飞书群。');}catch(error){setMessage(describeError(error,'Reader 暂时无法完成测试，请稍后再试。'));}finally{setBusy(false);}}
- const [hour,minute]=time.split(':');
  const disabled=busy||!saved;
  return <section className={styles.feishuSettings} aria-label="飞书每日简报">
   <form onSubmit={event=>{event.preventDefault();void save();}}>
    <div className={styles.feishuHeading}>
     <h3>飞书每日简报</h3>
-    <label className={styles.feishuToggle}><input type="checkbox" checked={enabled} disabled={disabled} onChange={event=>setEnabled(event.target.checked)}/>每日自动推送</label>
+    <label className={styles.feishuToggle}><input type="checkbox" checked={enabled} disabled={disabled} onChange={event=>setEnabled(event.target.checked)}/>每日自动推送一次</label>
    </div>
    <div className={styles.feishuFields}>
     <fieldset className={styles.feishuField} disabled={disabled}>
      <legend>发送时间</legend>
      <div className={styles.feishuTime}>
-      <select aria-label="小时" value={hour} onChange={event=>setTime(`${event.target.value}:${minute}`)}>
-       {hours.map(value=><option key={value} value={value}>{value} 时</option>)}
-      </select>
-      <select aria-label="分钟" value={minute} onChange={event=>setTime(`${hour}:${event.target.value}`)}>
-       {minutes.map(value=><option key={value} value={value}>{value} 分</option>)}
-      </select>
+      <label><input type="number" inputMode="numeric" min={0} max={23} step={1} required aria-label="小时"
+       value={hour} onChange={event=>setHour(event.target.value)} onBlur={()=>{if(validHour)setHour(validHour);}}/>时</label>
+      <label><input type="number" inputMode="numeric" min={0} max={59} step={1} required aria-label="分钟"
+       value={minute} onChange={event=>setMinute(event.target.value)} onBlur={()=>{if(validMinute)setMinute(validMinute);}}/>分</label>
      </div>
+     {saved&&!time&&<small className={styles.meta}>小时填 0–23，分钟填 0–59。</small>}
     </fieldset>
     <label className={styles.feishuField}>时区
      <select value={timezone} disabled={disabled} onChange={event=>setTimezone(event.target.value)}>
@@ -80,7 +81,7 @@ export default function RssFeishuSettings(){
    </div>
    <div className={styles.feishuFooter}>
     <div className={styles.actions}>
-     <button className="button primary" disabled={busy||!saved||(enabled&&!saved.configured&&!webhook.trim())}>保存设置</button>
+     <button className="button primary" disabled={busy||!saved||!time||(enabled&&!saved.configured&&!webhook.trim())}>保存设置</button>
      <button className="button secondary" type="button" disabled={busy||!saved?.configured||!!webhook.trim()} onClick={()=>void test()}>测试推送</button>
      {saved?.configured&&<button type="button" disabled={busy} onClick={()=>{if(confirm('解除飞书机器人绑定？'))void save(true);}}>解除绑定</button>}
     </div>

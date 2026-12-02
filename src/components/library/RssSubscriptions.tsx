@@ -8,6 +8,7 @@ import type {LibraryContentItem} from '@/lib/library/models';
 import Dialog from '../bookshelf/Dialog';
 import RssArticleBody from './RssArticleBody';
 import RssFeishuSettings from './RssFeishuSettings';
+import RssOpmlDialog from './RssOpmlDialog';
 import styles from './rss.module.css';
 
 type Filter='all'|'unread'|'starred';
@@ -38,7 +39,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  const [sourcesOpen,setSourcesOpen]=useState(false);
  const listScroll=useRef(0),previewOpener=useRef<HTMLElement|null>(null);
  const [selected,setSelected]=useState<Entry|null>(null),[narrowReader,setNarrowReader]=useState(false);
- const [dialog,setDialog]=useState<'add'|'manage'|null>(null);
+ const [dialog,setDialog]=useState<'add'|'manage'|'opml'|null>(null);
  const [feeds,setFeeds]=useState<Record<string,FeedResult>>({}),[marks,setMarks]=useState<Record<string,Pick<RssMark,'readAt'|'starred'>>>({});
  const [count,setCount]=useState(batchSize),[fetching,setFetching]=useState(false),[refresh,setRefresh]=useState(0);
  const [stars,setStars]=useState<{items:SavedRssArticle[];more:boolean}|null>(null),[starPage,setStarPage]=useState(1),[starRevision,setStarRevision]=useState(0);
@@ -129,6 +130,11 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   setRefresh(value=>value+1);
  }
  function updateSources(){setRevision(value=>value+1);onChanged();}
+ function importedSources(){setSourcePage(1);updateSources();}
+ function removedGroup(group:string){
+  if(scope&&'group' in scope&&scope.group===group){setScope({group:''});setSourcePage(1);}
+  updateSources();
+ }
  function markOf(entry:Entry){
   return marks[entryKey(entry.sourceId,entry.article.id)]||stars?.items.find(item=>item.sourceId===entry.sourceId&&item.article.id===entry.article.id)?.mark||feeds[entry.sourceId]?.marks.find(mark=>mark.id===entry.article.id)||emptyMark;
  }
@@ -205,6 +211,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   <header className={styles.heading}>
    <h1>RSS 订阅</h1>
    <div className={styles.actions}><button className="button secondary" aria-label="订阅源管理" title="订阅源管理" onClick={()=>setDialog('manage')}><Settings2 size={16}/></button>
+    <button className="button secondary" onClick={()=>setDialog('opml')}>导入 OPML</button>
     <button className="button primary" onClick={()=>setDialog('add')}><Plus size={17}/>添加订阅</button></div>
   </header>
   {sourceError&&<p role="alert">{sourceError} <button onClick={updateSources}>重试</button></p>}
@@ -275,7 +282,8 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
    </section>
   </div>
   {dialog==='add'&&<AddSubscription groups={[...groups.keys()].filter(Boolean)} onClose={()=>setDialog(null)} onSaved={subscribed}/>}
-  {dialog==='manage'&&<SourceManager sources={items} onClose={()=>setDialog(null)} onChanged={sourceChanged} onRangeSaved={rangeSaved}/>}
+  {dialog==='opml'&&<RssOpmlDialog onClose={()=>setDialog(null)} onImported={importedSources}/>}
+  {dialog==='manage'&&<SourceManager onClose={()=>setDialog(null)} onChanged={sourceChanged} onRangeSaved={rangeSaved} onGroupRemoved={removedGroup}/>}
  </section>;
 }
 
@@ -314,9 +322,30 @@ function AddSubscription({groups,onClose,onSaved}:{groups:string[];onClose:()=>v
  </Dialog>;
 }
 
-function SourceManager({sources,onClose,onChanged,onRangeSaved}:{sources:LibraryContentItem[];onClose:()=>void;onChanged:(item:LibraryContentItem,removed:boolean)=>void;onRangeSaved:()=>void}){
+function SourceManager({onClose,onChanged,onRangeSaved,onGroupRemoved}:{onClose:()=>void;onChanged:(item:LibraryContentItem,removed:boolean)=>void;onRangeSaved:()=>void;onGroupRemoved:(group:string)=>void}){
  const [editing,setEditing]=useState<LibraryContentItem|null>(null),[name,setName]=useState(''),[group,setGroup]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [sources,setSources]=useState<SubscriptionPage|null>(null),[groups,setGroups]=useState<{name:string;count:number}[]>([]);
+ const [page,setPage]=useState(1),[category,setCategory]=useState(''),[search,setSearch]=useState(''),[listRevision,setListRevision]=useState(0);
+ const [loading,setLoading]=useState(true),[listError,setListError]=useState(''),[groupError,setGroupError]=useState('');
  const [savedDays,setSavedDays]=useState<number|null>(null),[days,setDays]=useState(''),[rangeError,setRangeError]=useState(''),[rangeRequest,setRangeRequest]=useState(0);
+ useEffect(()=>{
+  const controller=new AbortController();
+  setGroupError('');
+  void libraryApi.rssGroups(controller.signal).then(result=>{
+   if(controller.signal.aborted)return;
+   setGroups(result);
+   setCategory(previous=>previous&&result.some(item=>item.name===previous)?previous:'');
+  }).catch(()=>{if(!controller.signal.aborted)setGroupError('分类加载失败。');});
+  return()=>controller.abort();
+ },[listRevision]);
+ useEffect(()=>{
+  let active=true;
+  setLoading(true);setListError('');
+  const timer=setTimeout(()=>void libraryApi.content('newsletter',page,search,category,8).then(result=>{
+   if(active){setSources(result);if(page!==result.page)setPage(result.page);}
+  }).catch(()=>{if(active)setListError('订阅源加载失败。');}).finally(()=>{if(active)setLoading(false);}),search?160:0);
+  return()=>{active=false;clearTimeout(timer);};
+ },[page,search,category,listRevision]);
  useEffect(()=>{
   const controller=new AbortController();
   void libraryApi.rssSettings(controller.signal).then(({days})=>{
@@ -341,8 +370,18 @@ function SourceManager({sources,onClose,onChanged,onRangeSaved}:{sources:Library
   try{
    if(action==='remove')await libraryApi.deleteContent(item.id,item.revision);
    else await libraryApi.updateContent(item.id,action==='group'?{expectedRevision:item.revision,title:name.trim()||item.title,category:group.trim()||null}:{expectedRevision:item.revision,status:item.status==='paused'?'following':'paused'});
-   setEditing(null);onChanged(item,action==='remove');
+   setEditing(null);setListRevision(value=>value+1);onChanged(item,action==='remove');
   }catch{setError('订阅源修改失败，请刷新列表后重试。');}finally{setBusy(false);}
+ }
+ async function deleteGroup(){
+  if(busy||!category||!confirm(`删除分类「${category}」？该分类下的订阅源将移到「未分组」。`))return;
+  setBusy(true);setError('');
+  try{
+   await libraryApi.deleteRssGroup(category);
+   onGroupRemoved(category);
+   setCategory('');setPage(1);setEditing(null);setListRevision(value=>value+1);
+  }catch{setError('分类删除失败，请重试。');}
+  finally{setBusy(false);}
  }
  return <Dialog label="订阅源管理" header={<h2>订阅源管理</h2>} closeDisabled={busy} onClose={()=>{if(!busy)onClose();}}>
   <form className={styles.rangeSettings} onSubmit={event=>{event.preventDefault();void saveRange();}}>
@@ -352,9 +391,23 @@ function SourceManager({sources,onClose,onChanged,onRangeSaved}:{sources:Library
    {rangeError&&<p role="alert">{rangeError}{savedDays===null&&<> <button type="button" onClick={()=>{setRangeError('');setRangeRequest(value=>value+1);}}>重试</button></>}</p>}
   </form>
   <RssFeishuSettings/>
-  {!sources.length&&<p>还没有订阅源。</p>}
+  <div className={styles.manageFilters}>
+   <input type="search" aria-label="搜索订阅源" className={styles.search} placeholder="搜索订阅源" maxLength={120} value={search} disabled={busy} onChange={event=>{
+    setSearch(event.target.value);setEditing(null);setPage(1);
+   }}/>
+   {groups.length>0&&<label className={styles.feishuField}><select aria-label="管理分类" value={category} disabled={busy} onChange={event=>{
+    setCategory(event.target.value);setEditing(null);setPage(1);
+   }}>
+    <option value="">全部分类</option>
+    {groups.map(item=><option value={item.name} key={item.name}>{item.name}（{item.count}）</option>)}
+   </select></label>}
+   {category&&<button className="button secondary" type="button" disabled={busy} onClick={()=>void deleteGroup()}>删除分类</button>}
+  </div>
+  {(listError||groupError)&&<p role="alert">{listError||groupError} <button onClick={()=>setListRevision(value=>value+1)}>重试</button></p>}
+  {loading&&<p role="status">正在读取订阅源…</p>}
+  {!loading&&!listError&&sources?.total===0&&<p>{search||category?'没有匹配的订阅源。':'还没有订阅源。'}</p>}
   {error&&<p role="alert">{error}</p>}
-  {sources.map(item=><article key={item.id} className={styles.manageRow}><strong>{item.title}</strong>
+  {!loading&&!listError&&sources?.items.map(item=><article key={item.id} className={styles.manageRow}><strong>{item.title}</strong>
    <p className={styles.meta}>{item.category||'未分组'} · {item.status==='paused'?'已暂停':'订阅中'}</p>
    {editing?.id===item.id?<form onSubmit={event=>{event.preventDefault();void update(item,'group');}}>
     <label className="field">订阅名称<input value={name} maxLength={300} disabled={busy} onChange={event=>setName(event.target.value)}/></label>
@@ -366,5 +419,10 @@ function SourceManager({sources,onClose,onChanged,onRangeSaved}:{sources:Library
     <button disabled={busy} onClick={()=>void update(item,'remove')}>取消订阅</button>
    </div>}
   </article>)}
+  {!loading&&!listError&&sources&&sources.pages>1&&<nav className="shelf-pagination" aria-label="管理订阅源分页">
+   <button disabled={busy||sources.page===1} onClick={()=>{setEditing(null);setPage(sources.page-1);}}>上一页</button>
+   <span>{sources.page} / {sources.pages}</span>
+   <button disabled={busy||sources.page===sources.pages} onClick={()=>{setEditing(null);setPage(sources.page+1);}}>下一页</button>
+  </nav>}
  </Dialog>;
 }

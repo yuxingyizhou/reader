@@ -4,7 +4,7 @@ import type {ReadingCoordinator} from '../coordinator';
 import {DomainError,fail,json} from '../errors';
 import {body} from '../security';
 import {one,read} from '../db';
-import {digestPayload,type DigestSource} from './rss-feishu-card';
+import {digestPayload,testDigestPayload,type DigestSource} from './rss-feishu-card';
 
 const DAY=86400000;
 const OFFSETS:Record<string,number>={'Asia/Shanghai':8,'Asia/Tokyo':9,'UTC':0};
@@ -66,10 +66,17 @@ async function send(c:Credentials,payload:Record<string,unknown>,fetcher:typeof 
  if(code===null)fail('FEISHU_DELIVERY_UNKNOWN',502);
 }
 async function config(env:Env,owner:string){return one<Settings>(env.DB,'SELECT * FROM library_rss_feishu WHERE owner_id=?',[owner]);}
+async function nextAvailableRun(env:Env,owner:string,scheduled:number,timezone:string){
+ const alreadyRan=await one(env.DB,'SELECT 1 FROM library_rss_feishu_runs WHERE owner_id=? AND local_day=?',[
+  owner,localDay(scheduled,timezone)
+ ]);
+ return alreadyRan?scheduled+DAY:scheduled;
+}
 async function view(env:Env,owner:string){
  const row=await config(env,owner);
  const lastRun=await one(env.DB,'SELECT local_day AS day,status,source_count AS sources,failed_count AS failed,article_count AS articles,finished_at AS finishedAt FROM library_rss_feishu_runs WHERE owner_id=? ORDER BY scheduled_at DESC LIMIT 1',[owner]);
- return {enabled:!!row?.enabled,time:row?.time??'08:00',timezone:row?.timezone??'Asia/Shanghai',configured:!!row?.credential,nextRunAt:row?.enabled?row.next_run_at:null,revision:row?.revision??0,lastRun};
+ const nextRunAt=row?.enabled?await nextAvailableRun(env,owner,row.next_run_at,row.timezone):null;
+ return {enabled:!!row?.enabled,time:row?.time??'08:00',timezone:row?.timezone??'Asia/Shanghai',configured:!!row?.credential,nextRunAt,revision:row?.revision??0,lastRun};
 }
 async function writeAs(env:Env,actor:Actor,query:D1PreparedStatement){
  const result=await env.DB.batch([
@@ -95,14 +102,14 @@ async function handleFeishu(request:Request,env:Env,actor:Actor){
   const now=Date.now();
   const updated=await writeAs(env,actor,env.DB.prepare('UPDATE library_rss_feishu SET last_test_at=? WHERE owner_id=? AND revision=? AND last_test_at<=?').bind(now,actor.userId,row.revision,now-60000));
   if(!updated)fail('RATE_LIMITED',429);
-  await send(await unseal(env,actor.userId,row.credential),{msg_type:'text',content:{text:'Reader｜飞书连接测试成功。每日 RSS 简报将按设置发送。'}});
+  await send(await unseal(env,actor.userId,row.credential),testDigestPayload(localDay(now,row.timezone),env.APP_ORIGIN));
   return json({ok:true});
  }
  if(method==='GET')return json(await view(env,actor.userId));
  if(method!=='PATCH')fail('METHOD_NOT_ALLOWED',405);
  const input=await body<Record<string,unknown>>(request,4096);
  if(!input||typeof input!=='object'||typeof input.enabled!=='boolean'||typeof input.time!=='string'||typeof input.timezone!=='string'||!Number.isSafeInteger(input.revision))fail('INVALID_INPUT');
- const now=Date.now(),next=scheduleNext(now,input.time,input.timezone);
+ const now=Date.now(),scheduled=scheduleNext(now,input.time,input.timezone);
  const row=await config(env,actor.userId);
  if((row?.revision??0)!==input.revision)fail('REVISION_CONFLICT',409);
  let credential=row?.credential??null;
@@ -112,6 +119,7 @@ async function handleFeishu(request:Request,env:Env,actor:Actor){
   credential=await seal(env,actor.userId,{webhook:validateWebhook(input.webhook),secret:typeof input.secret==='string'?input.secret.trim():''});
  }
  if(input.enabled&&!credential)fail('FEISHU_NOT_CONFIGURED');
+ const next=await nextAvailableRun(env,actor.userId,scheduled,input.timezone);
  const query=row?env.DB.prepare('UPDATE library_rss_feishu SET enabled=?,time=?,timezone=?,credential=?,next_run_at=?,revision=revision+1 WHERE owner_id=? AND revision=?').bind(Number(input.enabled),input.time,input.timezone,credential,next,actor.userId,row.revision):
   env.DB.prepare('INSERT OR IGNORE INTO library_rss_feishu(owner_id,enabled,time,timezone,credential,next_run_at) VALUES(?,?,?,?,?,?)').bind(actor.userId,Number(input.enabled),input.time,input.timezone,credential,next);
  if(!await writeAs(env,actor,query))fail('REVISION_CONFLICT',409);

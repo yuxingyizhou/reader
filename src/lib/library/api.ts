@@ -1,11 +1,15 @@
 import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,PublicationScope,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
-import type {FeedArticle,RssFeed,RssMark,RssSettings,SavedRssArticle,RssFeishuSettings,RssFeishuPatch} from './rss';
+import type {FeedArticle,RssFeed,RssMark,RssSettings,SavedRssArticle,RssFeishuSettings,RssFeishuPatch,RssImportPreview,RssImportResult} from './rss';
 export class LibraryApiError extends Error{
  constructor(code:string,public providerCode?:number|null,public providerStatus?:number){super(code);}
 }
 async function request<T>(path:string,method='GET',data?:unknown,signal?:AbortSignal):Promise<T>{const r=await fetch('/api/library/'+path,{method,credentials:'same-origin',cache:'no-store',headers:data?{'content-type':'application/json'}:undefined,body:data?JSON.stringify(data):undefined,signal});const value=await r.json() as {error?:{code?:string;providerCode?:number|null;providerStatus?:number}};if(!r.ok)throw new LibraryApiError(value.error?.code||'SERVICE_UNAVAILABLE',value.error?.providerCode,value.error?.providerStatus);return value as T;}
 import type {WereadAnnualReport,LocalAnnualReadingReport} from '../weread/annual';
 export const libraryApi={
+ rssOpmlPreview:(opml:string,keepGroups:boolean,signal?:AbortSignal)=>request<RssImportPreview>('rss/opml/preview','POST',{opml,keepGroups},signal),
+ rssOpmlImport:(opml:string,keepGroups:boolean)=>request<RssImportResult>('rss/opml','POST',{opml,keepGroups}),
+ rssGroups:(signal?:AbortSignal)=>request<{name:string;count:number}[]>('rss/groups','GET',undefined,signal),
+ deleteRssGroup:(name:string)=>request<{ok:true}>('rss/groups','DELETE',{name}),
  rssFeishu:(signal?:AbortSignal)=>request<RssFeishuSettings>('rss/feishu','GET',undefined,signal),
  saveRssFeishu:(patch:RssFeishuPatch)=>request<RssFeishuSettings>('rss/feishu','PATCH',patch),
  testRssFeishu:()=>request<{ok:true}>('rss/feishu/test','POST',{}),
@@ -23,7 +27,7 @@ export const libraryApi={
  overview:(signal?:AbortSignal)=>request<LibraryOverview>('overview','GET',undefined,signal),
  details:(id:string)=>request<LibraryDetails>(`entries/${encodeURIComponent(id)}/details`),
  updateDetails:(id:string,patch:LibraryDetailsPatch)=>request<LibraryDetails>(`entries/${encodeURIComponent(id)}/details`,'PATCH',patch),
- content:(kind:ContentKind,page=1,query='',category='')=>request<{items:LibraryContentItem[];total:number;page:number;pages:number}>(`content?${new URLSearchParams({kind,page:String(page),query,category})}`),
+ content:(kind:ContentKind,page=1,query='',category='',limit=24)=>request<{items:LibraryContentItem[];total:number;page:number;pages:number}>(`content?${new URLSearchParams({kind,page:String(page),query,category,limit:String(limit)})}`),
  createContent:(input:ContentInput,requestId=crypto.randomUUID())=>request<LibraryContentItem>('content','POST',{...input,requestId}),
  updateContent:(id:string,patch:Partial<ContentInput>&{expectedRevision:number})=>request<LibraryContentItem>(`content/${encodeURIComponent(id)}`,'PATCH',patch),
  deleteContent:(id:string,expectedRevision:number)=>request<{ok:true}>(`content/${encodeURIComponent(id)}`,'DELETE',{expectedRevision}),

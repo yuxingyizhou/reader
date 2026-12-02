@@ -107,3 +107,15 @@ export function digestPayload(day:string,sources:DigestSource[],origin:string){
  elements.push(...footer);
  return payload;
 }
+
+export function testDigestPayload(day:string,origin:string){
+ const payload=digestPayload(day,[
+  {title:'示例订阅源',feed:{count:1,undated:0,articles:[
+   {title:'打开 Reader 查看订阅文章',url:new URL('/bookshelf?manageTab=newsletters',origin).href,publishedAt:day},
+  ]}},
+  {title:'示例订阅源（无更新）',feed:{count:0,undated:0,articles:[]}},
+ ],origin);
+ payload.card.header.title=plain('Reader｜RSS 简报测试');
+ payload.card.header.subtitle=plain(`${day} · 示例数据`);
+ return payload;
+}

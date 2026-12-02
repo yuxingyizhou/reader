@@ -2,6 +2,8 @@ import {jevSettings} from './jev';
 import {routeWereadAnnual} from './weread-annual';
 import {routeRss} from './rss';
 import {routeFeishu} from './rss-feishu';
+import {OPML_FILE_LIMIT,planRssImport,rssGroups} from './rss-opml';
+import {record} from './validation';
 import {rssMarks,rssSaved,rssSavedArticle,rssSettings} from './rss-state';
 import type {Env} from '../env';
 import {authRuntime,coordinator} from '../auth';
@@ -17,6 +19,16 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  if(request.method!=='GET')assertOrigin(request,env);
  if(path==='/api/library/rss/feishu'||path==='/api/library/rss/feishu/test')return routeFeishu(request,env,actor);
  if(path==='/api/library/rss')return routeRss(request,env,actor.userId);
+ if(path==='/api/library/rss/opml/preview'||path==='/api/library/rss/opml'){
+  if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
+  const input=await body(request,OPML_FILE_LIMIT*2+4096);
+  if(path.endsWith('/preview'))return json((await planRssImport(env.DB,actor.userId,record(input))).preview);
+  return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.import','',input));
+ }
+ if(path==='/api/library/rss/groups'&&request.method==='GET')return json(await rssGroups(env.DB,actor.userId));
+ if(path==='/api/library/rss/groups'&&request.method==='DELETE')return json(await coordinator(env).libraryAction(
+  new Request(request.url,{headers:request.headers}),'rss.group.delete','',await body(request,4096)
+ ));
  if(path==='/api/library/rss/settings'){
   if(request.method==='GET')return json(await rssSettings(env.DB,actor.userId));
   if(request.method==='PATCH')return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.settings','',await body(request,4096)));
