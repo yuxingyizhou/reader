@@ -7,6 +7,7 @@ import {OPENAI_RSS,rssImageUrl,type FeedArticle,type RssFeed,type RssMark,type S
 import type {LibraryContentItem} from '@/lib/library/models';
 import Dialog from '../bookshelf/Dialog';
 import RssArticleBody from './RssArticleBody';
+import RssFeishuSettings from './RssFeishuSettings';
 import styles from './rss.module.css';
 
 type Filter='all'|'unread'|'starred';
@@ -350,6 +351,7 @@ function SourceManager({sources,onClose,onChanged,onRangeSaved}:{sources:Library
    <p className={styles.meta}>按发布时间查询最近几天的文章，适用于全部订阅源。</p>
    {rangeError&&<p role="alert">{rangeError}{savedDays===null&&<> <button type="button" onClick={()=>{setRangeError('');setRangeRequest(value=>value+1);}}>重试</button></>}</p>}
   </form>
+  <RssFeishuSettings/>
   {!sources.length&&<p>还没有订阅源。</p>}
   {error&&<p role="alert">{error}</p>}
   {sources.map(item=><article key={item.id} className={styles.manageRow}><strong>{item.title}</strong>

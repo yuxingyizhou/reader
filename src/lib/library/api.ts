@@ -1,8 +1,11 @@
 import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,PublicationScope,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
-import type {FeedArticle,RssFeed,RssMark,RssSettings,SavedRssArticle} from './rss';
+import type {FeedArticle,RssFeed,RssMark,RssSettings,SavedRssArticle,RssFeishuSettings,RssFeishuPatch} from './rss';
 async function request<T>(path:string,method='GET',data?:unknown,signal?:AbortSignal):Promise<T>{const r=await fetch('/api/library/'+path,{method,credentials:'same-origin',cache:'no-store',headers:data?{'content-type':'application/json'}:undefined,body:data?JSON.stringify(data):undefined,signal});const value=await r.json() as {error?:{code?:string}};if(!r.ok)throw Error(value.error?.code||'SERVICE_UNAVAILABLE');return value as T;}
 import type {WereadAnnualReport,LocalAnnualReadingReport} from '../weread/annual';
 export const libraryApi={
+ rssFeishu:(signal?:AbortSignal)=>request<RssFeishuSettings>('rss/feishu','GET',undefined,signal),
+ saveRssFeishu:(patch:RssFeishuPatch)=>request<RssFeishuSettings>('rss/feishu','PATCH',patch),
+ testRssFeishu:()=>request<{ok:true}>('rss/feishu/test','POST',{}),
  rss:(url:string,signal?:AbortSignal)=>request<RssFeed>('rss','POST',{url},signal),
  rssSettings:(signal?:AbortSignal)=>request<RssSettings>('rss/settings','GET',undefined,signal),
  saveRssSettings:(days:number)=>request<RssSettings>('rss/settings','PATCH',{days}),

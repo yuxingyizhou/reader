@@ -1,6 +1,7 @@
 import {jevSettings} from './jev';
 import {routeWereadAnnual} from './weread-annual';
 import {routeRss} from './rss';
+import {routeFeishu} from './rss-feishu';
 import {rssMarks,rssSaved,rssSavedArticle,rssSettings} from './rss-state';
 import type {Env} from '../env';
 import {authRuntime,coordinator} from '../auth';
@@ -14,6 +15,7 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  if(path==='/api/library/weread/annual')return routeWereadAnnual(request,env);
  const actor=registered(await authRuntime(env).resolveActor(new Request(request.url,{headers:request.headers})));
  if(request.method!=='GET')assertOrigin(request,env);
+ if(path==='/api/library/rss/feishu'||path==='/api/library/rss/feishu/test')return routeFeishu(request,env,actor);
  if(path==='/api/library/rss')return routeRss(request,env,actor.userId);
  if(path==='/api/library/rss/settings'){
   if(request.method==='GET')return json(await rssSettings(env.DB,actor.userId));

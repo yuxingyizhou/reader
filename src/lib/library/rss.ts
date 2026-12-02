@@ -16,3 +16,6 @@ export function rssImageUrl(value:string,base:string){
      !/^\d+(\.\d+)*$/.test(host)&&!/(^|\.)(localhost|local|internal|lan|home)\.?$/i.test(host))return url.href;
  }catch{/* Broken artwork can be omitted. */}
 }
+
+export interface RssFeishuSettings {enabled:boolean;time:string;timezone:string;configured:boolean;nextRunAt:number|null;revision:number;lastRun:{day:string;status:'running'|'sent'|'failed'|'unknown'|'cancelled';sources:number;failed:number;articles:number;finishedAt:number|null}|null}
+export interface RssFeishuPatch {enabled:boolean;time:string;timezone:string;revision:number;webhook?:string;secret?:string;disconnect?:boolean}
