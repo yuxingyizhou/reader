@@ -22,7 +22,7 @@
  margin:0;font-family:var(--serif),serif;font-size:clamp(2.4rem,5.8vw,4.85rem);
  font-weight:500;letter-spacing:.04em;line-height:1.12;color:var(--hero-ink);overflow-wrap:anywhere
 }
-.hero p{color:var(--hero-muted);white-space:pre-line;overflow-wrap:anywhere;max-inline-size:38ch;margin:1rem 0 0}
+.page .hero p{color:var(--hero-muted);white-space:pre-line;overflow-wrap:anywhere;max-inline-size:38ch;margin:1rem 0 0}
 .explore{
  display:inline-flex;align-items:center;gap:10px;min-height:44px;margin-top:clamp(16px,3vw,28px);
  border:1px solid color-mix(in srgb,var(--hero-brass),transparent 25%);border-radius:var(--radius-round);
