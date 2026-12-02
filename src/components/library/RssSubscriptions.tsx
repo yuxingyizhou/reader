@@ -26,7 +26,10 @@ const groupName=(item:LibraryContentItem)=>item.category||'';
 const rssError=(error:unknown)=>{
  const code=String(error);
  if(code.includes('RSS_UPSTREAM_BLOCKED'))return '来源网站拒绝了服务器请求，请稍后重试。';
- if(code.includes('RSS_INVALID_URL')||code.includes('RSS_INVALID_FEED'))return '请检查订阅源是否为公开的 HTTPS RSS 或 Atom 地址。';
+ if(code.includes('RSS_INVALID_URL'))return '订阅地址不可用。请检查该来源的公开 HTTPS 地址。';
+ if(code.includes('RSS_INVALID_FEED'))return '来源返回的内容无法识别为 RSS 或 Atom。';
+ if(code.includes('RSS_SOURCE_GONE'))return '来源网站已移除这个订阅地址。';
+ if(code.includes('RSS_UPSTREAM_FAILED'))return '来源网站暂时无法访问，请稍后重试。';
  if(code.includes('RSS_TOO_LARGE'))return '订阅源超过 2 MB。';
  if(code.includes('RATE_LIMITED'))return '刷新过于频繁，请一分钟后再试。';
  if(code.includes('RSS_TIMEOUT'))return '订阅源连接超时，请稍后重试。';
@@ -43,7 +46,8 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  const [feeds,setFeeds]=useState<Record<string,FeedResult>>({}),[marks,setMarks]=useState<Record<string,Pick<RssMark,'readAt'|'starred'>>>({});
  const [count,setCount]=useState(batchSize),[fetching,setFetching]=useState(false),[refresh,setRefresh]=useState(0);
  const [stars,setStars]=useState<{items:SavedRssArticle[];more:boolean}|null>(null),[starPage,setStarPage]=useState(1),[starRevision,setStarRevision]=useState(0);
- const [feedError,setFeedError]=useState(''),[sourceError,setSourceError]=useState(''),[markError,setMarkError]=useState('');
+ const [starError,setStarError]=useState(''),[sourceError,setSourceError]=useState(''),[markError,setMarkError]=useState('');
+ const [feedFailures,setFeedFailures]=useState<Record<string,{url:string;message:string}>>({});
  const [pendingMarks,setPendingMarks]=useState<Set<string>>(()=>new Set());
  const [failedMark,setFailedMark]=useState<{key:string;patch:MarkPatch}|null>(null);
  const saving=useRef(new Set<string>());
@@ -72,10 +76,10 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  },[]);
  useEffect(()=>{
   if(filter!=='starred')return;
-  const controller=new AbortController();setFeedError('');setStars(null);
+  const controller=new AbortController();setStarError('');setStars(null);
   const timer=setTimeout(()=>void libraryApi.rssSaved('starred',starPage,controller.signal,query.trim()).then(result=>{
    if(!controller.signal.aborted)setStars(result);
-  }).catch(()=>{if(!controller.signal.aborted)setFeedError('收藏加载失败，请重试。');}),query.trim()?180:0);
+  }).catch(()=>{if(!controller.signal.aborted)setStarError('收藏加载失败，请重试。');}),query.trim()?180:0);
   return()=>{clearTimeout(timer);controller.abort();};
  },[filter,starPage,starRevision,query]);
 
@@ -91,11 +95,10 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   const force=refresh!==lastRefresh.current;
   const pending=(JSON.parse(targetIds) as [string,string][]).filter(([id,url])=>force||fetched.current[id]?.feed.url!==url)
    .sort(([a],[b])=>Number(attempted.current.has(a))-Number(attempted.current.has(b))).slice(0,batchSize);
-  setFeedError('');
   if(!pending.length){setFetching(false);return;}
   setFetching(true);
   void (async()=>{
-   const failures:string[]=[];
+   const failures:Record<string,{url:string;message:string}>={};
    // Two upstream requests at a time, within the existing per-account refresh limit.
    for(let offset=0;offset<pending.length&&!controller.signal.aborted;offset+=2){
     await Promise.all(pending.slice(offset,offset+2).map(async([id,url])=>{
@@ -105,13 +108,17 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
       if(controller.signal.aborted)return;
       const entry={feed,marks:states.items};
       fetched.current={...fetched.current,[id]:entry};setFeeds(fetched.current);
-     }catch(error){if(!controller.signal.aborted)failures.push(rssError(error));}
+     }catch(error){if(!controller.signal.aborted)failures[id]={url,message:rssError(error)};}
      finally{if(!controller.signal.aborted)attempted.current.add(id);}
     }));
    }
    if(controller.signal.aborted)return;
    lastRefresh.current=refresh;setFetching(false);
-   if(failures.length)setFeedError([...new Set(failures)].join(' '));
+   setFeedFailures(previous=>{
+    const next={...previous};
+    for(const [id] of pending)delete next[id];
+    return {...next,...failures};
+   });
   })();
   return()=>controller.abort();
  },[targetIds,filter,refresh]);
@@ -126,6 +133,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   fetched.current={};
   attempted.current.clear();
   setFeeds({});
+  setFeedFailures({});
   setCount(batchSize);
   setRefresh(value=>value+1);
  }
@@ -202,6 +210,11 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  const selectedKey=selected?entryKey(selected.sourceId,selected.article.id):'';
  const markBusy=pendingMarks.has(selectedKey);
  const unloaded=active.some(item=>!feeds[item.id]);
+ const failures=filter==='starred'?[]:targets.flatMap(source=>{
+  const failure=feedFailures[source.id];
+  return failure&&failure.url===source.sourceUrl?[{id:source.id,title:source.title,message:failure.message}]:[];
+ });
+ const hasFeedError=filter==='starred'?Boolean(starError):failures.length>0;
  const unread=(source:LibraryContentItem)=>{
   const data=feeds[source.id];if(!data||source.status==='paused')return undefined;
   return data.feed.items.filter(article=>!markOf({sourceId:source.id,sourceTitle:source.title,article}).readAt).length;
@@ -244,9 +257,14 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
     </header>
     <input id="rss-article-search" className={styles.search} type="search" aria-label="搜索文章" placeholder={filter==='starred'?'搜索全部收藏':'搜索文章'} maxLength={120} value={query} onChange={event=>{setQuery(event.target.value);setStarPage(1);}}/>
     {fetching&&<p role="status" className={styles.meta}>正在更新订阅…</p>}
-    {feedError&&<p role="alert">{feedError}</p>}
-    {!fetching&&!feedError&&scoped.length===1&&scoped[0].status==='paused'&&<p>订阅已暂停，可在订阅源管理恢复。</p>}
-    {!fetching&&!feedError&&!visible.length&&(filter==='starred'?Boolean(stars):Boolean(loaded.length))&&<p className={styles.meta}>{search?'没有匹配的文章。':filter==='starred'?'还没有收藏文章。':filter==='unread'?'当前文章已读完。':'订阅源暂时没有文章。'}</p>}
+    {filter==='starred'&&starError&&<p className={styles.feedWarning} role="alert">{starError}</p>}
+    {failures.length===1&&<p className={styles.feedWarning} role="alert"><strong>{failures[0].title}</strong> · {failures[0].message}</p>}
+    {failures.length>1&&<details className={styles.feedWarning}>
+     <summary>{failures.length} 个订阅源未能更新</summary>
+     <ul>{failures.map(failure=><li key={failure.id}><strong>{failure.title}</strong> · {failure.message}</li>)}</ul>
+    </details>}
+    {!fetching&&!hasFeedError&&scoped.length===1&&scoped[0].status==='paused'&&<p>订阅已暂停，可在订阅源管理恢复。</p>}
+    {!fetching&&!hasFeedError&&!visible.length&&(filter==='starred'?Boolean(stars):Boolean(loaded.length))&&<p className={styles.meta}>{search?'没有匹配的文章。':filter==='starred'?'还没有收藏文章。':filter==='unread'?'当前文章已读完。':'订阅源暂时没有文章。'}</p>}
     <ul className={styles.articles}>{visible.map((entry,index)=>{
      const key=entryKey(entry.sourceId,entry.article.id),mark=markOf(entry);
      const date=entry.article.publishedAt&&dateLabel(entry.article.publishedAt),previous=visible[index-1]?.article.publishedAt;
@@ -407,13 +425,16 @@ function SourceManager({onClose,onChanged,onRangeSaved,onGroupRemoved}:{onClose:
   {loading&&<p role="status">正在读取订阅源…</p>}
   {!loading&&!listError&&sources?.total===0&&<p>{search||category?'没有匹配的订阅源。':'还没有订阅源。'}</p>}
   {error&&<p role="alert">{error}</p>}
-  {!loading&&!listError&&sources?.items.map(item=><article key={item.id} className={styles.manageRow}><strong>{item.title}</strong>
-   <p className={styles.meta}>{item.category||'未分组'} · {item.status==='paused'?'已暂停':'订阅中'}</p>
+  {!loading&&!listError&&sources?.items.map(item=><article key={item.id} className={styles.manageRow}>
+   <div className={styles.manageIdentity}>
+    <strong>{item.title}</strong>
+    <p className={styles.meta}>{item.category||'未分组'} · {item.status==='paused'?'已暂停':'订阅中'}</p>
+   </div>
    {editing?.id===item.id?<form onSubmit={event=>{event.preventDefault();void update(item,'group');}}>
     <label className="field">订阅名称<input value={name} maxLength={300} disabled={busy} onChange={event=>setName(event.target.value)}/></label>
     <label className="field">分组<input value={group} maxLength={80} disabled={busy} onChange={event=>setGroup(event.target.value)} placeholder="留空为未分组"/></label>
     <div className={styles.actions}><button className="button primary" disabled={busy}>保存订阅源</button><button type="button" disabled={busy} onClick={()=>setEditing(null)}>取消</button></div>
-   </form>:<div className={styles.actions}>
+   </form>:<div className={`${styles.actions} ${styles.manageActions}`}>
     <button disabled={busy} onClick={()=>{setName(item.title);setGroup(item.category||'');setEditing(item);}}>编辑名称和分组</button>
     <button disabled={busy} onClick={()=>void update(item,'toggle')}>{item.status==='paused'?'恢复':'暂停'}</button>
     <button disabled={busy} onClick={()=>void update(item,'remove')}>取消订阅</button>

@@ -225,7 +225,9 @@ try{
  blocked=true;await manage();await manager.getByRole('button',{name:'恢复',exact:true}).click();
  await expect(manager.getByRole('button',{name:'暂停',exact:true})).toBeVisible();await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'刷新文章'}).click();
- await expect(pane.getByRole('alert')).toContainText('拒绝');assert.equal(rows.length,1);
+ await expect(pane.getByRole('alert')).toContainText('拒绝');
+ await expect(pane.getByRole('alert')).toContainText('OpenAI 新闻');
+ assert.equal(rows.length,1);
  await page.getByRole('link',{name:'管理收藏'}).click();
  await timeline.getByRole('button',{name:'收藏操作'}).click();await timeline.getByRole('menuitem',{name:'取消收藏',exact:true}).click();
  await expect(timeline.getByText('还没有 RSS 收藏。',{exact:true})).toBeVisible();
@@ -245,6 +247,16 @@ try{
  await manage();
  const pages=manager.getByRole('navigation',{name:'管理订阅源分页'});
  await expect(pages).toContainText('1 / 5');
+ const firstSource=manager.getByRole('article').first();
+ const sourceName=firstSource.getByText('导入来源 0',{exact:true});
+ const sourceActions=firstSource.getByRole('button',{name:'编辑名称和分组'});
+ const desktopName=await sourceName.boundingBox(),desktopActions=await sourceActions.boundingBox();
+ assert.ok(desktopActions.x>desktopName.x&&Math.abs((desktopActions.y+desktopActions.height/2)-(desktopName.y+desktopName.height/2))<4,'Keep subscription details and actions on one desktop row');
+ await page.setViewportSize({width:390,height:844});
+ const mobileName=await sourceName.boundingBox(),mobileActions=await sourceActions.boundingBox();
+ assert.ok(mobileActions.y>mobileName.y,'Move source actions under details on a narrow screen');
+ assert.ok(await manager.evaluate(element=>element.scrollWidth<=element.clientWidth));
+ await page.setViewportSize({width:1440,height:1000});
  await pages.getByRole('button',{name:'下一页'}).click();
  await expect(pages).toContainText('2 / 5');
  await manager.getByRole('searchbox',{name:'搜索订阅源'}).fill('导入来源 34');

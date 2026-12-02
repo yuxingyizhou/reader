@@ -10,6 +10,40 @@ it('keeps syndication body and image metadata separate from the compact summary'
 it('returns the latest fifty even when a source orders older articles first',()=>{const items=Array.from({length:55},(_,i)=>`<item><guid>${i}</guid><title>Post ${i}</title><link>https://example.org/${i}</link><pubDate>${new Date(Date.UTC(2026,0,i+1)).toISOString()}</pubDate></item>`).join('');const f=parseFeed(`<rss><channel><title>Feed</title>${items}</channel></rss>`,'https://example.org/rss');expect(f.items).toHaveLength(50);expect(f.items[0].id).toBe('54');expect(f.items[49].id).toBe('5');});
 it('parses RSS as bounded plain text, decodes entities and deduplicates articles',()=>{const f=parseFeed(rss,'https://openai.com/news/rss.xml');expect(f.title).toBe('OpenAI News');expect(f.items).toEqual([{id:'a',title:'A & B',url:'https://openai.com/index/a/',summary:'Hello world',publishedAt:'2026-12-01T01:00:00.000Z'}]);});
 it('supports Atom namespaces and resolves relative links, excluding unsafe article links',()=>{const f=parseFeed(`<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><id>1</id><title>Entry</title><link href="/post"/><summary>摘要</summary><updated>2026-12-01T01:00:00Z</updated></entry><entry><title>Bad</title><link href="javascript:alert(1)"/></entry></feed>`,'https://example.org/feed');expect(f.items).toHaveLength(1);expect(f.items[0]).toMatchObject({url:'https://example.org/post',summary:'摘要'});});
+it('accepts an upstream replacement character in otherwise valid XML',()=>{
+ const feed=parseFeed(rss.replace('A &amp; B','A \uFFFD B'),'https://example.org/feed');
+ expect(feed.items[0].title).toBe('A \uFFFD B');
+});
+it('follows old HTTP redirects only over verified public HTTPS addresses',async()=>{
+ const seen:string[]=[];
+ const source='https://old.example.org/feed';
+ const feed=await fetchFeed(source,async request=>{
+  seen.push(request.url);
+  return request.url===source?new Response(null,{status:301,headers:{location:'http://new.example.org/feed'}}):new Response(rss);
+ });
+ expect(seen).toEqual([source,'https://new.example.org/feed']);
+ expect(feed.url).toBe(source);
+ await expect(fetchFeed(source,async()=>new Response(null,{status:301,headers:{location:'http://127.0.0.1/feed'}}))).rejects.toThrow('RSS_INVALID_URL');
+});
+it('tries the same host feed when a legacy /rss address has moved',async()=>{
+ const seen:string[]=[];
+ const source='https://example.org/rss';
+ const actual=await fetchFeed(source,async request=>{
+  seen.push(request.url);
+  return request.url===source?new Response(null,{status:404}):new Response(rss);
+ });
+ expect(seen).toEqual([source,'https://example.org/feed']);
+ expect(actual.url).toBe(source);
+ await expect(fetchFeed(source,async()=>new Response(null,{status:404}))).rejects.toThrow('RSS_SOURCE_GONE');
+});
+it('uses the publisher’s current Dwarkesh feed without changing the saved source identity',async()=>{
+ const saved='https://www.dwarkeshpatel.com/feed';
+ const feed=await fetchFeed(saved,async request=>{
+  expect(request.url).toBe('https://www.dwarkesh.com/feed');
+  return new Response(rss);
+ });
+ expect(feed.url).toBe(saved);
+});
 it('rejects HTML, malformed XML, external entities and nonpublic endpoints',()=>{for(const s of ['<html><title>No</title></html>','<rss><channel></rss>','<!DOCTYPE rss [<!ENTITY x SYSTEM "file:///secret">]><rss/>'])expect(()=>parseFeed(s,'https://example.org/rss')).toThrow();for(const url of ['http://example.org/rss','https://127.0.0.1','https://2130706433','https://[::1]','https://example.local/rss','https://a:b@example.org','https://example.org:444/rss'])expect(()=>feedUrl(url)).toThrow();});
 it('does not forward credentials and rejects redirects into private endpoints',async()=>{const seen:Request[]=[];await expect(fetchFeed('https://example.org/feed',async input=>{const r=new Request(input);seen.push(r);return new Response('',{status:302,headers:{location:'https://127.0.0.1/secret'}});})).rejects.toThrow();expect(seen).toHaveLength(1);expect(seen[0].headers.has('cookie')).toBe(false);expect(seen[0].headers.has('authorization')).toBe(false);});
 it('rejects oversized responses and reports upstream failures',async()=>{await expect(fetchFeed('https://example.org/feed',async()=>new Response('x',{headers:{'content-length':'99999999'}}))).rejects.toThrow();await expect(fetchFeed('https://example.org/feed',async()=>new Response('denied',{status:403}))).rejects.toThrow('RSS_UPSTREAM_BLOCKED');});

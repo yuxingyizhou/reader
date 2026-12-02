@@ -7,6 +7,9 @@ import type {Env} from '../env';
 import {rssSettings} from './rss-state';
 const MAX_BYTES=2*1024*1024;
 const DAY_MS=24*60*60*1000;
+const MOVED_FEEDS=new Map([
+ ['https://www.dwarkeshpatel.com/feed','https://www.dwarkesh.com/feed'],
+]);
 export function feedUrl(value:unknown){
  if(typeof value!=='string'||value.length>2000)fail('RSS_INVALID_URL');
  let u:URL;try{u=new URL(value);}catch{fail('RSS_INVALID_URL');}
@@ -58,7 +61,15 @@ function feedImage(item:XmlElement,base:string,body?:FeedArticleContent){
 }
 export function parseFeed(xml:string,url:string,now=Date.now()):RssFeed{
  if(!xml||new TextEncoder().encode(xml).length>MAX_BYTES||/<!DOCTYPE|<!ENTITY/i.test(xml))fail('RSS_INVALID_FEED',422);
- let root:XmlElement;try{const doc=new DOMParser({onError:()=>{throw Error('XML');}}).parseFromString(xml,'application/xml');root=doc.documentElement!;}catch{fail('RSS_INVALID_FEED',422);}
+ let root:XmlElement;
+ try{
+  const doc=new DOMParser({onError:(level,message)=>{
+   // Unicode replacement characters can occur as text in otherwise well-formed feeds.
+   if(level==='warning'&&message.startsWith('Unicode replacement character detected'))return;
+   throw Error('XML');
+  }}).parseFromString(xml,'application/xml');
+  root=doc.documentElement!;
+ }catch{fail('RSS_INVALID_FEED',422);}
  const atom=root?.localName==='feed',channel=atom?root:root?.localName==='rss'?child(root,'channel'):null;if(!channel)fail('RSS_INVALID_FEED',422);
  const atomLink=(n:XmlElement)=>{for(let i=0;i<n.childNodes.length;i++){const c=n.childNodes.item(i) as XmlElement;if(c?.nodeType===1&&c.localName==='link'&&(!c.getAttribute('rel')||c.getAttribute('rel')==='alternate'))return c.getAttribute('href')||'';}return '';};
  const title=text(child(channel,'title'),300)||new URL(url).hostname,siteUrl=link(atom?atomLink(channel):text(child(channel,'link'),2000),url);
@@ -81,10 +92,29 @@ export function parseFeed(xml:string,url:string,now=Date.now()):RssFeed{
  return {url,title,siteUrl,...(iconUrl?{iconUrl}:{}),description:text(child(channel,atom?'subtitle':'description'),1200),items:latest,fetchedAt:new Date(now).toISOString()};
 }
 export async function fetchFeed(source:string,fetcher:(request:Request)=>Promise<Response>=fetch):Promise<RssFeed>{
- let url=feedUrl(source);const signal=AbortSignal.timeout(15000);
+ const original=feedUrl(source);
+ let url=feedUrl(MOVED_FEEDS.get(original)??original),triedFeedPath=false;
+ const signal=AbortSignal.timeout(15000);
  try{for(let hop=0;hop<4;hop++){
   const r=await fetcher(new Request(url,{redirect:'manual',headers:{accept:'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9','user-agent':'ReadingRoom-RSS/1.0'},signal}));
-  if(r.status>=300&&r.status<400){const next=r.headers.get('location');await r.body?.cancel();if(!next)fail('RSS_UPSTREAM_FAILED',502);url=feedUrl(new URL(next,url).href);continue;}
+  if(r.status>=300&&r.status<400){
+   const next=r.headers.get('location');
+   await r.body?.cancel();
+   if(!next)fail('RSS_UPSTREAM_FAILED',502);
+   const redirected=new URL(next,url);
+   if(redirected.protocol==='http:')redirected.protocol='https:';
+   url=feedUrl(redirected.href);
+   continue;
+  }
+  if(r.status===404||r.status===410){
+   await r.body?.cancel();
+   const previous=new URL(url);
+   // Some publishers retain the domain when moving their root feed from /rss to /feed.
+   if(!triedFeedPath&&hop<3&&!previous.search&&/^\/rss\/?$/.test(previous.pathname)){
+    triedFeedPath=true;url=feedUrl(new URL('/feed',previous).href);continue;
+   }
+   fail('RSS_SOURCE_GONE',502);
+  }
   if(!r.ok){await r.body?.cancel();fail(r.status===403?'RSS_UPSTREAM_BLOCKED':'RSS_UPSTREAM_FAILED',502,true);}
   if(Number(r.headers.get('content-length'))>MAX_BYTES){await r.body?.cancel();fail('RSS_TOO_LARGE',413);}
   const reader=r.body?.getReader();if(!reader)fail('RSS_INVALID_FEED',422);let size=0;const chunks:Uint8Array[]=[];
