@@ -7,7 +7,9 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
  const center=options.single?1:2,visibleWidth=options.width*(options.single?1:2);
  const touch=window.matchMedia('(pointer:coarse)').matches;
  let disposed=false,busy=false,ready=false,committing=false,rebasing=false,resolve:(()=>void)|null=null,reject:((error:unknown)=>void)|null=null,frame=0;
- const flip=new PageFlip(host,{width:options.width,height:options.height,size:'fixed' as SizeType,startPage:center,showCover:false,usePortrait:Boolean(options.single),drawShadow:true,maxShadowOpacity:.3,flippingTime:touch?420:650,autoSize:true,mobileScrollSupport:false,disableFlipByClick:true,clickEventForward:false,useMouseEvents:false,showPageCorners:false});
+ // Reader handles all pointer input. The library's click filter would also
+ // reject programmatic backward turns from the hidden leaf in single-page mode.
+ const flip=new PageFlip(host,{width:options.width,height:options.height,size:'fixed' as SizeType,startPage:center,showCover:false,usePortrait:Boolean(options.single),drawShadow:true,maxShadowOpacity:.3,flippingTime:touch?420:650,autoSize:true,mobileScrollSupport:false,disableFlipByClick:false,clickEventForward:false,useMouseEvents:false,showPageCorners:false});
  // Pinned 2.0.7 chooses portrait by the parent's width at load time.
  // Constrain the actual stage, so one-page mode cannot silently become a spread.
  flip.on('flip',event=>{
@@ -44,7 +46,7 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
  const trigger=(direction:-1|1,source:'gesture'|'wheel'='gesture')=>{if(!enabled(source)||options.canTurn?.(direction)===false)return;if(options.onTap)options.onTap(direction);else void api.request(direction).catch(error=>options.onError?.(error));};
  const dragPoint=(value:Point)=>options.single&&dragEdge===0?{...value,x:value.x-options.width}:value;
  const begin=(e:PointerEvent,value:Point,element:Element)=>{
-  const edge=value.x<visibleWidth/2?0:1;if(!enabled()||busy||disposed||dragging!==null||flip.getState()!=='read'||e.button!==0||e.defaultPrevented||selected()||options.canTurn?.(edge===1?1:-1)===false)return;
+  const edge=value.x<visibleWidth/2?0:1;if(!enabled()||busy||disposed||dragging!==null||flip.getState()!=='read'||e.button!==0||(e.pointerType==='touch'&&!e.isPrimary)||e.defaultPrevented||selected()||options.canTurn?.(edge===1?1:-1)===false)return;
   dragging=e.pointerId;dragStart=value;hasMoved=false;dragEdge=edge;capture=element;deferredTouch=!!options.interaction&&touch&&e.pointerType==='touch'&&element!==host;
   if(deferredTouch){holdTimer=setTimeout(()=>{holdTimer=null;if(!hasMoved)rollback();},350);}else{try{element.setPointerCapture(e.pointerId);}catch{/* Synthetic test inputs may have no active native pointer. */}e.preventDefault();}
  };
@@ -52,7 +54,7 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
   if(!(e.target as Element).closest('.reader-turn-corner'))return;begin(e,point(e),host);e.preventDefault();if(dragging===null)try{host.setPointerCapture(e.pointerId);}catch{/* No native pointer for synthetic input. */}
  };
  const release=()=>{if(holdTimer){clearTimeout(holdTimer);holdTimer=null;}deferredTouch=false;if(dragging!==null&&capture?.hasPointerCapture(dragging))capture.releasePointerCapture(dragging);capture=null;};
- const moveAt=(e:PointerEvent,value:Point)=>{if(dragging!==e.pointerId||disposed)return;if(!enabled()){rollback();return;}if(!hasMoved){if(Math.hypot(value.x-dragStart.x,value.y-dragStart.y)<=(deferredTouch?8:6))return;hasMoved=true;if(holdTimer){clearTimeout(holdTimer);holdTimer=null;}if(deferredTouch){try{capture?.setPointerCapture(e.pointerId);}catch{}e.preventDefault();}tick(performance.now());input.startUserTouch(dragPoint(dragStart));}input.userMove(dragPoint(value),true);redraw();};
+ const moveAt=(e:PointerEvent,value:Point)=>{if(dragging!==e.pointerId||disposed)return;if(!enabled()){rollback();return;}if(!hasMoved){const dx=value.x-dragStart.x,dy=value.y-dragStart.y;if(Math.hypot(dx,dy)<=(deferredTouch?8:6))return;if(deferredTouch&&Math.abs(dy)>Math.abs(dx)){rollback();return;}hasMoved=true;if(holdTimer){clearTimeout(holdTimer);holdTimer=null;}if(deferredTouch){try{capture?.setPointerCapture(e.pointerId);}catch{}e.preventDefault();}tick(performance.now());input.startUserTouch(dragPoint(dragStart));}input.userMove(dragPoint(value),true);redraw();};
  const move=(e:PointerEvent)=>moveAt(e,point(e));
  const upAt=(e:PointerEvent,value:Point)=>{
   if(dragging!==e.pointerId||disposed)return;if(!enabled()){rollback();return;}release();dragging=null;if(!hasMoved){trigger(dragEdge===1?1:-1);return;}let end=dragPoint(value);
@@ -66,13 +68,16 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
  const cancelPointer=(e:PointerEvent)=>{swipes.delete(e.pointerId);if(dragging===e.pointerId)rollback();};
  let lastWheel=-Infinity,wheelStarted=0,wheelAmount=0;
  const wheel=(event:WheelEvent)=>{if(disposed||options.enabled?.()===false||options.interaction?.canTurn('wheel')===false||document.querySelector('[aria-modal="true"],dialog[open]')||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||wheelControl(event.target)||selected()||Math.abs(event.deltaX)>Math.abs(event.deltaY)||!event.deltaY)return;const direction=event.deltaY>0?1:-1;if(options.canTurn?.(direction)===false)return;event.preventDefault();const now=performance.now();if(busy||dragging!==null||now-lastWheel<750)return;if(now-wheelStarted>180||Math.sign(wheelAmount)!==direction)wheelAmount=0;wheelStarted=now;wheelAmount+=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?options.height:1);if(Math.abs(wheelAmount)>=35){lastWheel=now;wheelAmount=0;trigger(direction,'wheel');}};
- const contextMenu=()=>rollback(),unsubscribe=options.interaction?.subscribe(()=>{if(!options.interaction?.canTurn('gesture'))rollback();});
+ const contextMenu=()=>{swipes.clear();rollback();};
+ const unsubscribe=options.interaction?.subscribe(()=>{if(!options.interaction?.canTurn('gesture'))contextMenu();});
  flip.on('changeState',redraw);host.addEventListener('pointerdown',down);host.addEventListener('pointermove',move);host.addEventListener('pointerup',up);host.addEventListener('pointercancel',cancelPointer);host.addEventListener('wheel',wheel,{passive:false});redraw();ready=true;
  const api={
   hasSelection:selected,
   bindFrame(frame:HTMLIFrameElement){const doc=frame.contentDocument;if(!doc||disposed)return()=>{};frames.add(frame);let origin:Point={x:0,y:0},screen:Point={x:0,y:0};
-   const frameDown=(event:PointerEvent)=>{if(interactive(event.target))return;const rect=frame.getBoundingClientRect(),book=host.getBoundingClientRect(),value={x:rect.left-book.left+event.clientX,y:rect.top-book.top+event.clientY},zone=Math.min(120,visibleWidth*.16);if(options.single&&event.pointerType==='touch'&&value.x>zone&&value.x<visibleWidth-zone){if(enabled()&&!busy&&!selected()&&flip.getState()==='read')swipes.set(event.pointerId,{x:event.screenX,y:event.screenY,frame});return;}if(value.x>zone&&value.x<visibleWidth-zone)return;origin=value;screen={x:event.screenX,y:event.screenY};begin(event,value,doc.documentElement);};
-   const value=(event:PointerEvent)=>({x:origin.x+event.screenX-screen.x,y:origin.y+event.screenY-screen.y});const frameMove=(event:PointerEvent)=>moveAt(event,value(event));const frameUp=(event:PointerEvent)=>{const swipe=swipes.get(event.pointerId);if(swipe){swipes.delete(event.pointerId);if(swipe.frame===frame&&!selected()){const direction=horizontalSwipeDirection(event.screenX-swipe.x,event.screenY-swipe.y);if(direction)trigger(direction);}return;}upAt(event,value(event));};
+   const frameDown=(event:PointerEvent)=>{if(event.defaultPrevented||interactive(event.target))return;
+   if(event.pointerType==='touch'&&!event.isPrimary){contextMenu();return;}
+   const rect=frame.getBoundingClientRect(),book=host.getBoundingClientRect(),value={x:rect.left-book.left+event.clientX,y:rect.top-book.top+event.clientY},zone=Math.min(120,visibleWidth*.16);if(options.single&&event.pointerType==='touch'&&value.x>zone&&value.x<visibleWidth-zone){if(enabled()&&!busy&&dragging===null&&!selected()&&flip.getState()==='read')swipes.set(event.pointerId,{x:event.screenX,y:event.screenY,frame});return;}if(value.x>zone&&value.x<visibleWidth-zone)return;origin=value;screen={x:event.screenX,y:event.screenY};begin(event,value,doc.documentElement);};
+   const value=(event:PointerEvent)=>({x:origin.x+event.screenX-screen.x,y:origin.y+event.screenY-screen.y});const frameMove=(event:PointerEvent)=>moveAt(event,value(event));const frameUp=(event:PointerEvent)=>{const swipe=swipes.get(event.pointerId);if(swipe){swipes.delete(event.pointerId);if(swipe.frame===frame&&!event.defaultPrevented&&!busy&&!selected()&&flip.getState()==='read'){const direction=horizontalSwipeDirection(event.screenX-swipe.x,event.screenY-swipe.y);if(direction)trigger(direction);}return;}upAt(event,value(event));};
    doc.addEventListener('pointerdown',frameDown);doc.addEventListener('pointermove',frameMove);doc.addEventListener('pointerup',frameUp);doc.addEventListener('pointercancel',cancelPointer);doc.addEventListener('wheel',wheel,{passive:false});doc.addEventListener('contextmenu',contextMenu);
    const cleanup=()=>{frames.delete(frame);for(const [pointerId,swipe] of swipes)if(swipe.frame===frame)swipes.delete(pointerId);bindings.delete(cleanup);if(capture===doc.documentElement)rollback();doc.removeEventListener('pointerdown',frameDown);doc.removeEventListener('pointermove',frameMove);doc.removeEventListener('pointerup',frameUp);doc.removeEventListener('pointercancel',cancelPointer);doc.removeEventListener('wheel',wheel);doc.removeEventListener('contextmenu',contextMenu);};bindings.add(cleanup);return cleanup;
   },
@@ -82,7 +87,7 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
    if(options.enabled?.()===false||options.interaction?.canTurn('button')===false||disposed||busy||dragging!==null)return Promise.resolve();tick(performance.now());busy=true;
    return new Promise<void>((done,fail)=>{resolve=done;reject=fail;try{if(options.reducedMotion){if(direction===1)flip.turnToNextPage();else flip.turnToPrevPage();}else{if(direction===1)flip.flipNext('bottom' as FlipCorner);else flip.flipPrev('bottom' as FlipCorner);}redraw();}catch(error){busy=false;resolve=reject=null;fail(error);}});
   },
-  cancel(){rollback();},
+  cancel(){contextMenu();},
   dispose(){if(disposed)return;rollback();swipes.clear();unsubscribe?.();disposed=true;cancelAnimationFrame(frame);for(const cleanup of [...bindings])cleanup();host.removeEventListener('pointerdown',down);host.removeEventListener('pointermove',move);host.removeEventListener('pointerup',up);host.removeEventListener('pointercancel',cancelPointer);host.removeEventListener('wheel',wheel);if(!committing){resolve?.();resolve=reject=null;}ui.removeHandlers();options.pages=[];flip.destroy();}
  };
  return api;
