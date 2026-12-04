@@ -3,7 +3,7 @@ import type {Actor} from '../protocol';
 import type {ReadingCoordinator} from '../coordinator';
 import {DomainError,fail,json} from '../errors';
 import {body} from '../security';
-import {one,read} from '../db';
+import {one,read,statement} from '../db';
 import {digestPayload,testDigestPayload,type DigestSource} from './rss-feishu-card';
 
 const DAY=86400000;
@@ -143,21 +143,28 @@ async function runOne(env:Env,row:Settings,now:number){
    sql:"SELECT id,title,source_url FROM library_content_items WHERE owner_id=? AND kind='newsletter' AND status='following' AND source_url IS NOT NULL ORDER BY saved_at,id",
    params:[row.owner_id],
   });
-  const summaries:DigestSource[]=[];
+  const summaries:(DigestSource&{id:string;url:string})[]=[];
   for(let i=0;i<selected.length;i+=FETCH_CONCURRENCY){
    const group=await Promise.all(selected.slice(i,i+FETCH_CONCURRENCY).map(async source=>{
+    const available=await one(env.DB,"SELECT id FROM library_content_items WHERE id=? AND owner_id=? AND kind='newsletter' AND status='following' AND source_url=?",[source.id,row.owner_id,source.source_url]);
+    if(!available)return null;
     try{
      // Each feed gets its own runtime budget, including any redirects.
      const reader=env.READING_COORDINATOR.getByName('rss-feishu:'+source.id) as unknown as Pick<ReadingCoordinator,'rssDigestFeed'>;
-     return {title:source.title,feed:await reader.rssDigestFeed(source.source_url,due)};
-    }catch{return {title:source.title,feed:null};}
+     return {id:source.id,url:source.source_url,title:source.title,feed:await reader.rssDigestFeed(source.source_url,due)};
+    }catch{return {id:source.id,url:source.source_url,title:source.title,feed:null};}
    }));
-   summaries.push(...group);
+   for(const source of group)if(source)summaries.push(source);
   }
-  sources=summaries.length;failed=summaries.filter(source=>!source.feed).length;articles=summaries.reduce((n,source)=>n+(source.feed?.count??0),0);
+  const stillFollowing=await read<{id:string;source_url:string}>(env.DB,statement(
+   "SELECT id,source_url FROM library_content_items WHERE owner_id=? AND kind='newsletter' AND status='following'",row.owner_id));
+  const active=new Map(stillFollowing.map(source=>[source.id,source.source_url]));
+  const deliverable=summaries.filter(source=>active.get(source.id)===source.url);
+  sources=deliverable.length;failed=deliverable.filter(source=>!source.feed).length;
+  articles=deliverable.reduce((n,source)=>n+(source.feed?.count??0),0);
   const current=await one<Settings>(env.DB,'SELECT f.* FROM library_rss_feishu f JOIN user u ON u.id=f.owner_id WHERE f.owner_id=? AND COALESCE(u.banned,0)=0',[row.owner_id]);
   if(!current?.enabled||current.revision!==row.revision){await finish(env,row.owner_id,day,'cancelled',sources,failed,articles);return;}
-  await send(credential,digestPayload(day,summaries,env.APP_ORIGIN));
+  await send(credential,digestPayload(day,deliverable,env.APP_ORIGIN));
   await finish(env,row.owner_id,day,'sent',sources,failed,articles);
  }catch(error){
   await finish(env,row.owner_id,day,error instanceof Error&&error.message==='FEISHU_DELIVERY_UNKNOWN'?'unknown':'failed',sources,failed,articles);

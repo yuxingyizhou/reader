@@ -6,7 +6,7 @@ export interface FeedArticleContent {format:'html'|'text';value:string;truncated
 export interface FeedArticle {id:string;title:string;url:string;publishedAt:string|null;summary:string;content?:FeedArticleContent;imageUrl?:string}
 export interface RssFeed {url:string;title:string;description:string;siteUrl:string|null;iconUrl?:string;items:FeedArticle[];fetchedAt:string}
 export interface RssMark {id:string;readAt:number|null;starred:boolean}
-export interface SavedRssArticle {sourceId:string;sourceTitle:string;article:FeedArticle;mark:RssMark;openedAt:number|null;savedAt:number}
+export interface SavedRssArticle {archived?:boolean;sourceUrl?:string|null;sourceId:string;sourceTitle:string;article:FeedArticle;mark:RssMark;openedAt:number|null;savedAt:number}
 
 export function rssImageUrl(value:string,base:string){
  if(!value.trim())return;
@@ -24,3 +24,7 @@ export type RssImportPreview={
  sample:{title:string;category:string|null}[];
 };
 export type RssImportResult={added:number;skipped:number;invalid:number};
+
+export type RssDeleteSelection={group:string}|{ids:string[]}|{filter:{query:string;category:string}};
+export type RssDeletePreview={token:string;sources:number;history:number;starred:number;published:number;sample:string[]};
+export type RssDeleteResult={sources:number;history:number;kept:number;removedIds:string[]};

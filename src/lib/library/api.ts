@@ -1,5 +1,6 @@
 import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,PublicationScope,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
-import type {FeedArticle,RssFeed,RssMark,RssSettings,SavedRssArticle,RssFeishuSettings,RssFeishuPatch,RssImportPreview,RssImportResult} from './rss';
+import type {OrganizerSettings,OrganizerSettingsPatch,OrganizerProposal,OrganizerAcceptance} from './book-organizer';
+import type {FeedArticle,RssFeed,RssMark,RssSettings,SavedRssArticle,RssFeishuSettings,RssFeishuPatch,RssImportPreview,RssImportResult,RssDeleteSelection,RssDeletePreview,RssDeleteResult} from './rss';
 export class LibraryApiError extends Error{
  constructor(code:string,public providerCode?:number|null,public providerStatus?:number){super(code);}
 }
@@ -9,7 +10,8 @@ export const libraryApi={
  rssOpmlPreview:(opml:string,keepGroups:boolean,signal?:AbortSignal)=>request<RssImportPreview>('rss/opml/preview','POST',{opml,keepGroups},signal),
  rssOpmlImport:(opml:string,keepGroups:boolean)=>request<RssImportResult>('rss/opml','POST',{opml,keepGroups}),
  rssGroups:(signal?:AbortSignal)=>request<{name:string;count:number}[]>('rss/groups','GET',undefined,signal),
- deleteRssGroup:(name:string)=>request<{ok:true}>('rss/groups','DELETE',{name}),
+ previewRssDelete:(selection:RssDeleteSelection)=>request<RssDeletePreview>('rss/delete/preview','POST',{selection}),
+ confirmRssDelete:(selection:RssDeleteSelection,token:string,keep:boolean,requestId:string)=>request<RssDeleteResult>('rss/delete','POST',{selection,token,keep,requestId}),
  rssFeishu:(signal?:AbortSignal)=>request<RssFeishuSettings>('rss/feishu','GET',undefined,signal),
  saveRssFeishu:(patch:RssFeishuPatch)=>request<RssFeishuSettings>('rss/feishu','PATCH',patch),
  testRssFeishu:()=>request<{ok:true}>('rss/feishu/test','POST',{}),
@@ -43,6 +45,11 @@ export const libraryApi={
  updateJev:(patch:JevSettingsPatch)=>request<JevSettings>('jev','PATCH',patch),
  deleteJev:(expectedRevision:number)=>request<JevSettings>('jev','DELETE',{expectedRevision}),
  setSharing:(enabled:boolean,expectedRevision:number)=>request<LibraryPublication>('publications','PATCH',{enabled,expectedRevision,confirmed:enabled}),
+ organizerSettings:(signal?:AbortSignal)=>request<OrganizerSettings>('organizer/settings','GET',undefined,signal),
+ updateOrganizer:(patch:OrganizerSettingsPatch)=>request<OrganizerSettings>('organizer/settings','PATCH',patch),
+ testOrganizer:()=>request<{ok:true}>('organizer/test','POST',{}),
+ generateBookProposal:(entryId:string,language?:string,editionId?:string)=>request<OrganizerProposal>('organizer/generate','POST',{entryId,language,editionId}),
+ applyBookProposal:(token:string,intro:boolean,tags:boolean)=>request<OrganizerAcceptance>('organizer/apply','POST',{token,intro,tags}),
  capabilities:()=>request<{semanticSearch:{enabled:boolean;mode:'live'|'unconfigured'}}>('capabilities'),
  search:(query:string,signal?:AbortSignal)=>request<JevSearchResult>('search','POST',{query},signal),
  export:()=>request<{version:1;books:LibraryOverview['books'];content:LibraryContentItem[];profile:LibraryProfile}>('export'),

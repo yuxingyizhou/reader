@@ -4,6 +4,8 @@ import {routeRss} from './rss';
 import {routeFeishu} from './rss-feishu';
 import {OPML_FILE_LIMIT,planRssImport,rssGroups} from './rss-opml';
 import {record} from './validation';
+import {previewRssDelete} from './rss-delete';
+import {generateBookProposal,organizerSettings,testOrganizer} from './book-organizer';
 import {rssMarks,rssSaved,rssSavedArticle,rssSettings} from './rss-state';
 import type {Env} from '../env';
 import {authRuntime,coordinator} from '../auth';
@@ -26,9 +28,12 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
   return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.import','',input));
  }
  if(path==='/api/library/rss/groups'&&request.method==='GET')return json(await rssGroups(env.DB,actor.userId));
- if(path==='/api/library/rss/groups'&&request.method==='DELETE')return json(await coordinator(env).libraryAction(
-  new Request(request.url,{headers:request.headers}),'rss.group.delete','',await body(request,4096)
- ));
+ if(path==='/api/library/rss/delete/preview'||path==='/api/library/rss/delete'){
+  if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
+  const input=record(await body(request,120000));
+  if(path.endsWith('/preview'))return json(await previewRssDelete(env.DB,actor.userId,input));
+  return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.delete','',input));
+ }
  if(path==='/api/library/rss/settings'){
   if(request.method==='GET')return json(await rssSettings(env.DB,actor.userId));
   if(request.method==='PATCH')return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.settings','',await body(request,4096)));
@@ -44,6 +49,21 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
   if(request.method==='GET')return json(await rssSavedArticle(env.DB,actor,id,u.searchParams.get('article')||''));
   if(request.method==='POST')return json(await rssMarks(env.DB,actor,id,await body(request,256000)));
   if(request.method==='PATCH')return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.mark',id,await body(request,275000)));
+  fail('METHOD_NOT_ALLOWED',405);
+ }
+ if(path.startsWith('/api/library/organizer/')){
+  const action=path.slice('/api/library/organizer/'.length);
+  const method=request.method;
+  if(action==='settings'&&method==='GET')return json(await organizerSettings(env,actor.userId));
+  const session=new Request(request.url,{headers:request.headers});
+  if(action==='settings'&&method==='PATCH')return json(await coordinator(env).libraryAction(session,'organizer.settings','',await body(request,100000)));
+  if(action==='apply'&&method==='POST')return json(await coordinator(env).libraryAction(session,'organizer.apply','',await body(request,20000)));
+  if((action==='test'||action==='generate')&&method==='POST'){
+   const input=record(await body(request,4096));
+   await coordinator(env).libraryAction(session,'organizer.reserve','',{});
+   if(action==='test')return json(await testOrganizer(env,actor.userId));
+   return json(await generateBookProposal(env,actor.userId,input));
+  }
   fail('METHOD_NOT_ALLOWED',405);
  }
  if(path==='/api/library/capabilities'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);const s=await jevSettings(env,actor.userId);return json({semanticSearch:{enabled:s.configured&&s.enabled,mode:s.configured&&s.enabled?'live':'unconfigured'}});}

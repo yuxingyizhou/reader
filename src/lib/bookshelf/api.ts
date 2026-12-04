@@ -9,7 +9,7 @@ export const shelfApi={
  wereadTargets:()=>rpc<WereadTarget[]>('my_weread_sync_targets'),
  get:(id:string)=>rpc<ShelfItem>('get_personal_shelf_entry',{p_entry_id:id}),
  removed:(page=1)=>rpc<ShelfPage>('my_removed_shelf',{p_page:page}),
- list:(q:ShelfQuery)=>rpc<ShelfPage>('my_personal_shelf',{p_query:q.query,p_status:q.status,p_sort:q.sort,p_page:q.page}),
+ list:(q:ShelfQuery)=>rpc<ShelfPage>('my_personal_shelf',{p_query:q.query,p_status:q.status,p_sort:q.sort,p_page:q.page,...(q.missing?{p_missing:q.missing}:{})}),
  add:(m:ShelfMetadata,status:ShelfStatus)=>rpc<ShelfItem>('add_shelf_entry',{p_metadata:m,p_status:status}),
  update:(id:string,m:ShelfMetadata,status:ShelfStatus)=>rpc<ShelfItem>('update_shelf_entry',{p_entry_id:id,p_metadata:editableMetadata(m),p_status:status}),
  hide:(id:string)=>rpc<void>('hide_shelf_entry',{p_entry_id:id}),

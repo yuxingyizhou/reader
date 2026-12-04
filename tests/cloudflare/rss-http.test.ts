@@ -5,6 +5,12 @@ let h:Awaited<ReturnType<typeof createHarness>>,cookie='',upstream=0;
 const headers=()=>({cookie,origin:'http://localhost','content-type':'application/json'});
 const call=(path:string,method='GET',data?:unknown,override={})=>h.fetch('http://localhost'+path,{method,headers:{...headers(),...override},body:data?JSON.stringify(data):undefined});
 const day=24*60*60*1000;
+async function remove(selection:{ids:string[]}|{group:string},keep=false){
+ const response=await call('/api/library/rss/delete/preview','POST',{selection});
+ expect(response.status,await response.clone().text()).toBe(200);
+ const {token}=await response.json() as {token:string};
+ return call('/api/library/rss/delete','POST',{selection,token,keep,requestId:crypto.randomUUID()});
+}
 beforeAll(async()=>{
  h=await createHarness({outbound:async request=>{
   upstream++;expect(request.headers.has('cookie')).toBe(false);expect(request.headers.has('authorization')).toBe(false);
@@ -50,7 +56,7 @@ it('persists independent subscription state and limits repeated feed requests',a
  expect((await call('/api/library/content/'+item.id,'PATCH',{expectedRevision:item.revision,status:'paused'})).status).toBe(200);
  const list=await (await call('/api/library/content?kind=newsletter')).json() as any;expect(list.items[0].status).toBe('paused');
  let status=200;for(let i=0;i<13;i++){status=(await call('/api/library/rss','POST',{url:'https://openai.com/news/rss.xml'})).status;if(status===429)break;}expect(status).toBe(429);
- expect((await call('/api/library/content/'+item.id,'DELETE',{expectedRevision:2})).status).toBe(200);
+ expect((await remove({ids:[item.id]})).status).toBe(200);
 });
 
 it('keeps article history separate from unread state and restricts access to the subscriber',async()=>{
@@ -92,11 +98,13 @@ it('keeps article history separate from unread state and restricts access to the
  expect(await (await call(savedPath+'&q=OPENAI')).json()).toMatchObject({more:true,items:Array.from({length:30},()=>expect.objectContaining({sourceTitle:'OpenAI News'}))});
  expect(await (await call(savedPath+'&q=RSS','GET',undefined,{cookie:otherCookie})).json()).toEqual({items:[],more:false});
 
- expect((await call('/api/library/content/'+source.id,'DELETE',{expectedRevision:source.revision})).status).toBe(200);
+ expect((await remove({ids:[source.id]})).status).toBe(200);
  expect(await h.db.prepare('SELECT COUNT(*) count FROM library_rss_article_state WHERE subscription_id=?').bind(source.id).first('count')).toBe(0);
+ expect(await (await call('/api/library/rss/groups')).json()).toEqual([{name:'AI 与工程',count:0}]);
+ expect((await remove({group:'AI 与工程'})).status).toBe(200);
 });
 
-it('previews a batch, deduplicates repeat imports, and clears a category across pages without losing RSS state',async()=>{
+it('previews a batch, deduplicates repeat imports, and deletes a whole category across pages while keeping chosen favorites',async()=>{
  const folder='工程与数学';
  const outlines=Array.from({length:30},(_,index)=>`<outline title="Source ${index}" xmlUrl="https://example.org/rss/${index}"/>`).join('');
  const opml=`<opml version="2.0"><body><outline text="${folder}">${outlines}</outline>
@@ -128,10 +136,14 @@ it('previews a batch, deduplicates repeat imports, and clears a category across 
  expect(last.items).toHaveLength(6);
  const item=last.items[0],mark={id:'test-digest-article',title:'订阅测试',url:'https://example.org/article',summary:'',publishedAt:null};
  expect((await call('/api/library/rss/sources/'+item.id,'PATCH',{article:mark,opened:true,starred:true})).status).toBe(200);
- expect((await call('/api/library/rss/groups','DELETE',{name:folder})).status).toBe(200);
+ expect((await remove({group:folder},true)).status).toBe(200);
  expect(await (await call('/api/library/rss/groups')).json()).toEqual([]);
- expect(await h.db.prepare('SELECT COUNT(*) n FROM library_content_items WHERE category IS NULL').first('n')).toBe(31);
- expect(await (await call('/api/library/rss/saved?mode=starred')).json()).toMatchObject({items:[{sourceId:item.id,mark:{starred:true}}]});
+ expect(await h.db.prepare('SELECT COUNT(*) n FROM library_content_items WHERE category IS NULL').first('n')).toBe(1);
+ expect(await (await call('/api/library/rss/saved?mode=starred')).json()).toMatchObject({items:[{sourceId:item.id,archived:true,mark:{starred:true}}]});
+ const favorite='/api/library/rss/sources/'+item.id;
+ expect(await (await call(favorite+'?article='+mark.id)).json()).toMatchObject({archived:true,article:mark});
+ expect((await call(favorite,'PATCH',{article:mark,starred:false})).status).toBe(200);
+ expect((await call(favorite+'?article='+mark.id)).status).toBe(403);
  expect(await (await call(path,'POST',{opml:'<opml><body><outline text="可选分组"><outline xmlUrl="https://example.org/no-group"/></outline></body></opml>',keepGroups:false})).json()).toMatchObject({added:1});
  expect(await (await call('/api/library/rss/groups')).json()).toEqual([]);
 });
@@ -149,7 +161,7 @@ it.skipIf(!realOpml)('imports the supplied Agr Reader export in a temporary D1 d
  const grouped=await (await call('/api/library/rss/groups')).json() as {name:string;count:number}[];
  expect(grouped).toHaveLength(9);
  const [group]=grouped;
- expect((await call('/api/library/rss/groups','DELETE',{name:group.name})).status).toBe(200);
+ expect((await remove({group:group.name})).status).toBe(200);
  expect(await (await call('/api/library/rss/groups')).json() as unknown[]).toHaveLength(8);
- expect(await h.db.prepare("SELECT COUNT(*) n FROM library_content_items WHERE kind='newsletter'").first('n')).toBe(67);
+ expect(await h.db.prepare("SELECT COUNT(*) n FROM library_content_items WHERE kind='newsletter'").first('n')).toBe(37-group.count);
 });

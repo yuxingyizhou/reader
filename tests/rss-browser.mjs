@@ -11,6 +11,7 @@ article.publishedAt=new Date(Date.now()-7*day).toISOString();
 const olderArticle={...article,id:'older-rss-article',title:'45 天前的文章',url:'https://openai.com/index/older/',publishedAt:new Date(Date.now()-45*day).toISOString()};
 const feed={url:'https://openai.com/news/rss.xml',title:'OpenAI News',iconUrl:'https://openai.com/test-avatar.png',description:'The OpenAI blog',siteUrl:'https://openai.com/news/',fetchedAt:new Date().toISOString(),items:[article,olderArticle]};
 const empty={items:[],total:0,pages:1,page:1};
+const categories=new Set();
 let rows=[],blocked=false,calls=0,mark=null,openedAt=null,savedAt=null,rangeDays=30;
 let feishuSettings={enabled:true,time:'13:45',timezone:'Asia/Shanghai',configured:true,nextRunAt:Date.now()+day,revision:1,lastRun:null};
 try{
@@ -32,17 +33,23 @@ try{
   else if(path==='/api/library/rss/settings'){if(r.method()==='PATCH')rangeDays=data.days;value={days:rangeDays};}
   else if(path==='/api/library/rss/opml/preview')value={total:35,valid:35,invalid:0,skipped:0,upgraded:0,groups:data.keepGroups?1:0,sample:[{title:'导入来源 0',category:data.keepGroups?'导入分类':null}]};
   else if(path==='/api/library/rss/opml'){
+   if(data.keepGroups)categories.add('导入分类');
    for(let index=0;index<35;index++)rows.push({
     id:crypto.randomUUID(),kind:'newsletter',title:'导入来源 '+index,
     category:data.keepGroups?'导入分类':null,status:'following',sourceUrl:feed.url,revision:1,tags:[],
    });
    value={added:35,skipped:0,invalid:0};
   }
-  else if(path==='/api/library/rss/groups'){
-   if(r.method()==='DELETE'){rows=rows.map(row=>row.category===data.name?{...row,category:null}:row);value={ok:true};}
+  else if(path==='/api/library/rss/groups')value=[...categories].map(name=>({name,count:rows.filter(row=>row.category===name).length}));
+  else if(path==='/api/library/rss/delete/preview'||path==='/api/library/rss/delete'){
+   const selected=rows.filter(row=>data.selection.group?row.category===data.selection.group:data.selection.ids?.includes(row.id));
+   if(path.endsWith('/preview'))value={token:'test-preview',sources:selected.length,history:mark?1:0,starred:mark?.starred?1:0,published:0,sample:selected.map(row=>row.title).slice(0,5)};
    else{
-    const categories=[...new Set(rows.map(row=>row.category).filter(Boolean))];
-    value=categories.map(name=>({name,count:rows.filter(row=>row.category===name).length}));
+    const removedIds=selected.map(row=>row.id);
+    rows=rows.filter(row=>!removedIds.includes(row.id));
+    if(data.selection.group)categories.delete(data.selection.group);
+    if(removedIds.includes(sourceId)){mark=null;openedAt=null;}
+    value={sources:removedIds.length,history:0,kept:0,removedIds};
    }
   }
   else if(path==='/api/library/rss/feishu'){
@@ -62,7 +69,7 @@ try{
    }
   }
   else if(path==='/api/library/content'){
-   if(r.method()==='POST'){const item={...data,id:sourceId,revision:1,tags:[]};rows.push(item);value=item;}
+   if(r.method()==='POST'){const item={...data,id:sourceId,revision:1,tags:[]};rows.push(item);if(item.category)categories.add(item.category);value=item;}
    else{
     const query=url.searchParams.get('query')||'',category=url.searchParams.get('category');
     const matching=rows.filter(row=>(!category||row.category===category)&&row.title.includes(query));
@@ -71,7 +78,7 @@ try{
    }
   }
   else if(path==='/api/library/content/'+sourceId){
-   if(r.method()==='PATCH'){rows=rows.map(row=>({...row,...data,revision:row.revision+1}));value=rows[0];}
+   if(r.method()==='PATCH'){rows=rows.map(row=>({...row,...data,revision:row.revision+1}));if(rows[0].category)categories.add(rows[0].category);value=rows[0];}
    else if(r.method()==='DELETE'){rows=[];mark=null;openedAt=null;value={ok:true};}
   }
   await route.fulfill({json:value});
@@ -94,6 +101,10 @@ try{
  const reader=page.getByRole('region',{name:'文章预览',exact:true});
  const manager=page.getByRole('dialog',{name:'订阅源管理'});
  const manage=()=>page.getByRole('button',{name:'订阅源管理',exact:true}).click();
+ async function sourceMenu(name){
+  await manager.getByRole('button',{name:/的操作$/}).first().click();
+  await manager.getByRole('menuitem',{name,exact:true}).click();
+ }
  const rangeInput=manager.getByRole('spinbutton',{name:'订阅更新范围（天）'});
  async function saveRange(days){
   await rangeInput.fill(String(days));
@@ -213,17 +224,17 @@ try{
  await expect(page.getByRole('complementary',{name:'订阅源与筛选'})).toBeVisible();
  await page.setViewportSize({width:1440,height:1000});
 
- await manage();await manager.getByRole('button',{name:'编辑名称和分组'}).click();
+ await manage();await sourceMenu('编辑名称和分组');
  await expect(manager.getByLabel('订阅名称')).toHaveValue('我的 OpenAI');
  await manager.getByLabel('订阅名称').fill('OpenAI 新闻');
  await manager.getByLabel('分组',{exact:true}).fill('新闻');await manager.getByRole('button',{name:'保存订阅源'}).click();
  await expect(manager.getByText('新闻 · 订阅中')).toBeVisible();
- await manager.getByRole('button',{name:'暂停',exact:true}).click();await expect(manager.getByRole('button',{name:'恢复',exact:true})).toBeVisible();
+ await sourceMenu('暂停');await expect(manager.getByText('新闻 · 已暂停')).toBeVisible();
  await page.keyboard.press('Escape');const before=calls;
  await page.getByRole('button',{name:/OpenAI 新闻.*已暂停/}).click();
  await expect(page.getByRole('button',{name:'刷新文章'})).toBeDisabled();assert.equal(calls,before);
- blocked=true;await manage();await manager.getByRole('button',{name:'恢复',exact:true}).click();
- await expect(manager.getByRole('button',{name:'暂停',exact:true})).toBeVisible();await page.keyboard.press('Escape');
+ blocked=true;await manage();await sourceMenu('恢复');
+ await expect(manager.getByText('新闻 · 订阅中')).toBeVisible();await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'刷新文章'}).click();
  await expect(pane.getByRole('alert')).toContainText('拒绝');
  await expect(pane.getByRole('alert')).toContainText('OpenAI 新闻');
@@ -234,7 +245,9 @@ try{
  await page.getByRole('button',{name:'订阅管理',exact:true}).click();
  await page.getByRole('button',{name:'收藏',exact:true}).click();
  await expect(pane.getByText('还没有收藏文章。',{exact:true})).toBeVisible();
- await manage();page.once('dialog',dialog=>dialog.accept());await manager.getByRole('button',{name:'取消订阅',exact:true}).click();
+ await manage();await sourceMenu('取消订阅');
+ const unsubscribe=page.getByRole('dialog',{name:'删除订阅',exact:true});
+ await unsubscribe.getByRole('button',{name:'确认删除'}).click();
  await expect(manager.getByText('还没有订阅源。',{exact:true})).toBeVisible();
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'导入 OPML',exact:true}).click();
@@ -249,7 +262,7 @@ try{
  await expect(pages).toContainText('1 / 5');
  const firstSource=manager.getByRole('article').first();
  const sourceName=firstSource.getByText('导入来源 0',{exact:true});
- const sourceActions=firstSource.getByRole('button',{name:'编辑名称和分组'});
+ const sourceActions=firstSource.getByRole('button',{name:'导入来源 0的操作'});
  const desktopName=await sourceName.boundingBox(),desktopActions=await sourceActions.boundingBox();
  assert.ok(desktopActions.x>desktopName.x&&Math.abs((desktopActions.y+desktopActions.height/2)-(desktopName.y+desktopName.height/2))<4,'Keep subscription details and actions on one desktop row');
  await page.setViewportSize({width:390,height:844});
@@ -262,11 +275,14 @@ try{
  await manager.getByRole('searchbox',{name:'搜索订阅源'}).fill('导入来源 34');
  await expect(manager.getByText('导入来源 34',{exact:true})).toBeVisible();
  await manager.getByRole('combobox',{name:'管理分类'}).selectOption('导入分类');
- page.once('dialog',dialog=>dialog.accept());
- await manager.getByRole('button',{name:'删除分类'}).click();
- await expect(manager.getByText('未分组 · 订阅中',{exact:true})).toBeVisible();
- assert.equal(rows.length,35);
- assert.ok(rows.every(row=>row.category===null));
+ await manager.getByRole('button',{name:'删除整个分类'}).click();
+ const deleting=page.getByRole('dialog',{name:'删除整个分类「导入分类」'});
+ await expect(deleting.getByText(/涉及 35 个订阅/)).toBeVisible();
+ await deleting.getByRole('button',{name:'确认删除'}).click();
+ await expect(manager.getByText('没有匹配的订阅源。',{exact:true})).toBeVisible();
+ await manager.getByRole('searchbox',{name:'搜索订阅源'}).fill('');
+ await expect(manager.getByText('还没有订阅源。',{exact:true})).toBeVisible();
+ assert.equal(rows.length,0);
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'书架',exact:true}).click();
  await expect(page.getByRole('heading',{name:'继续阅读',exact:true})).toBeVisible();
@@ -274,6 +290,6 @@ try{
  await expect(page.getByText('原版本在此设备不可用。',{exact:false})).toBeVisible();
  await page.getByRole('button',{name:'查看可用版本'}).click();
  await page.waitForURL(url=>url.pathname.startsWith('/read')&&url.searchParams.get('versions')==='1'&&url.searchParams.get('version')==='a'.repeat(64));
- assert.equal(rows.length,35);assert.deepEqual(errors,[]);
+ assert.equal(rows.length,0);assert.deepEqual(errors,[]);
  console.log('PASS: subscription range and uncapped favorite links, article reader and scrolling, history, grouping, pause/resume, refresh errors, unsubscribe, and bookshelf continue-reading.');
 }finally{await browser.close();}

@@ -7,6 +7,7 @@ export interface Env{
  APP_ORIGIN:string;
  AUTH_SECRET:string;
  JEV_CREDENTIAL_KEY?:string;
+ BOOK_ORGANIZER_HOSTS?:string;
  ADMIN_BOOTSTRAP_SECRET?:string;
  MAIL_ENABLED?:string;
  RESEND_API_KEY?:string;

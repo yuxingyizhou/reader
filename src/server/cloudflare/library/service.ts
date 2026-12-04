@@ -12,7 +12,9 @@ import {overview,profile,profileChange} from './insights';
 import {getDetails,detailsStatement} from './metadata';
 import {contentList,contentChange,contentRow} from './content-items';
 import {rssMarkChange,rssSettingsChange} from './rss-state';
-import {rssImportChange,rssGroupDelete} from './rss-opml';
+import {rssImportChange} from './rss-opml';
+import {confirmRssDelete} from './rss-delete';
+import {applyBookProposal,organizerSettingsChange} from './book-organizer';
 import {publication,previewPublication,publicationChange} from './publications';
 import {annualSnapshot,reserveAnnualSnapshot,annualSnapshotChange,localAnnualReport,reportYear} from './reading-reports';
 export async function libraryRead(db:D1Database,actor:Actor,action:string,args:Record<string,unknown>):Promise<unknown>{registered(actor);
@@ -35,10 +37,24 @@ export async function libraryMutate(db:D1Database,actor:Actor,action:string,id:s
   if(action==='annual.save'&&(v.expectedUserId!==actor.userId||v.expectedSessionId!==actor.sessionId))fail('UNAUTHENTICATED',401);
   const changed=await annualSnapshotChange(db,actor.userId,action,v);if(changed.statement)statements.push(changed.statement);await write(db,statements,base);return changed.result;
  }
+ if(action==='organizer.reserve'){
+  await write(db,[...statements,await rateStatement(db,`book-organizer:${actor.userId}`,30,now)],base);
+  return {ok:true};
+ }
+ if((action==='organizer.settings'||action==='organizer.apply')&&env){
+  const change=action==='organizer.settings'?await organizerSettingsChange(env,actor.userId,v):await applyBookProposal(env,actor.userId,v,now);
+  if(change.statements.length)await write(db,[...statements,await rateStatement(db,`library-write:${actor.userId}`,120,now),...change.statements],base);
+  return change.result;
+ }
+ if(action==='rss.delete'){
+  const change=await confirmRssDelete(db,actor.userId,v);
+  if(change.statements.length)await write(db,[...statements,await rateStatement(db,`library-write:${actor.userId}`,120,now),...change.statements],base);
+  return change.result;
+ }
  let receiptId:string|null=null,payload:string|null=null;
  if(action==='content.create'){receiptId=text(v.requestId,100,false)!;payload=canonical(v);const receipt=await one<{payload:string;result:string}>(db,'SELECT payload,result FROM library_receipts WHERE owner_id=? AND request_id=?',[actor.userId,receiptId]);if(receipt){if(receipt.payload!==payload)fail('SEQ_CONFLICT',409);return JSON.parse(receipt.result);}}
  const changed=action==='rss.settings'?rssSettingsChange(actor.userId,v):
-  action==='rss.import'?await rssImportChange(db,actor.userId,v,now):action==='rss.group.delete'?rssGroupDelete(actor.userId,v):
+  action==='rss.import'?await rssImportChange(db,actor.userId,v,now):
   action==='rss.mark'?await rssMarkChange(db,actor,id,v,now):action.startsWith('jev.')&&env?await jevChange(env,actor,action,v):action==='details'?await detailsStatement(db,actor,id,v,now):action.startsWith('content.')?await contentChange(db,actor,action,id,v,now):action==='profile'?await profileChange(db,actor,v):action.startsWith('publication.')?await publicationChange(db,actor,action,v,now):null;
  if(!changed)fail('NOT_FOUND',404);statements.push(await rateStatement(db,`library-write:${actor.userId}`,120,now),changed.statement);
  if('avatarStatement' in changed)statements.push(changed.avatarStatement);

@@ -3,7 +3,6 @@ import type {RssImportPreview} from '../../../lib/library/rss';
 import {read,statement} from '../db';
 import {fail} from '../errors';
 import {feedUrl} from './rss';
-import {text} from './validation';
 
 export const OPML_FILE_LIMIT=1024*1024;
 const MAX_OUTLINES=12_000;
@@ -97,15 +96,8 @@ export async function rssImportChange(db:D1Database,owner:string,input:Record<st
 }
 export function rssGroups(db:D1Database,owner:string){
  return read<{name:string;count:number}>(db,statement(
-  "SELECT category AS name,COUNT(*) AS count FROM library_content_items WHERE owner_id=? AND kind='newsletter' AND category IS NOT NULL AND category<>'' GROUP BY category ORDER BY category",owner
+  `SELECT g.name,COUNT(c.id) AS count FROM library_rss_groups g
+   LEFT JOIN library_content_items c ON c.owner_id=g.owner_id AND c.kind='newsletter' AND c.category=g.name
+   WHERE g.owner_id=? GROUP BY g.name ORDER BY g.name`,owner
  ));
-}
-export function rssGroupDelete(owner:string,input:Record<string,unknown>){
- const group=text(input.name,80,false)!;
- return {
-  result:{ok:true},
-  statement:statement(
-   "UPDATE library_content_items SET category=NULL,revision=revision+1 WHERE owner_id=? AND kind='newsletter' AND category=?",owner,group
-  ),
- };
 }

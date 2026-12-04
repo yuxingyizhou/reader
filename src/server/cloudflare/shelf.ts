@@ -21,6 +21,11 @@ export async function executeShelf(db:D1Database,actor:Actor,input:ApiRequest,no
   const hidden=input.method==='my_removed_shelf'?1:0,query=String(a.p_query??'').trim().toLowerCase(),status=a.p_status??'all',sort=a.p_sort??'added';
   if(Array.from(query).length>120||!['all','want','reading','read'].includes(String(status))||!['added','readAt','title','author'].includes(String(sort))||a.p_page!==undefined&&(!Number.isInteger(a.p_page)||Number(a.p_page)<1))fail('INVALID_INPUT');
   const filters=['e.user_id=?','e.hidden=?',"instr(lower(json_extract(e.metadata,'$.title')||' '||json_extract(e.metadata,'$.author')||' '||COALESCE(json_extract(e.metadata,'$.isbn'),'')),?)>0"],params:unknown[]=[actor.userId,hidden,query];if(status!=='all'){filters.push('e.status=?');params.push(status);}
+  if(!hidden&&a.p_missing!==undefined){
+   if(a.p_missing==='intro')filters.push("trim(COALESCE(json_extract(e.metadata,'$.intro'),''))=''");
+   else if(a.p_missing==='tags')filters.push("NOT EXISTS(SELECT 1 FROM library_entry_details d WHERE d.entry_id=e.id AND d.owner_id=e.user_id AND json_array_length(d.tags_json)>0)");
+   else fail('INVALID_INPUT');
+  }
   const total=(await one<{n:number}>(db,`SELECT COUNT(*) n FROM shelf_entries e WHERE ${filters.join(' AND ')}`,params))!.n,pages=Math.max(1,Math.ceil(total/24)),page=Math.min(pages,Number(a.p_page)||1);
   const counts=(await one<{all:number;want:number;reading:number;read:number}>(db,"SELECT COUNT(*) AS 'all',COALESCE(SUM(status='want'),0) want,COALESCE(SUM(status='reading'),0) reading,COALESCE(SUM(status='read'),0) read FROM shelf_entries WHERE user_id=? AND hidden=?",[actor.userId,hidden]))!;
   const ordering:Record<string,string>={added:'e.added_at DESC,e.id DESC',readAt:'MAX(COALESCE(last_read,0),COALESCE(e.external_read_at,0)) DESC,e.id',title:"json_extract(e.metadata,'$.title'),e.id",author:"json_extract(e.metadata,'$.author'),e.id"};
