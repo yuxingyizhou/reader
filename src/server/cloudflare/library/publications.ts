@@ -3,6 +3,7 @@ import type {Actor} from '../protocol';
 import type {LibraryBook,LibraryContentItem,LibraryExhibition,LibraryPublication,PublicationScope,PublicationSelection,PublicLibrary,PublicField,PublicLibraryBook,PublicLibraryContent} from '../../../lib/library/models';
 import {one,read,statement} from '../db';
 import {fail} from '../errors';
+import {omitRestrictedIntroductions} from './book-organizer-rights';
 import {overview,profile} from './insights';
 import {contentRow,ownContent} from './content-items';
 import {record,keys,revision,text} from './validation';
@@ -78,7 +79,7 @@ function publicContent(item:LibraryContentItem,fields:PublicField[]):PublicLibra
 
 export async function previewPublication(db:D1Database,actor:Actor,input:unknown):Promise<PublicLibrary>{
  const config=selection(input),all=await overview(db,actor),byId=new Map(all.books.map(book=>[book.id,book]));
- const books=config.entryIds.map(id=>{const book=byId.get(id);if(!book)fail('FORBIDDEN',403);return publicBook(book,config.fields);});
+ const books=await omitRestrictedIntroductions(db,actor.userId,config.entryIds.map(id=>{const book=byId.get(id);if(!book)fail('FORBIDDEN',403);return publicBook(book,config.fields);}),config.entryIds);
  const content:PublicLibraryContent[]=[];
  for(const id of config.contentIds)content.push(publicContent(await ownContent(db,actor,id),config.fields));
  const display=config.includeProfile?await profile(db,actor):undefined;
@@ -97,7 +98,7 @@ async function scopedPublication(db:D1Database,actor:Actor,config:PublicationSco
  selection.entryIds=library.books.map(book=>book.id);
  selection.contentIds=rows.map(row=>String(row.id));
  if(display.displayTitle||display.bio||display.links.length||display.avatar)snapshot.profile=publicProfile(display);
- snapshot.books=library.books.map(book=>publicBook(book,fields));
+ snapshot.books=await omitRestrictedIntroductions(db,actor.userId,library.books.map(book=>publicBook(book,fields)),selection.entryIds);
  snapshot.content=rows.map(row=>publicContent(contentRow(row),fields));
  if(config.reading){
   snapshot.reading={
@@ -171,11 +172,12 @@ export function sanitizePublicLibrary(value:unknown,includeReading=false,include
  return {version:1,...(profile?{profile}:{}),books,content,...(reading?{reading}:{})};
 }
 export async function publicLibrary(db:D1Database,slug:string):Promise<PublicLibrary>{
- const row=await one<{snapshot_json:string;selection_json:string;revision:number;recommendation_enabled:number}>(db,
-  'SELECT p.snapshot_json,p.selection_json,p.revision,COALESCE(j.enabled=1 AND j.public_enabled=1 AND j.credential IS NOT NULL,0) recommendation_enabled FROM library_publications p JOIN user u ON u.id=p.owner_id LEFT JOIN library_jev_settings j ON j.owner_id=p.owner_id WHERE p.slug=? AND p.enabled=1 AND COALESCE(u.banned,0)=0',[slug]);
+ const row=await one<{owner_id:string;snapshot_json:string;selection_json:string;revision:number;recommendation_enabled:number}>(db,
+  'SELECT p.owner_id,p.snapshot_json,p.selection_json,p.revision,COALESCE(j.enabled=1 AND j.public_enabled=1 AND j.credential IS NOT NULL,0) recommendation_enabled FROM library_publications p JOIN user u ON u.id=p.owner_id LEFT JOIN library_jev_settings j ON j.owner_id=p.owner_id WHERE p.slug=? AND p.enabled=1 AND COALESCE(u.banned,0)=0',[slug]);
  if(!row)fail('NOT_FOUND',404);
  const config=selection(JSON.parse(row.selection_json),true);
  const result=sanitizePublicLibrary(JSON.parse(row.snapshot_json),config.scope?.reading===true,!config.scope&&config.fields.includes('rating'));
+ result.books=await omitRestrictedIntroductions(db,row.owner_id,result.books,config.entryIds);
  const ids=new Map<string,string>();
  const encoder=new TextEncoder();
  const books=await Promise.all(result.books.map(async(book,index)=>{

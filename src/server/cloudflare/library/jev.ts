@@ -8,6 +8,7 @@ import {fail} from '../errors';
 import {record,keys,revision,text} from './validation';
 import {encryptJevKey,decryptJevKey,encryptionReady} from './jev-crypto';
 import {overview} from './insights';
+import {omitRestrictedIntroductions} from './book-organizer-rights';
 import {sanitizePublicLibrary} from './publications';
 import {recommendWithJev} from './jev-provider';
 export interface JevRow {credential:string|null;enabled:number;public_enabled:number;model:string;daily_limit:number;revision:number}
@@ -19,8 +20,20 @@ export async function jevChange(env:Env,actor:Actor,action:string,input:unknown)
  const result={configured:!!credential,enabled,publicEnabled,model,dailyLimit,usedToday:(await jevSettings(env,actor.userId)).usedToday,encryptionReady:encryptionReady(env),revision:(old?.revision||0)+1};return {result,statement:statement('INSERT INTO library_jev_settings(owner_id,credential,enabled,public_enabled,model,daily_limit,revision) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner_id) DO UPDATE SET credential=excluded.credential,enabled=excluded.enabled,public_enabled=excluded.public_enabled,model=excluded.model,daily_limit=excluded.daily_limit,revision=excluded.revision',actor.userId,credential,enabled?1:0,publicEnabled?1:0,model,dailyLimit,result.revision)};
 }
 export async function reserveJev(env:Env,actor:Actor|null,slug:string|null,input:unknown,now:number){const v=record(input);keys(v,['query']);const query=text(v.query,500,false)!;let owner=actor?.userId||'',publicationRevision:number|null=null,candidates:{id:string;title:string;author:string;intro?:string|null;category?:string|null;tags?:string[];publicationYear?:number|null;isbn?:string|null}[]=[];
- if(slug){const p=await one<{owner_id:string;revision:number;snapshot_json:string}>(env.DB,'SELECT p.owner_id,p.revision,p.snapshot_json FROM library_publications p JOIN user u ON u.id=p.owner_id WHERE p.slug=? AND p.enabled=1 AND COALESCE(u.banned,0)=0',[slug]);if(!p)fail('NOT_FOUND',404);owner=p.owner_id;publicationRevision=p.revision;candidates=sanitizePublicLibrary(JSON.parse(p.snapshot_json)).books.slice(0,500).map((b,index)=>({id:String(index),title:b.title,author:b.author,intro:b.intro,category:b.category,tags:b.tags,publicationYear:b.publicationYear,isbn:b.isbn}));}
- else{if(!actor)fail('UNAUTHENTICATED',401);candidates=(await overview(env.DB,actor)).books.slice(0,500).map(b=>({id:b.id,title:b.title,author:b.author,intro:b.intro,category:b.details.category,tags:b.details.tags,publicationYear:b.details.publicationYear,isbn:b.isbn}));}
+ if(slug){
+  const p=await one<{owner_id:string;revision:number;snapshot_json:string;selection_json:string}>(env.DB,
+   'SELECT p.owner_id,p.revision,p.snapshot_json,p.selection_json FROM library_publications p JOIN user u ON u.id=p.owner_id WHERE p.slug=? AND p.enabled=1 AND COALESCE(u.banned,0)=0',[slug]);
+  if(!p)fail('NOT_FOUND',404);
+  owner=p.owner_id;publicationRevision=p.revision;
+  const books=sanitizePublicLibrary(JSON.parse(p.snapshot_json)).books.slice(0,500);
+  candidates=(await omitRestrictedIntroductions(env.DB,owner,books,JSON.parse(p.selection_json).entryIds||[],'model'))
+   .map((b,index)=>({id:String(index),title:b.title,author:b.author,intro:b.intro,category:b.category,tags:b.tags,publicationYear:b.publicationYear,isbn:b.isbn}));
+ }else{
+  if(!actor)fail('UNAUTHENTICATED',401);
+  const books=(await overview(env.DB,actor)).books.slice(0,500);
+  candidates=(await omitRestrictedIntroductions(env.DB,owner,books,books.map(book=>book.id),'model'))
+   .map(b=>({id:b.id,title:b.title,author:b.author,intro:b.intro,category:b.details.category,tags:b.details.tags,publicationYear:b.details.publicationYear,isbn:b.isbn}));
+ }
  const config=await jevRow(env.DB,owner);if(!config?.credential||!config.enabled||(slug&&!config.public_enabled))fail('SEMANTIC_SEARCH_UNCONFIGURED',503);
  const usage=await one<{used:number}>(env.DB,'SELECT used FROM library_jev_usage WHERE owner_id=? AND day=?',[owner,day(now)]);if((usage?.used||0)>=config.daily_limit)fail('JEV_DAILY_LIMIT',429);
  const auth=actor?[statement('INSERT INTO library_write_auth(owner_id,session_id,checked_at) VALUES(?,?,?)',actor.userId,actor.sessionId,now),statement('DELETE FROM library_write_auth WHERE owner_id=? AND session_id=?',actor.userId,actor.sessionId)]:[];

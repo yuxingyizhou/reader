@@ -6,6 +6,8 @@ import {OPML_FILE_LIMIT,planRssImport,rssGroups} from './rss-opml';
 import {record} from './validation';
 import {previewRssDelete} from './rss-delete';
 import {generateBookProposal,organizerSettings,testOrganizer} from './book-organizer';
+import {fieldLocks} from './book-organizer-write';
+import {organizerActivity,organizerBooks,organizerReceipt,previewOrganizerBatch} from './book-organizer-jobs';
 import {rssMarks,rssSaved,rssSavedArticle,rssSettings} from './rss-state';
 import type {Env} from '../env';
 import {authRuntime,coordinator} from '../auth';
@@ -54,12 +56,18 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  if(path.startsWith('/api/library/organizer/')){
   const action=path.slice('/api/library/organizer/'.length);
   const method=request.method;
-  if(action==='settings'&&method==='GET')return json(await organizerSettings(env,actor.userId));
+  if(action==='settings'&&method==='GET')return json(await organizerSettings(env,actor));
   const session=new Request(request.url,{headers:request.headers});
   if(action==='settings'&&method==='PATCH')return json(await coordinator(env).libraryAction(session,'organizer.settings','',await body(request,100000)));
-  if(action==='apply'&&method==='POST')return json(await coordinator(env).libraryAction(session,'organizer.apply','',await body(request,20000)));
+  if(action==='activity'&&method==='GET')return json(await organizerActivity(env.DB,actor.userId));
+  if(action==='books'&&method==='GET')return json(await organizerBooks(env.DB,actor.userId,u.searchParams.get('q')||'',Number(u.searchParams.get('page')||1)));
+  if(action==='receipt'&&method==='GET')return json(await organizerReceipt(env.DB,actor.userId,u.searchParams.get('id')||''));
+  if(action==='locks'&&method==='GET')return json({locked:await fieldLocks(env.DB,actor.userId,u.searchParams.get('entryId')||'')});
+  if(action==='batch-preview'&&method==='POST')return json(await previewOrganizerBatch(env.DB,actor.userId,record(await body(request,8000))));
+  if(['apply','queue','undo','withdraw','locks','pilot'].includes(action)&&method==='POST')
+   return json(await coordinator(env).libraryAction(session,'organizer.'+action,'',await body(request,95000)));
   if((action==='test'||action==='generate')&&method==='POST'){
-   const input=record(await body(request,4096));
+   const input=record(await body(request,18000));
    await coordinator(env).libraryAction(session,'organizer.reserve','',{});
    if(action==='test')return json(await testOrganizer(env,actor.userId));
    return json(await generateBookProposal(env,actor.userId,input));

@@ -7,11 +7,13 @@ import {json,errorResponse} from '../../src/server/cloudflare/errors';
 import type {ApiRequest} from '../../src/server/cloudflare/protocol';
 import {route} from '../../src/server/cloudflare/router';
 import {drainReaderFiles} from '../../src/server/cloudflare/reader-files';
+import {processOrganizerJobs} from '../../src/server/cloudflare/library/book-organizer-jobs';
 import {runFeishuDaily} from '../../src/server/cloudflare/library/rss-feishu';
 export default {async fetch(request:Request,env:Env){
  const path=new URL(request.url).pathname;
  try{
   // Only this test worker exposes reservation controls; the production dispatcher does not.
+  if(path==='/__test/organizer-cron')return json(await processOrganizerJobs(env));
   if(path==='/__test/feishu-cron'){await runFeishuDaily(env);return json(true);}
   if(path==='/__test/reader-drain-race'){
    const a=await body<{id:string;key:string}>(request),bucket=env.READER_FILES!;

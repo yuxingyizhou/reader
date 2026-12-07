@@ -1,5 +1,5 @@
-export type OrganizerProvider='compatible'|'deepseek';
-export type OrganizerTerm={id:string;kind:'topic'|'genre';label:string;definition:string};
+import type {OrganizerTerm} from '../../../lib/library/book-organizer';
+export type {OrganizerProvider,OrganizerTerm} from '../../../lib/library/book-organizer';
 type Message={role:'system'|'user';content:string};
 export const DEEPSEEK_BASE='https://api.deepseek.com';
 export const connectionPrompt:Message[]=[{role:'user',content:'Reply with OK.'}];
@@ -54,15 +54,15 @@ export async function organizerChat(endpoint:string,key:string,model:string,mess
  }
 }
 
-export function organizerChoice(raw:string,evidence:string|null,vocabulary:OrganizerTerm[]){
+export function organizerChoice(raw:string,vocabulary:OrganizerTerm[]){
  let parsed:unknown;
  try{parsed=JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/gi,''));}catch{throw Error('ORGANIZER_OUTPUT');}
  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('ORGANIZER_OUTPUT');
  const value=parsed as Record<string,unknown>;
- if(Object.keys(value).some(key=>key!=='useExcerpt'&&key!=='tagIds')||typeof value.useExcerpt!=='boolean'||
-    !Array.isArray(value.tagIds)||(value.useExcerpt&&!evidence))throw Error('ORGANIZER_OUTPUT');
- const allowed=new Set(vocabulary.map(term=>term.id));
- const tagIds=[...new Set(value.tagIds)];
- if(tagIds.length>20||tagIds.some(id=>typeof id!=='string'||!allowed.has(id)))throw Error('ORGANIZER_OUTPUT');
- return {intro:value.useExcerpt?evidence:null,tagIds:tagIds as string[]};
+ if(Object.keys(value).some(key=>key!=='categoryId'&&key!=='tagIds')||!Array.isArray(value.tagIds)||value.tagIds.length>3||
+  new Set(value.tagIds).size!==value.tagIds.length)throw Error('ORGANIZER_OUTPUT');
+ const terms=new Map(vocabulary.map(term=>[term.id,term]));
+ if(value.categoryId!==null&&(typeof value.categoryId!=='string'||terms.get(value.categoryId)?.kind!=='category'))throw Error('ORGANIZER_OUTPUT');
+ if(value.tagIds.some(id=>typeof id!=='string'||!terms.has(id)||terms.get(id)?.kind==='category'))throw Error('ORGANIZER_OUTPUT');
+ return {categoryId:value.categoryId as string|null,tagIds:value.tagIds as string[]};
 }

@@ -11,3 +11,21 @@
 .organizer-compare p{white-space:pre-wrap;margin:0}
 .organizer-book label:has(input[type=checkbox]){display:flex;gap:8px;align-items:center;min-height:44px}
 @media(max-width:620px){.organizer-compare{grid-template-columns:1fr}}
+
+.organizer-tabs{margin-block-end:16px}
+.organizer-panel{display:grid;gap:12px}
+.organizer-panel h3,.organizer-panel p{margin-block:0}
+.organizer-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px 18px}
+.organizer-controls .field{margin:0}
+.organizer-options{display:grid;gap:8px;border:1px solid var(--color-border);padding:12px}
+.organizer-list{list-style:none;margin:0;padding:0}
+.organizer-list li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 0;border-block-start:1px solid var(--color-border)}
+.organizer-list li>span{flex:1 1 180px;min-inline-size:0;overflow-wrap:anywhere}
+.organizer-list small{display:block}
+.organizer-scroll{max-block-size:min(32vh,380px);overflow-y:auto}
+.organizer-scroll:empty{display:none}
+.organizer-sample-evidence{flex-basis:100%;min-inline-size:0;overflow-wrap:anywhere}
+.organizer-dialog summary{cursor:pointer;padding-block:8px}
+.organizer-dialog input[type=checkbox]{accent-color:var(--color-focus)}
+.organizer-compare p{overflow-wrap:anywhere}
+@media(max-width:620px){.organizer-tabs{display:grid;grid-template-columns:1fr 1fr}.organizer-controls{grid-template-columns:1fr}}

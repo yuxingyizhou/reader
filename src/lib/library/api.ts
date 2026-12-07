@@ -1,5 +1,5 @@
 import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,PublicationScope,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
-import type {OrganizerSettings,OrganizerSettingsPatch,OrganizerProposal,OrganizerAcceptance} from './book-organizer';
+import type {OrganizerSettings,OrganizerSettingsPatch,OrganizerProposal,OrganizerAcceptance,OrganizerPreviewInput,OrganizerFields,OrganizerField,OrganizerActivity,OrganizerBookSummary,OrganizerBatch,OrganizerPilotDecision,OrganizerPilotResult,OrganizerReceipt} from './book-organizer';
 import type {FeedArticle,RssFeed,RssMark,RssSettings,SavedRssArticle,RssFeishuSettings,RssFeishuPatch,RssImportPreview,RssImportResult,RssDeleteSelection,RssDeletePreview,RssDeleteResult} from './rss';
 export class LibraryApiError extends Error{
  constructor(code:string,public providerCode?:number|null,public providerStatus?:number){super(code);}
@@ -48,8 +48,19 @@ export const libraryApi={
  organizerSettings:(signal?:AbortSignal)=>request<OrganizerSettings>('organizer/settings','GET',undefined,signal),
  updateOrganizer:(patch:OrganizerSettingsPatch)=>request<OrganizerSettings>('organizer/settings','PATCH',patch),
  testOrganizer:()=>request<{ok:true}>('organizer/test','POST',{}),
- generateBookProposal:(entryId:string,language?:string,editionId?:string)=>request<OrganizerProposal>('organizer/generate','POST',{entryId,language,editionId}),
- applyBookProposal:(token:string,intro:boolean,tags:boolean)=>request<OrganizerAcceptance>('organizer/apply','POST',{token,intro,tags}),
+ generateBookProposal:(input:OrganizerPreviewInput)=>request<OrganizerProposal>('organizer/generate','POST',input),
+ applyBookProposal:(token:string,fields:OrganizerFields)=>request<OrganizerAcceptance>('organizer/apply','POST',{token,...fields}),
+ organizerActivity:(signal?:AbortSignal)=>request<OrganizerActivity>('organizer/activity','GET',undefined,signal),
+ organizerReceipt:(id:string)=>request<OrganizerReceipt>('organizer/receipt?id='+encodeURIComponent(id)),
+ organizerBooks:(q:string,page:number,signal?:AbortSignal)=>request<{rows:OrganizerBookSummary[];total:number}>(
+  'organizer/books?'+new URLSearchParams({q,page:String(page)}),'GET',undefined,signal),
+ organizerBatchPreview:(input:OrganizerBatch,signal?:AbortSignal)=>request<{total:number;cacheOnly:boolean;examples:OrganizerBookSummary[]}>('organizer/batch-preview','POST',input,signal),
+ organizerEnqueue:(input:OrganizerBatch)=>request<{total:number;cacheOnly:boolean}>('organizer/queue','POST',input),
+ organizerWithdraw:(id:string,url:string)=>request<{withdrawn:boolean}>('organizer/withdraw','POST',{id,url}),
+ organizerUndo:(id:string)=>request<{restored:number;publicRestored:number}>('organizer/undo','POST',{id}),
+ organizerLocks:(entryId:string)=>request<{locked:OrganizerField[]}>('organizer/locks?entryId='+encodeURIComponent(entryId)),
+ updateOrganizerLocks:(entryId:string,locked:OrganizerField[])=>request<{locked:OrganizerField[]}>('organizer/locks','POST',{entryId,locked}),
+ organizerPilot:(samples:OrganizerPilotDecision[])=>request<OrganizerPilotResult>('organizer/pilot','POST',{samples}),
  capabilities:()=>request<{semanticSearch:{enabled:boolean;mode:'live'|'unconfigured'}}>('capabilities'),
  search:(query:string,signal?:AbortSignal)=>request<JevSearchResult>('search','POST',{query},signal),
  export:()=>request<{version:1;books:LibraryOverview['books'];content:LibraryContentItem[];profile:LibraryProfile}>('export'),

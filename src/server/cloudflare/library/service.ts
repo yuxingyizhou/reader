@@ -14,7 +14,9 @@ import {contentList,contentChange,contentRow} from './content-items';
 import {rssMarkChange,rssSettingsChange} from './rss-state';
 import {rssImportChange} from './rss-opml';
 import {confirmRssDelete} from './rss-delete';
-import {applyBookProposal,organizerSettingsChange} from './book-organizer';
+import {organizerSettingsChange,verifyOrganizerPilot} from './book-organizer';
+import {applyBookProposal,setOrganizerLocks,undoOrganizerWrite,withdrawOrganizerSource} from './book-organizer-write';
+import {enqueueOrganizerBatch} from './book-organizer-jobs';
 import {publication,previewPublication,publicationChange} from './publications';
 import {annualSnapshot,reserveAnnualSnapshot,annualSnapshotChange,localAnnualReport,reportYear} from './reading-reports';
 export async function libraryRead(db:D1Database,actor:Actor,action:string,args:Record<string,unknown>):Promise<unknown>{registered(actor);
@@ -38,11 +40,18 @@ export async function libraryMutate(db:D1Database,actor:Actor,action:string,id:s
   const changed=await annualSnapshotChange(db,actor.userId,action,v);if(changed.statement)statements.push(changed.statement);await write(db,statements,base);return changed.result;
  }
  if(action==='organizer.reserve'){
-  await write(db,[...statements,await rateStatement(db,`book-organizer:${actor.userId}`,30,now)],base);
+  await write(db,[...statements,await rateStatement(db,`book-organizer:${actor.userId}`,40,now)],base);
   return {ok:true};
  }
- if((action==='organizer.settings'||action==='organizer.apply')&&env){
-  const change=action==='organizer.settings'?await organizerSettingsChange(env,actor.userId,v):await applyBookProposal(env,actor.userId,v,now);
+ if(action.startsWith('organizer.')&&env){
+  const change=action==='organizer.settings'?await organizerSettingsChange(env,actor,v):
+   action==='organizer.apply'?await applyBookProposal(env,actor,v,now):
+   action==='organizer.queue'?await enqueueOrganizerBatch(db,actor.userId,v,now):
+   action==='organizer.withdraw'?await withdrawOrganizerSource(db,actor.userId,v,now):
+   action==='organizer.undo'?await undoOrganizerWrite(db,actor.userId,v,now):
+   action==='organizer.locks'?await setOrganizerLocks(db,actor.userId,v):
+   action==='organizer.pilot'?await verifyOrganizerPilot(env,actor.userId,v,now):null;
+  if(!change)fail('NOT_FOUND',404);
   if(change.statements.length)await write(db,[...statements,await rateStatement(db,`library-write:${actor.userId}`,120,now),...change.statements],base);
   return change.result;
  }

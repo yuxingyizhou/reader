@@ -35,15 +35,17 @@ test('compatible endpoints must be HTTPS, exact-host allowlisted and free of emb
  }
 });
 
-test('model suggestions can only choose reviewed stable IDs and an existing excerpt',async()=>{
+test('model output is limited to one approved main category and three distinct themes',async()=>{
  const {organizerChoice}=await provider();
- const evidence='This edition describes an English-language history of the city.';
- const vocabulary=[{id:'topic-history',kind:'topic',label:'历史',definition:'以历史叙事为主'}];
- assert.deepEqual(organizerChoice('{"useExcerpt":true,"tagIds":["topic-history","topic-history"]}',evidence,vocabulary),
-  {intro:evidence,tagIds:['topic-history']});
- assert.deepEqual(organizerChoice('{"useExcerpt":false,"tagIds":[]}',null,vocabulary),{intro:null,tagIds:[]});
- for(const bad of ['{"intro":"made up","useExcerpt":true,"tagIds":[]}', '{"useExcerpt":true,"tagIds":["unknown"]}']){
-  assert.throws(()=>organizerChoice(bad,evidence,vocabulary),/ORGANIZER_OUTPUT/);
- }
- assert.throws(()=>organizerChoice('{"useExcerpt":true,"tagIds":[]}',null,vocabulary),/ORGANIZER_OUTPUT/);
+ const vocabulary=[{id:'category-history',kind:'category',label:'历史与传记',definition:'以历史叙事为主'},
+  ...['theme-a','theme-b','theme-c','theme-d'].map(id=>({id,kind:'topic',label:id,definition:id}))];
+ assert.deepEqual(organizerChoice('{"categoryId":"category-history","tagIds":["theme-a","theme-b","theme-c"]}',vocabulary),
+  {categoryId:'category-history',tagIds:['theme-a','theme-b','theme-c']});
+ assert.deepEqual(organizerChoice('{"categoryId":null,"tagIds":[]}',vocabulary),{categoryId:null,tagIds:[]});
+ for(const value of [
+  {categoryId:null,tagIds:['theme-a','theme-b','theme-c','theme-d']},
+  {categoryId:'theme-a',tagIds:[]},{categoryId:null,tagIds:['category-history']},
+  {categoryId:null,tagIds:['theme-a','theme-a']},{categoryId:null,tagIds:['made-up']},
+  {categoryId:null,tagIds:[],intro:'made up'}
+ ])assert.throws(()=>organizerChoice(JSON.stringify(value),vocabulary),/ORGANIZER_OUTPUT/);
 });
