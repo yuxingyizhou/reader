@@ -362,6 +362,8 @@ function SourceManager({onClose,onChanged,onRangeSaved,onRemoved}:{onClose:()=>v
  const [deletion,setDeletion]=useState<{selection:RssDeleteSelection;preview:RssDeletePreview;requestId:string}|null>(null);
  const [keep,setKeep]=useState<boolean|null>(null),[notice,setNotice]=useState('');
  const selectButton=useRef<HTMLButtonElement>(null),deleteOpener=useRef<HTMLElement|null>(null);
+ const sourceList=useRef<HTMLDivElement>(null);
+ useEffect(()=>{if(sourceList.current)sourceList.current.scrollTop=0;},[search,category]);
  const [loading,setLoading]=useState(true),[listError,setListError]=useState(''),[groupError,setGroupError]=useState('');
  const [savedDays,setSavedDays]=useState<number|null>(null),[days,setDays]=useState(''),[rangeError,setRangeError]=useState(''),[rangeRequest,setRangeRequest]=useState(0);
  useEffect(()=>{
@@ -491,21 +493,23 @@ function SourceManager({onClose,onChanged,onRangeSaved,onRemoved}:{onClose:()=>v
   {loading&&<p role="status">正在读取订阅源…</p>}
   {!loading&&!listError&&sources?.length===0&&<p>{search||category?'没有匹配的订阅源。':'还没有订阅源。'}</p>}
   {error&&<p role="alert">{error}</p>}
-  {!loading&&!listError&&sources?.map(item=><article key={item.id} className={styles.manageRow}>
+  {!listError&&!!sources?.length&&<div ref={sourceList} className={styles.manageList} role="region" aria-label="订阅源列表" tabIndex={0} aria-busy={loading}>
+  {sources.map(item=><article key={item.id} className={styles.manageRow}>
    <div className={styles.manageIdentity}>
-    {selecting?<label><input type="checkbox" checked={all||checked.includes(item.id)} disabled={busy||all} onChange={event=>setChecked(previous=>event.target.checked?[...previous,item.id]:previous.filter(id=>id!==item.id))}/> {item.title}</label>:<strong>{item.title}</strong>}
+    {selecting?<label><input type="checkbox" checked={all||checked.includes(item.id)} disabled={busy||loading||all} onChange={event=>setChecked(previous=>event.target.checked?[...previous,item.id]:previous.filter(id=>id!==item.id))}/> {item.title}</label>:<strong>{item.title}</strong>}
     <p className={styles.meta}>{item.category||'未分组'} · {item.status==='paused'?'已暂停':'订阅中'}</p>
    </div>
    {editing?.id===item.id?<form onSubmit={event=>{event.preventDefault();void update(item,'group');}}>
-    <label className="field">订阅名称<input value={name} maxLength={300} disabled={busy} onChange={event=>setName(event.target.value)}/></label>
-    <label className="field">分组<input value={group} maxLength={80} disabled={busy} onChange={event=>setGroup(event.target.value)} placeholder="留空为未分组"/></label>
-    <div className={styles.actions}><button className="button primary" disabled={busy}>保存订阅源</button><button type="button" disabled={busy} onClick={()=>setEditing(null)}>取消</button></div>
-   </form>:!selecting&&<div className={`${styles.actions} ${styles.manageActions}`}><OverflowMenu label={`${item.title}的操作`} items={[
+    <label className="field">订阅名称<input value={name} maxLength={300} disabled={busy||loading} onChange={event=>setName(event.target.value)}/></label>
+    <label className="field">分组<input value={group} maxLength={80} disabled={busy||loading} onChange={event=>setGroup(event.target.value)} placeholder="留空为未分组"/></label>
+    <div className={styles.actions}><button className="button primary" disabled={busy||loading}>保存订阅源</button><button type="button" disabled={busy||loading} onClick={()=>setEditing(null)}>取消</button></div>
+   </form>:!selecting&&<div className={`${styles.actions} ${styles.manageActions}`}><OverflowMenu scrollBoundary={sourceList} label={`${item.title}的操作`} items={[
     {label:'编辑名称和分组',disabled:busy,action:()=>{setName(item.title);setGroup(item.category||'');setEditing(item);}},
     {label:item.status==='paused'?'恢复':'暂停',disabled:busy,action:()=>void update(item,'toggle')},
     {label:'取消订阅',disabled:busy,danger:true,action:()=>void preview({ids:[item.id]})}
    ]}/></div>}
   </article>)}
+  </div>}
 
  </Dialog>;
 }

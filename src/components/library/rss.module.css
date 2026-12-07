@@ -77,6 +77,9 @@
  .feishuFields{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr)}
  .feishuFooter .actions{gap:8px}
 }
+.manageList{max-block-size:min(40dvh,27rem);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;margin-top:12px;padding-inline:4px;border-block:1px solid var(--color-border)}
+.manageList:focus-visible{outline:2px solid var(--color-focus);outline-offset:-2px}
+.manageList :global(.overflow-popover){box-sizing:border-box}
 .manageRow{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 20px;padding:10px 0;border-bottom:1px solid var(--color-border)}
 .manageIdentity{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:3px 14px;overflow-wrap:anywhere}
 .manageIdentity p{margin:0}
@@ -86,6 +89,7 @@
 @media(max-width:620px){
  .manageRow{grid-template-columns:minmax(0,1fr)}
  .manageActions{justify-content:flex-start}
+ .manageList :global(.overflow-popover){left:0;right:auto;}
 }
 .manageFilters{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding-top:14px}
 .manageFilters input{flex:1 1 220px;width:auto;min-width:0}

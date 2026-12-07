@@ -272,6 +272,8 @@ try{
  await page.setViewportSize({width:1440,height:1000});
  await manage();
  await expect(manager.getByRole('article')).toHaveCount(35);
+ const sourceList=manager.getByRole('region',{name:'订阅源列表'});
+ assert.ok(await sourceList.evaluate(list=>list.scrollHeight>list.clientHeight*2&&list.clientHeight<=innerHeight*.4+1));
  const firstSource=manager.getByRole('article').first();
  const sourceName=firstSource.getByText('导入来源 0',{exact:true});
  const sourceActions=firstSource.getByRole('button',{name:'导入来源 0的操作'});
@@ -282,7 +284,15 @@ try{
  assert.ok(mobileActions.y>mobileName.y,'Move source actions under details on a narrow screen');
  assert.ok(await manager.evaluate(element=>element.scrollWidth<=element.clientWidth));
  await page.setViewportSize({width:1440,height:1000});
- await manager.getByText('导入来源 34',{exact:true}).scrollIntoViewIfNeeded();
+ const bottomSource=sourceList.getByRole('button',{name:'导入来源 34的操作'});
+ await bottomSource.scrollIntoViewIfNeeded();
+ assert.ok(await sourceList.evaluate(list=>list.scrollTop>0));
+ await bottomSource.click();
+ const bottomMenu=sourceList.getByRole('menu',{name:'导入来源 34的操作'});
+ await expect(bottomMenu.getByRole('menuitem',{name:'取消订阅'})).toBeInViewport();
+ const [menuBox,listBox]=await Promise.all([bottomMenu.boundingBox(),sourceList.boundingBox()]);
+ assert.ok(menuBox.y>=listBox.y&&menuBox.y+menuBox.height<=listBox.y+listBox.height);
+ await bottomSource.click();
  await expect(manager.getByRole('navigation',{name:'管理订阅源分页'})).toHaveCount(0);
  await manager.getByRole('searchbox',{name:'搜索订阅源'}).fill('导入来源 34');
  await expect(manager.getByText('导入来源 34',{exact:true})).toBeVisible();
