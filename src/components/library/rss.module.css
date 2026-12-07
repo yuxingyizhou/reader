@@ -104,7 +104,7 @@
 @media(max-width:740px){
  .layout{grid-template-columns:minmax(0,1fr)}
  .sidebar,.articlePane,.reader{height:auto;overflow:visible;scrollbar-gutter:auto}
- .sidebar{padding:10px 0}
+ .sidebar{padding:10px 0;max-block-size:58dvh;overflow-y:auto;overscroll-behavior:contain}
  .filters{margin-bottom:8px}
  .articlePane,.reader{border-left:0;border-top:1px solid var(--color-border)}
  .reader,.layout[data-preview=true] .articlePane{display:none}

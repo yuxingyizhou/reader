@@ -20,9 +20,11 @@ export function articlesInWindow(items:FeedArticle[],end:number){
 }
 export function summarizeDigestFeed(items:FeedArticle[],end:number):DigestFeed{
  const articles=articlesInWindow(items,end);
+ const newest=articles.reduce<FeedArticle|null>((latest,article)=>
+  !latest||(article.publishedAt??'')>(latest.publishedAt??'')?article:latest,null);
  return {
   count:articles.length,
-  articles:articles.slice(0,DIGEST_ARTICLE_LIMIT).map(({title,url,publishedAt})=>({title,url,publishedAt})),
+  articles:newest?[{title:newest.title,url:newest.url,publishedAt:newest.publishedAt}]:[],
   undated:items.filter(article=>!article.publishedAt).length,
  };
 }
@@ -39,11 +41,14 @@ function sourceStatus(source:DigestSource){
  if(!source.feed)return '更新失败';
  return source.feed.count?`${source.feed.count} 篇新增`:'无新增';
 }
+function foldedSummary(title:string,lines:string[]){
+ return {tag:'collapsible_panel',expanded:false,header:{title:plain(title),vertical_align:'center'},elements:[text(lines.join('\n'))]};
+}
 function detailPanel(sources:DigestSource[]){
  const listed=sources.slice(0,MAX_EXTRA_SOURCES);
  const lines=listed.map(source=>`${label(source.title,54)} · ${sourceStatus(source)}`);
  if(listed.length<sources.length)lines.push(`另有 ${sources.length-listed.length} 个来源有新增`);
- return {tag:'collapsible_panel',expanded:false,header:{title:plain(`其余 ${sources.length} 个有更新的来源`),vertical_align:'center'},elements:[text(lines.join('\n'))]};
+ return foldedSummary(`其余 ${sources.length} 个有更新的来源`,lines);
 }
 function linkTitle(value:string){
  return label(value,120).replace(/[&<>]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[char]!).replace(/[\\`*_[\]~]/g,'\\$&');
@@ -77,7 +82,7 @@ export function digestPayload(day:string,sources:DigestSource[],origin:string){
  }
  if(!sources.length)elements.push(text('暂无启用的订阅源'));
  elements.push(divider,markdown('**新增文章**','heading'));
- const recent=updated.flatMap(source=>source.feed!.articles.map(article=>({title:source.title,article})))
+ const recent=updated.flatMap(source=>source.feed!.articles.slice(0,1).map(article=>({source,article})))
   .sort((a,b)=>(b.article.publishedAt??'').localeCompare(a.article.publishedAt??''))
   .slice(0,DIGEST_ARTICLE_LIMIT);
  const footer:object[]=[divider];
@@ -95,22 +100,33 @@ export function digestPayload(day:string,sources:DigestSource[],origin:string){
   body:{elements},
  }};
  const byteSize=()=>encoder.encode(JSON.stringify(payload)).byteLength;
- const articleBudget=BODY_BUDGET-encoder.encode(JSON.stringify(footer)).byteLength-160;
- let shown=0;
- for(const {title,article} of recent){
-  elements.push(articleLink(article),text(label(title,60)));
+ const articleBudget=BODY_BUDGET-encoder.encode(JSON.stringify(footer)).byteLength-600;
+ const shown=new Set<DigestSource>();
+ for(const {source,article} of recent){
+  elements.push(articleLink(article),text(label(source.title,60)));
   if(byteSize()>articleBudget){elements.splice(-2);break;}
-  shown++;
+  shown.add(source);
  }
  if(!total)elements.push(text('今天没有新增文章'));
- if(total>shown)elements.push(markdown(`另有 ${total-shown} 篇新增文章，打开 Reader 查看`,'notation'));
+ if(total>shown.size){
+  const remaining=updated.map(source=>({title:source.title,count:source.feed!.count-Number(shown.has(source))}))
+   .filter(source=>source.count>0);
+  const title=`其余 ${total-shown.size} 篇新增文章`;
+  const lines=remaining.slice(0,MAX_EXTRA_SOURCES).map(source=>`${label(source.title,54)} · ${source.count} 篇`);
+  if(remaining.length>lines.length)lines.push(`另有 ${remaining.length-lines.length} 个来源，打开 Reader 查看`);
+  elements.push(foldedSummary(title,lines));
+  if(byteSize()+encoder.encode(JSON.stringify(footer)).byteLength+2>BODY_BUDGET){
+   elements.pop();
+   elements.push(foldedSummary(title,['打开 Reader 查看其余文章']));
+  }
+ }
  elements.push(...footer);
  return payload;
 }
 
 export function testDigestPayload(day:string,origin:string){
  const payload=digestPayload(day,[
-  {title:'示例订阅源',feed:{count:1,undated:0,articles:[
+  {title:'示例订阅源',feed:{count:3,undated:0,articles:[
    {title:'打开 Reader 查看订阅文章',url:new URL('/bookshelf?manageTab=newsletters',origin).href,publishedAt:day},
   ]}},
   {title:'示例订阅源（无更新）',feed:{count:0,undated:0,articles:[]}},

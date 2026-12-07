@@ -1,6 +1,7 @@
 import {reserveJev,runJev,finishJev} from './library/jev';
 import {libraryMutate} from './library/service';
-import {fetchFeed} from './library/rss';
+import {feedUrl,fetchFeed} from './library/rss';
+import type {RssFeed} from '../../lib/library/rss';
 import {summarizeDigestFeed} from './library/rss-feishu-card';
 import {DurableObject} from 'cloudflare:workers';
 import type {Env} from './env';
@@ -24,14 +25,62 @@ import {requireAdmin} from './auth-guard';
 import {deletePublicBook,deleteUserAccount} from './admin-delete';
 import {mutateReaderState} from './reader-state-store';
 import type {ReaderScope,ReaderOperation} from '../../lib/reader/state-types';
+const RSS_CACHE_TTL=10*60_000;
+const rssFeedKey='rss-feed:metadata';
+const rssChunkKey=(index:number)=>'rss-feed:items:'+index;
+type CachedRssFeed=Omit<RssFeed,'items'>&{chunks:number};
 export class ReadingCoordinator extends DurableObject<Env>{
  readonly queue=new SerialQueue();
  private sockets=new RoomSockets(this.ctx,this.env);
  private previewInFlight=0;
- async rssPreview(request:Request,url:string){assertOrigin(request,this.env);registered(await authRuntime(this.env).resolveActor(request));const result=await fetchFeed(url);registered(await authRuntime(this.env).resolveActor(request));return result;}
+ private rssRefresh:Promise<RssFeed>|null=null;
+ async rssPreview(request:Request,url:string){
+  assertOrigin(request,this.env);
+  registered(await authRuntime(this.env).resolveActor(request));
+  const feed=await this.cachedRssFeed(url);
+  registered(await authRuntime(this.env).resolveActor(request));
+  return feed;
+ }
  async rssDigestFeed(url:string,end:number){
-  const feed=await fetchFeed(url);
+  const feed=await this.refreshRssFeed(feedUrl(url));
   return summarizeDigestFeed(feed.items,end);
+ }
+ private async cachedRssFeed(url:string){
+  if(this.rssRefresh)return this.rssRefresh;
+  const entries=await this.ctx.storage.list<CachedRssFeed|RssFeed['items']>({prefix:'rss-feed:'});
+  const cached=entries.get(rssFeedKey) as CachedRssFeed|undefined;
+  if(cached?.url===url&&Date.now()-Date.parse(cached.fetchedAt)<RSS_CACHE_TTL){
+   const {chunks,...metadata}=cached;
+   const items=Array.from({length:chunks},(_,index)=>entries.get(rssChunkKey(index)) as RssFeed['items']).flat();
+   return {...metadata,items};
+  }
+  return this.refreshRssFeed(url);
+ }
+ private refreshRssFeed(url:string){
+  if(this.rssRefresh)return this.rssRefresh;
+  this.rssRefresh=(async()=>{
+   const {items,...metadata}=await fetchFeed(url);
+   // Keep each stored value below the Durable Object value limit, even for feeds with full articles.
+   const entries:Record<string,CachedRssFeed|RssFeed['items']>={};
+   const chunkSize=8;
+   const chunks=Math.ceil(items.length/chunkSize);
+   for(let index=0;index<chunks;index++)entries[rssChunkKey(index)]=items.slice(index*chunkSize,(index+1)*chunkSize);
+   entries[rssFeedKey]={...metadata,chunks};
+   await this.ctx.storage.put(entries);
+   await this.ctx.storage.setAlarm(Date.now()+RSS_CACHE_TTL);
+   return {...metadata,items};
+  })().finally(()=>{this.rssRefresh=null;});
+  return this.rssRefresh;
+ }
+ async alarm(){
+  await this.ctx.blockConcurrencyWhile(async()=>{
+   const cached=await this.ctx.storage.get<CachedRssFeed>(rssFeedKey);
+   if(!cached)return;
+   const expires=Date.parse(cached.fetchedAt)+RSS_CACHE_TTL;
+   if(expires>Date.now()){await this.ctx.storage.setAlarm(expires);return;}
+   const entries=await this.ctx.storage.list({prefix:'rss-feed:'});
+   await this.ctx.storage.delete([...entries.keys()]);
+  });
  }
  async fetch(request:Request):Promise<Response>{try{
   const path=new URL(request.url).pathname;

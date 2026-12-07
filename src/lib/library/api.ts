@@ -30,6 +30,15 @@ export const libraryApi={
  details:(id:string)=>request<LibraryDetails>(`entries/${encodeURIComponent(id)}/details`),
  updateDetails:(id:string,patch:LibraryDetailsPatch)=>request<LibraryDetails>(`entries/${encodeURIComponent(id)}/details`,'PATCH',patch),
  content:(kind:ContentKind,page=1,query='',category='',limit=24)=>request<{items:LibraryContentItem[];total:number;page:number;pages:number}>(`content?${new URLSearchParams({kind,page:String(page),query,category,limit:String(limit)})}`),
+ async rssSubscriptions(signal:AbortSignal,query='',category=''){
+  const items=new Map<string,LibraryContentItem>();
+  for(let page=1;;page++){
+   const params=new URLSearchParams({kind:'newsletter',page:String(page),query,category});
+   const result=await request<{items:LibraryContentItem[];page:number;pages:number}>('content?'+params,'GET',undefined,signal);
+   for(const item of result.items)items.set(item.id,item);
+   if(result.page>=result.pages)return [...items.values()];
+  }
+ },
  createContent:(input:ContentInput,requestId=crypto.randomUUID())=>request<LibraryContentItem>('content','POST',{...input,requestId}),
  updateContent:(id:string,patch:Partial<ContentInput>&{expectedRevision:number})=>request<LibraryContentItem>(`content/${encodeURIComponent(id)}`,'PATCH',patch),
  deleteContent:(id:string,expectedRevision:number)=>request<{ok:true}>(`content/${encodeURIComponent(id)}`,'DELETE',{expectedRevision}),

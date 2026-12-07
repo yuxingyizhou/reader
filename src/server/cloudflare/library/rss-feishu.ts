@@ -1,6 +1,6 @@
 import type {Env} from '../env';
 import type {Actor} from '../protocol';
-import type {ReadingCoordinator} from '../coordinator';
+import {rssFeedCoordinator} from './rss';
 import {DomainError,fail,json} from '../errors';
 import {body} from '../security';
 import {one,read,statement} from '../db';
@@ -149,8 +149,7 @@ async function runOne(env:Env,row:Settings,now:number){
     const available=await one(env.DB,"SELECT id FROM library_content_items WHERE id=? AND owner_id=? AND kind='newsletter' AND status='following' AND source_url=?",[source.id,row.owner_id,source.source_url]);
     if(!available)return null;
     try{
-     // Each feed gets its own runtime budget, including any redirects.
-     const reader=env.READING_COORDINATOR.getByName('rss-feishu:'+source.id) as unknown as Pick<ReadingCoordinator,'rssDigestFeed'>;
+     const reader=rssFeedCoordinator(env,source.source_url);
      return {id:source.id,url:source.source_url,title:source.title,feed:await reader.rssDigestFeed(source.source_url,due)};
     }catch{return {id:source.id,url:source.source_url,title:source.title,feed:null};}
    }));
