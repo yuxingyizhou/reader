@@ -17,7 +17,8 @@ type Scope={source:string}|{group:string}|null;
 type FeedResult={feed:RssFeed;marks:RssMark[]};
 type Entry={sourceId:string;sourceTitle:string;article:FeedArticle;archived?:boolean;sourceUrl?:string|null};
 type MarkPatch={read?:boolean;starred?:boolean;opened?:true};
-const batchSize=4;
+const concurrentSources=4;
+const articleBatch=60;
 const emptyMark={readAt:null,starred:false};
 const entryKey=(sourceId:string,articleId:string)=>JSON.stringify([sourceId,articleId]);
 const dateLabel=(value:string)=>new Date(value).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'});
@@ -45,16 +46,19 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  const [selected,setSelected]=useState<Entry|null>(null),[narrowReader,setNarrowReader]=useState(false);
  const [dialog,setDialog]=useState<'add'|'manage'|'opml'|null>(null);
  const [feeds,setFeeds]=useState<Record<string,FeedResult>>({}),[marks,setMarks]=useState<Record<string,Pick<RssMark,'readAt'|'starred'>>>({});
- const [count,setCount]=useState(batchSize),[fetching,setFetching]=useState(false),[refresh,setRefresh]=useState({manual:false});
+ const [articleLimit,setArticleLimit]=useState(articleBatch);
+ const [pendingFeeds,setPendingFeeds]=useState<Set<string>>(()=>new Set());
+ const [refresh,setRefresh]=useState<{ids:string[]}>({ids:[]});
  const [stars,setStars]=useState<{items:SavedRssArticle[];more:boolean}|null>(null),[starPage,setStarPage]=useState(1),[starRevision,setStarRevision]=useState(0);
  const [starError,setStarError]=useState(''),[sourceError,setSourceError]=useState(''),[markError,setMarkError]=useState('');
  const [feedFailures,setFeedFailures]=useState<Record<string,{url:string;message:string}>>({});
  const [pendingMarks,setPendingMarks]=useState<Set<string>>(()=>new Set());
  const [failedMark,setFailedMark]=useState<{key:string;patch:MarkPatch}|null>(null);
  const saving=useRef(new Set<string>());
- const reader=useRef<HTMLElement>(null),openedRequest=useRef<AbortController|null>(null);
+ const reader=useRef<HTMLElement>(null),articlePane=useRef<HTMLElement>(null),moreArticles=useRef<HTMLButtonElement>(null);
+ const openedRequest=useRef<AbortController|null>(null);
  const feedRequest=useRef<AbortController|null>(null);
- const fetched=useRef<Record<string,FeedResult>>({}),attempted=useRef(new Set<string>()),lastRefresh=useRef(refresh),live=useRef(true);
+ const fetched=useRef<Record<string,FeedResult>>({}),attempted=useRef(new Map<string,string>()),lastRefresh=useRef(refresh),live=useRef(true);
 
  useEffect(()=>{live.current=true;return()=>{live.current=false;openedRequest.current?.abort();};},[]);
  useEffect(()=>{
@@ -93,63 +97,73 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  const items=sources||[];
  const scoped=items.filter(item=>!scope||('source' in scope?item.id===scope.source:groupName(item)===scope.group));
  const active=scoped.filter(item=>item.status!=='paused'&&item.sourceUrl);
- const targets=active.slice(0,count);
- const targetIds=JSON.stringify(targets.map(item=>[item.id,item.sourceUrl]));
+ const targetIds=JSON.stringify(items.filter(item=>item.status!=='paused'&&item.sourceUrl).map(item=>[item.id,item.sourceUrl]));
+ const fetching=filter!=='starred'&&active.some(item=>pendingFeeds.has(item.id));
 
  useEffect(()=>{
-  if(filter==='starred'){setFetching(false);return;}
   const controller=new AbortController();
   feedRequest.current=controller;
-  const force=refresh!==lastRefresh.current;
-  const manual=force&&refresh.manual;
-  const pending=(JSON.parse(targetIds) as [string,string][]).filter(([id,url])=>force||fetched.current[id]?.feed.url!==url)
-   .sort(([a],[b])=>Number(attempted.current.has(a))-Number(attempted.current.has(b))).slice(0,force?undefined:batchSize);
-  if(!pending.length){setFetching(false);return;}
-  setFetching(true);
-  void (async()=>{
-   const failures:Record<string,{url:string;message:string}>={};
-   // Keep a small number of source requests in flight.
-   for(let offset=0;offset<pending.length&&!controller.signal.aborted;offset+=2){
-    await Promise.all(pending.slice(offset,offset+2).map(async([id,url])=>{
-     try{
-      const feed=await libraryApi.rss(url,controller.signal,manual);
-      const states=await libraryApi.rssMarks(id,feed.items.map(item=>item.id),controller.signal);
-      if(controller.signal.aborted)return;
-      const entry={feed,marks:states.items};
-      fetched.current={...fetched.current,[id]:entry};setFeeds(fetched.current);
-     }catch(error){if(!controller.signal.aborted)failures[id]={url,message:rssError(error)};}
-     finally{if(!controller.signal.aborted)attempted.current.add(id);}
-    }));
+  const manualIds=new Set(refresh!==lastRefresh.current?refresh.ids:[]);
+  lastRefresh.current=refresh;
+  const pending=(JSON.parse(targetIds) as [string,string][]).filter(([id,url])=>
+   manualIds.has(id)||(attempted.current.get(id)!==url&&fetched.current[id]?.feed.url!==url)
+  ).sort(([a],[b])=>Number(manualIds.has(b))-Number(manualIds.has(a)));
+  setPendingFeeds(new Set(pending.map(([id])=>id)));
+  let next=0;
+  async function loadFeeds(){
+   while(!controller.signal.aborted&&next<pending.length){
+    const [id,url]=pending[next++];
+    try{
+     const feed=await libraryApi.rss(url,controller.signal,manualIds.has(id));
+     const states=await libraryApi.rssMarks(id,feed.items.map(item=>item.id),controller.signal);
+     if(controller.signal.aborted)return;
+     fetched.current={...fetched.current,[id]:{feed,marks:states.items}};
+     setFeeds(fetched.current);
+     setFeedFailures(previous=>{
+      if(!previous[id])return previous;
+      const copy={...previous};delete copy[id];return copy;
+     });
+    }catch(error){
+     if(controller.signal.aborted)return;
+     setFeedFailures(previous=>({...previous,[id]:{url,message:rssError(error)}}));
+    }
+    attempted.current.set(id,url);
+    setPendingFeeds(previous=>{
+     const copy=new Set(previous);copy.delete(id);return copy;
+    });
    }
-   if(controller.signal.aborted)return;
-   lastRefresh.current=refresh;setFetching(false);
-   setFeedFailures(previous=>{
-    const next={...previous};
-    for(const [id] of pending)delete next[id];
-    return {...next,...failures};
-   });
-  })();
+  }
+  // Let a slow source occupy one slot while the others continue.
+  void Promise.all(Array.from({length:Math.min(concurrentSources,pending.length)},loadFeeds));
   return()=>controller.abort();
- },[targetIds,filter,refresh]);
+ },[targetIds,refresh]);
 
+ function resetArticleList(){
+  setArticleLimit(articleBatch);
+  if(articlePane.current)articlePane.current.scrollTop=0;
+ }
  function pick(next:Scope,nextFilter:Filter='all'){
   openedRequest.current?.abort();
   setSourcesOpen(false);
-  setScope(next);setFilter(nextFilter);setCount(batchSize);setQuery('');setStarPage(1);setSelected(null);setNarrowReader(false);setMarkError('');
+  setScope(next);setFilter(nextFilter);resetArticleList();setQuery('');setStarPage(1);setSelected(null);setNarrowReader(false);setMarkError('');
  }
- function reload(){if(filter==='starred')setStarRevision(value=>value+1);else setRefresh({manual:true});}
+ function reload(){
+  resetArticleList();
+  if(filter==='starred')setStarRevision(value=>value+1);
+  else setRefresh({ids:active.map(item=>item.id)});
+ }
  function rangeSaved(){
   fetched.current={};
   attempted.current.clear();
   setFeeds({});
   setFeedFailures({});
-  setCount(batchSize);
-  setRefresh({manual:false});
+  resetArticleList();
+  setRefresh({ids:[]});
  }
  function updateSources(){setRevision(value=>value+1);onChanged();}
  function removedSources(ids:string[],group:string|null){
   const removed=new Set(ids);
-  if(items.some(item=>removed.has(item.id))){feedRequest.current?.abort();setFetching(false);}
+  if(items.some(item=>removed.has(item.id)))feedRequest.current?.abort();
   openedRequest.current?.abort();
   setSources(old=>old?.filter(item=>!removed.has(item.id))??null);
   const feeds={...fetched.current};
@@ -213,7 +227,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
 
  const groups=new Map<string,LibraryContentItem[]>();
  for(const item of items){const group=groupName(item),list=groups.get(group);if(list)list.push(item);else groups.set(group,[item]);}
- const loaded=targets.filter(item=>feeds[item.id]);
+ const loaded=active.filter(item=>feeds[item.id]);
  const entries:Entry[]=filter==='starred'?(stars?.items||[]):loaded.flatMap(item=>(feeds[item.id]?.feed.items||[]).map(article=>({sourceId:item.id,sourceTitle:item.title,article})));
  const search=query.trim().toLocaleLowerCase();
  const visible=entries.filter(entry=>{
@@ -223,12 +237,24 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   return filter==='starred'||!search||[entry.article.title,entry.sourceTitle,entry.article.summary].some(text=>text.toLocaleLowerCase().includes(search));
  });
  if(filter!=='starred')visible.sort((a,b)=>(b.article.publishedAt||'').localeCompare(a.article.publishedAt||''));
+ const hasMoreArticles=filter!=='starred'&&visible.length>articleLimit;
+ useEffect(()=>{
+  const button=moreArticles.current;
+  if(!hasMoreArticles||!button||typeof IntersectionObserver==='undefined')return;
+  const observer=new IntersectionObserver(entries=>{
+   if(entries.some(entry=>entry.isIntersecting)){
+    observer.disconnect();
+    setArticleLimit(value=>value+articleBatch);
+   }
+  });
+  observer.observe(button);
+  return()=>observer.disconnect();
+ },[hasMoreArticles,articleLimit]);
  const title=filter==='starred'?'收藏':scope&&'source'in scope?scoped[0]?.title||'订阅源':scope&&'group'in scope?scope.group||'未分组':filter==='unread'?'未读文章':'全部文章';
  const selectedMark=selected?markOf(selected):null;
  const selectedKey=selected?entryKey(selected.sourceId,selected.article.id):'';
  const markBusy=pendingMarks.has(selectedKey);
- const unloaded=active.some(item=>!feeds[item.id]);
- const failures=filter==='starred'?[]:targets.flatMap(source=>{
+ const failures=filter==='starred'?[]:active.flatMap(source=>{
   const failure=feedFailures[source.id];
   return failure&&failure.url===source.sourceUrl?[{id:source.id,title:source.title,message:failure.message}]:[];
  });
@@ -267,11 +293,11 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
     </details>)}
 
    </aside>
-   <section className={styles.articlePane} aria-label="订阅文章">
+   <section ref={articlePane} className={styles.articlePane} aria-label="订阅文章">
     <header className={styles.streamHeading}><h2>{title}</h2>
      <button className={styles.iconButton} type="button" aria-label="刷新文章" disabled={fetching||filter!=='starred'&&!active.length} onClick={reload}><RefreshCw size={17}/></button>
     </header>
-    <input id="rss-article-search" className={styles.search} type="search" aria-label="搜索文章" placeholder={filter==='starred'?'搜索全部收藏':'搜索文章'} maxLength={120} value={query} onChange={event=>{setQuery(event.target.value);setStarPage(1);}}/>
+    <input id="rss-article-search" className={styles.search} type="search" aria-label="搜索文章" placeholder={filter==='starred'?'搜索全部收藏':'搜索文章'} maxLength={120} value={query} onChange={event=>{setQuery(event.target.value);setStarPage(1);setArticleLimit(articleBatch);}}/>
     {fetching&&<p role="status" className={styles.meta}>正在更新订阅…</p>}
     {cachedSources>0&&<p role="status" className={styles.meta}>{cachedSources===1?'有一个订阅源暂时无法更新，已显示缓存文章。':`${cachedSources} 个订阅源暂时无法更新，已显示缓存文章。`}</p>}
     {filter==='starred'&&starError&&<p className={styles.feedWarning} role="alert">{starError}</p>}
@@ -282,7 +308,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
     </details>}
     {!fetching&&!hasFeedError&&scoped.length===1&&scoped[0].status==='paused'&&<p>订阅已暂停，可在订阅源管理恢复。</p>}
     {!fetching&&!hasFeedError&&!visible.length&&(filter==='starred'?Boolean(stars):Boolean(loaded.length))&&<p className={styles.meta}>{search?'没有匹配的文章。':filter==='starred'?'还没有收藏文章。':filter==='unread'?'当前文章已读完。':'订阅源暂时没有文章。'}</p>}
-    <ul className={styles.articles}>{visible.map((entry,index)=>{
+    <ul className={styles.articles}>{visible.slice(0,filter==='starred'?undefined:articleLimit).map((entry,index)=>{
      const key=entryKey(entry.sourceId,entry.article.id),mark=markOf(entry);
      const date=entry.article.publishedAt&&dateLabel(entry.article.publishedAt),previous=visible[index-1]?.article.publishedAt;
      const image=rssImageUrl(entry.article.imageUrl||'',entry.article.url);
@@ -296,7 +322,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
      {filter==='starred'&&<a className={`quiet-link ${styles.favoriteSourceLink}`} href={entry.article.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><ExternalLink size={14} aria-hidden="true"/>原文链接</a>}
      </li>;
     })}</ul>
-    {filter!=='starred'&&unloaded&&!fetching&&count<active.length&&<button className="button secondary" onClick={()=>setCount(value=>value+batchSize)}>载入更多订阅源</button>}
+    {hasMoreArticles&&<button ref={moreArticles} className="button secondary" onClick={()=>setArticleLimit(value=>value+articleBatch)}>显示更多文章</button>}
     {filter==='starred'&&stars&&(starPage>1||stars.more)&&<nav className="shelf-pagination" aria-label="收藏分页"><button disabled={starPage===1} onClick={()=>setStarPage(v=>v-1)}>上一页</button><span>第 {starPage} 页</span><button disabled={!stars.more} onClick={()=>setStarPage(v=>v+1)}>下一页</button></nav>}
    </section>
    <section ref={reader} className={styles.reader} aria-label="文章预览">

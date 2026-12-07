@@ -13,6 +13,8 @@ const feed={url:'https://openai.com/news/rss.xml',title:'OpenAI News',iconUrl:'h
 const empty={items:[],total:0,pages:1,page:1};
 const categories=new Set();
 let rows=[],blocked=false,stale=false,manualRefresh=false,calls=0,mark=null,openedAt=null,savedAt=null,rangeDays=30;
+const openedFeeds=new Set(),refreshedFeeds=new Set();
+const globalFixtureUrl='https://example.org/global-feed/';
 let feishuSettings={enabled:true,time:'13:45',timezone:'Asia/Shanghai',configured:true,nextRunAt:Date.now()+day,revision:1,lastRun:null};
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -29,6 +31,18 @@ try{
   }
   else if(path==='/api/reader/recent')value={items:[{scope:{bookId,hash:'a'.repeat(64)},title:'继续读这本书',author:'作者',position:{progress:.2,sectionLabel:'第二章'},updatedAt:Date.now()}],nextCursor:null};
   else if(path==='/api/reader/uploads')value={items:[],total:0,page:1,pages:1};
+  else if(path==='/api/library/rss'&&data.url.startsWith(globalFixtureUrl)){
+   const source=Number(data.url.slice(globalFixtureUrl.length));
+   openedFeeds.add(source);
+   if(data.refresh)refreshedFeeds.add(source);
+   const newest=source===47;
+   const titles=newest&&data.refresh?['全站最新文章','第 47 源旧文章']:['来源 '+source+' 的文章','来源 '+source+' 的早期文章'];
+   const age=newest?(data.refresh?5000:10*day):(48-source)*day/2;
+   const latest=Date.now()-age;
+   value={...feed,url:data.url,items:titles.map((title,index)=>({
+    id:String(index),title,summary:'',url:data.url+'/'+index,publishedAt:new Date(latest-index*day).toISOString()
+   }))};
+  }
   else if(path==='/api/library/rss'){calls++;manualRefresh=data.refresh===true;if(blocked)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});value={...feed,stale,items:feed.items.filter(item=>Date.parse(item.publishedAt)>=Date.now()-rangeDays*day)};}
   else if(path==='/api/library/rss/settings'){if(r.method()==='PATCH')rangeDays=data.days;value={days:rangeDays};}
   else if(path==='/api/library/rss/opml/preview')value={total:35,valid:35,invalid:0,skipped:0,upgraded:0,groups:data.keepGroups?1:0,sample:[{title:'导入来源 0',category:data.keepGroups?'导入分类':null}]};
@@ -68,6 +82,7 @@ try{
     value=mark;
    }
   }
+  else if(path.startsWith('/api/library/rss/sources/')&&r.method()==='POST')value={items:[]};
   else if(path==='/api/library/content'){
    if(r.method()==='POST'){const item={...data,id:sourceId,revision:1,tags:[]};rows.push(item);if(item.category)categories.add(item.category);value=item;}
    else{
@@ -315,6 +330,31 @@ try{
  await expect(manager.getByText('还没有订阅源。',{exact:true})).toBeVisible();
  assert.equal(rows.length,0);
  await page.keyboard.press('Escape');
+ rows=Array.from({length:49},(_,index)=>({id:'global-'+index,kind:'newsletter',title:'全量来源 '+index,
+  category:'全量测试',status:index===48?'paused':'following',sourceUrl:globalFixtureUrl+index,revision:1,tags:[]}));
+ await page.goto(base+'/bookshelf?manageTab=newsletters');
+ await expect(pane.getByRole('heading',{name:'全部文章'})).toBeVisible();
+ await expect.poll(()=>openedFeeds.size,{timeout:7000}).toBe(48);
+ const articleList=pane.getByRole('list').first();
+ await expect(articleList.getByRole('button').first()).toContainText('来源 46 的文章');
+ await expect(pane.getByRole('button',{name:'刷新文章'})).toBeEnabled();
+ await pane.getByRole('button',{name:'刷新文章'}).click();
+ await expect.poll(()=>refreshedFeeds.size,{timeout:7000}).toBe(48);
+ await expect(articleList.getByRole('button').first()).toContainText('全站最新文章');
+ assert.equal(openedFeeds.has(48),false);
+ assert.equal(refreshedFeeds.has(48),false);
+ const searchesBefore=openedFeeds.size;
+ await pane.getByRole('searchbox',{name:'搜索文章'}).fill('来源 0 的早期文章');
+ await expect(articleList.getByRole('button',{name:/来源 0 的早期文章/})).toBeVisible();
+ assert.equal(openedFeeds.size,searchesBefore);
+ await pane.getByRole('searchbox',{name:'搜索文章'}).fill('');
+ await sidebar.getByRole('button',{name:/^全量来源 3(?:\s|$)/}).click();
+ await expect(pane.getByRole('heading',{name:'全量来源 3',exact:true})).toBeVisible();
+ refreshedFeeds.clear();
+ await pane.getByRole('button',{name:'刷新文章'}).click();
+ await expect(pane.getByRole('button',{name:'刷新文章'})).toBeEnabled();
+ assert.deepEqual([...refreshedFeeds],[3]);
+ rows=[];
  await page.getByRole('button',{name:'书架',exact:true}).click();
  await expect(page.getByRole('heading',{name:'继续阅读',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'继续阅读《继续读这本书》'}).click();
