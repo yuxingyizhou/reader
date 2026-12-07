@@ -12,7 +12,7 @@ const olderArticle={...article,id:'older-rss-article',title:'45 天前的文章'
 const feed={url:'https://openai.com/news/rss.xml',title:'OpenAI News',iconUrl:'https://openai.com/test-avatar.png',description:'The OpenAI blog',siteUrl:'https://openai.com/news/',fetchedAt:new Date().toISOString(),items:[article,olderArticle]};
 const empty={items:[],total:0,pages:1,page:1};
 const categories=new Set();
-let rows=[],blocked=false,calls=0,mark=null,openedAt=null,savedAt=null,rangeDays=30;
+let rows=[],blocked=false,stale=false,manualRefresh=false,calls=0,mark=null,openedAt=null,savedAt=null,rangeDays=30;
 let feishuSettings={enabled:true,time:'13:45',timezone:'Asia/Shanghai',configured:true,nextRunAt:Date.now()+day,revision:1,lastRun:null};
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -29,7 +29,7 @@ try{
   }
   else if(path==='/api/reader/recent')value={items:[{scope:{bookId,hash:'a'.repeat(64)},title:'继续读这本书',author:'作者',position:{progress:.2,sectionLabel:'第二章'},updatedAt:Date.now()}],nextCursor:null};
   else if(path==='/api/reader/uploads')value={items:[],total:0,page:1,pages:1};
-  else if(path==='/api/library/rss'){calls++;if(blocked)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});value={...feed,items:feed.items.filter(item=>Date.parse(item.publishedAt)>=Date.now()-rangeDays*day)};}
+  else if(path==='/api/library/rss'){calls++;manualRefresh=data.refresh===true;if(blocked)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});value={...feed,stale,items:feed.items.filter(item=>Date.parse(item.publishedAt)>=Date.now()-rangeDays*day)};}
   else if(path==='/api/library/rss/settings'){if(r.method()==='PATCH')rangeDays=data.days;value={days:rangeDays};}
   else if(path==='/api/library/rss/opml/preview')value={total:35,valid:35,invalid:0,skipped:0,upgraded:0,groups:data.keepGroups?1:0,sample:[{title:'导入来源 0',category:data.keepGroups?'导入分类':null}]};
   else if(path==='/api/library/rss/opml'){
@@ -238,6 +238,15 @@ try{
  await page.getByRole('button',{name:'刷新文章'}).click();
  await expect(pane.getByRole('alert')).toContainText('拒绝');
  await expect(pane.getByRole('alert')).toContainText('OpenAI 新闻');
+ assert.equal(manualRefresh,true);
+ blocked=false;
+ await manage();await saveRange(30);
+ stale=true;
+ await page.getByRole('button',{name:'刷新文章'}).click();
+ await expect(pane.getByRole('status')).toContainText('已显示缓存文章');
+ await expect(pane.getByRole('button',{name:/RSS测试文章/})).toBeVisible();
+ await expect(pane.getByRole('alert')).toHaveCount(0);
+ stale=false;blocked=true;
  assert.equal(rows.length,1);
  await page.getByRole('link',{name:'管理收藏'}).click();
  await timeline.getByRole('button',{name:'收藏操作'}).click();await timeline.getByRole('menuitem',{name:'取消收藏',exact:true}).click();

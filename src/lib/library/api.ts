@@ -15,7 +15,7 @@ export const libraryApi={
  rssFeishu:(signal?:AbortSignal)=>request<RssFeishuSettings>('rss/feishu','GET',undefined,signal),
  saveRssFeishu:(patch:RssFeishuPatch)=>request<RssFeishuSettings>('rss/feishu','PATCH',patch),
  testRssFeishu:()=>request<{ok:true}>('rss/feishu/test','POST',{}),
- rss:(url:string,signal?:AbortSignal)=>request<RssFeed>('rss','POST',{url},signal),
+ rss:(url:string,signal?:AbortSignal,refresh=false)=>request<RssFeed>('rss','POST',refresh?{url,refresh:true}:{url},signal),
  rssSettings:(signal?:AbortSignal)=>request<RssSettings>('rss/settings','GET',undefined,signal),
  saveRssSettings:(days:number)=>request<RssSettings>('rss/settings','PATCH',{days}),
  rssMarks:(sourceId:string,ids:string[],signal?:AbortSignal)=>request<{items:RssMark[]}>(`rss/sources/${encodeURIComponent(sourceId)}`,'POST',{ids},signal),

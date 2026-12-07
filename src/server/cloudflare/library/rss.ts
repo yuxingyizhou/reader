@@ -1,7 +1,6 @@
 import {DOMParser,XMLSerializer,type Element as XmlElement} from '@xmldom/xmldom';
 import {rssImageUrl,RSS_BODY_LIMIT,type RssFeed,type FeedArticle,type FeedArticleContent} from '../../../lib/library/rss';
 import {fail,json,DomainError} from '../errors';
-import {coordinator} from '../auth';
 import {body} from '../security';
 import type {Env} from '../env';
 import type {ReadingCoordinator} from '../coordinator';
@@ -130,9 +129,9 @@ export function rssFeedCoordinator(env:Env,url:string){
 }
 export async function routeRss(request:Request,env:Env,ownerId:string){
  if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
- const input=await body<{url?:unknown}>(request,4096),url=feedUrl(input.url);
- await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.reserve','',{});
- const feed=await rssFeedCoordinator(env,url).rssPreview(new Request(request.url,{headers:request.headers}),url);
+ const input=await body<{url?:unknown;refresh?:unknown}>(request,4096),url=feedUrl(input.url);
+ if(input.refresh!==undefined&&typeof input.refresh!=='boolean')fail('INVALID_INPUT');
+ const feed=await rssFeedCoordinator(env,url).rssPreview(new Request(request.url,{headers:request.headers}),url,input.refresh===true);
  const {days}=await rssSettings(env.DB,ownerId);
  const now=Date.now(),earliest=now-days*DAY_MS;
  const items=feed.items.filter(article=>{

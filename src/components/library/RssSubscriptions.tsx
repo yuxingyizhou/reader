@@ -45,7 +45,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  const [selected,setSelected]=useState<Entry|null>(null),[narrowReader,setNarrowReader]=useState(false);
  const [dialog,setDialog]=useState<'add'|'manage'|'opml'|null>(null);
  const [feeds,setFeeds]=useState<Record<string,FeedResult>>({}),[marks,setMarks]=useState<Record<string,Pick<RssMark,'readAt'|'starred'>>>({});
- const [count,setCount]=useState(batchSize),[fetching,setFetching]=useState(false),[refresh,setRefresh]=useState(0);
+ const [count,setCount]=useState(batchSize),[fetching,setFetching]=useState(false),[refresh,setRefresh]=useState({manual:false});
  const [stars,setStars]=useState<{items:SavedRssArticle[];more:boolean}|null>(null),[starPage,setStarPage]=useState(1),[starRevision,setStarRevision]=useState(0);
  const [starError,setStarError]=useState(''),[sourceError,setSourceError]=useState(''),[markError,setMarkError]=useState('');
  const [feedFailures,setFeedFailures]=useState<Record<string,{url:string;message:string}>>({});
@@ -54,7 +54,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  const saving=useRef(new Set<string>());
  const reader=useRef<HTMLElement>(null),openedRequest=useRef<AbortController|null>(null);
  const feedRequest=useRef<AbortController|null>(null);
- const fetched=useRef<Record<string,FeedResult>>({}),attempted=useRef(new Set<string>()),lastRefresh=useRef(0),live=useRef(true);
+ const fetched=useRef<Record<string,FeedResult>>({}),attempted=useRef(new Set<string>()),lastRefresh=useRef(refresh),live=useRef(true);
 
  useEffect(()=>{live.current=true;return()=>{live.current=false;openedRequest.current?.abort();};},[]);
  useEffect(()=>{
@@ -101,17 +101,18 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   const controller=new AbortController();
   feedRequest.current=controller;
   const force=refresh!==lastRefresh.current;
+  const manual=force&&refresh.manual;
   const pending=(JSON.parse(targetIds) as [string,string][]).filter(([id,url])=>force||fetched.current[id]?.feed.url!==url)
-   .sort(([a],[b])=>Number(attempted.current.has(a))-Number(attempted.current.has(b))).slice(0,batchSize);
+   .sort(([a],[b])=>Number(attempted.current.has(a))-Number(attempted.current.has(b))).slice(0,force?undefined:batchSize);
   if(!pending.length){setFetching(false);return;}
   setFetching(true);
   void (async()=>{
    const failures:Record<string,{url:string;message:string}>={};
-   // Two upstream requests at a time, within the existing per-account refresh limit.
+   // Keep a small number of source requests in flight.
    for(let offset=0;offset<pending.length&&!controller.signal.aborted;offset+=2){
     await Promise.all(pending.slice(offset,offset+2).map(async([id,url])=>{
      try{
-      const feed=await libraryApi.rss(url,controller.signal);
+      const feed=await libraryApi.rss(url,controller.signal,manual);
       const states=await libraryApi.rssMarks(id,feed.items.map(item=>item.id),controller.signal);
       if(controller.signal.aborted)return;
       const entry={feed,marks:states.items};
@@ -136,14 +137,14 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   setSourcesOpen(false);
   setScope(next);setFilter(nextFilter);setCount(batchSize);setQuery('');setStarPage(1);setSelected(null);setNarrowReader(false);setMarkError('');
  }
- function reload(){if(filter==='starred')setStarRevision(value=>value+1);else{setCount(batchSize);setRefresh(value=>value+1);}}
+ function reload(){if(filter==='starred')setStarRevision(value=>value+1);else setRefresh({manual:true});}
  function rangeSaved(){
   fetched.current={};
   attempted.current.clear();
   setFeeds({});
   setFeedFailures({});
   setCount(batchSize);
-  setRefresh(value=>value+1);
+  setRefresh({manual:false});
  }
  function updateSources(){setRevision(value=>value+1);onChanged();}
  function removedSources(ids:string[],group:string|null){
@@ -231,6 +232,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   const failure=feedFailures[source.id];
   return failure&&failure.url===source.sourceUrl?[{id:source.id,title:source.title,message:failure.message}]:[];
  });
+ const cachedSources=filter==='starred'?0:loaded.filter(source=>feeds[source.id]?.feed.stale).length;
  const hasFeedError=filter==='starred'?Boolean(starError):failures.length>0;
  const unread=(source:LibraryContentItem)=>{
   const data=feeds[source.id];if(!data||source.status==='paused')return undefined;
@@ -271,6 +273,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
     </header>
     <input id="rss-article-search" className={styles.search} type="search" aria-label="搜索文章" placeholder={filter==='starred'?'搜索全部收藏':'搜索文章'} maxLength={120} value={query} onChange={event=>{setQuery(event.target.value);setStarPage(1);}}/>
     {fetching&&<p role="status" className={styles.meta}>正在更新订阅…</p>}
+    {cachedSources>0&&<p role="status" className={styles.meta}>{cachedSources===1?'有一个订阅源暂时无法更新，已显示缓存文章。':`${cachedSources} 个订阅源暂时无法更新，已显示缓存文章。`}</p>}
     {filter==='starred'&&starError&&<p className={styles.feedWarning} role="alert">{starError}</p>}
     {failures.length===1&&<p className={styles.feedWarning} role="alert"><strong>{failures[0].title}</strong> · {failures[0].message}</p>}
     {failures.length>1&&<details className={styles.feedWarning}>

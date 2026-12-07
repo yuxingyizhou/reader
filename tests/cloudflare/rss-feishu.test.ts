@@ -136,7 +136,7 @@ it('tests stored credentials through the authenticated Worker and only exposes s
   expect(feedRequests.has('48')).toBe(false);
   expect([...feedRequests.values()].reduce((total,count)=>total+count,0)).toBe(98);
   expect(digests).toHaveLength(1);
-  expect(await (await previewFeed()).json()).toMatchObject({items:[{title:'新文章 0'}]});
+  expect(await (await previewFeed()).json()).toMatchObject({items:[{title:'新文章 0'},{title:'上次缓存的文章'}]});
   expect(feedRequests.get('0')).toBe(4);
 
   const digest=JSON.stringify(digests[0]);
