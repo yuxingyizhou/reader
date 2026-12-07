@@ -5,6 +5,9 @@ let h:Awaited<ReturnType<typeof createHarness>>,cookie='',upstream=0;
 const headers=()=>({cookie,origin:'http://localhost','content-type':'application/json'});
 const call=(path:string,method='GET',data?:unknown,override={})=>h.fetch('http://localhost'+path,{method,headers:{...headers(),...override},body:data?JSON.stringify(data):undefined});
 const day=24*60*60*1000;
+const cacheTestUrl='https://example.org/cache-test';
+let cacheTestVersion=0;
+
 async function remove(selection:{ids:string[]}|{group:string},keep=false){
  const response=await call('/api/library/rss/delete/preview','POST',{selection});
  expect(response.status,await response.clone().text()).toBe(200);
@@ -14,6 +17,12 @@ async function remove(selection:{ids:string[]}|{group:string},keep=false){
 beforeAll(async()=>{
  h=await createHarness({outbound:async request=>{
   upstream++;expect(request.headers.has('cookie')).toBe(false);expect(request.headers.has('authorization')).toBe(false);
+  if(request.url===cacheTestUrl){
+   if(cacheTestVersion===2)return new Response(null,{status:503});
+   const id=cacheTestVersion===0?'old':'new';
+   const date=new Date(Date.now()-(cacheTestVersion===0?120_000:60_000)).toUTCString();
+   return new Response(`<rss><channel><title>Cache fixture</title><item><guid>${id}</guid><title>${id}</title><link>https://example.org/${id}</link><pubDate>${date}</pubDate></item></channel></rss>`);
+  }
   const items=[3,20,45,-2,null].map((age,index)=>{
    const date=age===null?'':`<pubDate>${new Date(Date.now()-age*day).toUTCString()}</pubDate>`;
    return `<item><guid>${index+1}</guid><title>Article ${index+1}</title><link>https://openai.com/index/${index+1}/</link><description><![CDATA[<p>Summary</p>]]></description>${date}</item>`;
@@ -51,12 +60,75 @@ it('applies the persisted account range on every query, including a cached feed'
  }
  expect(upstream).toBe(1);
 });
-it('persists independent subscription state and limits repeated feed requests',async()=>{
+it('persists independent subscription state and serves repeated cached requests',async()=>{
  const created=await call('/api/library/content','POST',{kind:'newsletter',title:'OpenAI News',sourceUrl:'https://openai.com/news/rss.xml',status:'following',requestId:crypto.randomUUID()});expect(created.status).toBe(200);const item=await created.json() as any;
  expect((await call('/api/library/content/'+item.id,'PATCH',{expectedRevision:item.revision,status:'paused'})).status).toBe(200);
  const list=await (await call('/api/library/content?kind=newsletter')).json() as any;expect(list.items[0].status).toBe('paused');
- let status=200;for(let i=0;i<13;i++){status=(await call('/api/library/rss','POST',{url:'https://openai.com/news/rss.xml'})).status;if(status===429)break;}expect(status).toBe(429);
+ const upstreamBefore=upstream;
+ for(let n=0;n<16;n++){
+  const response=await call('/api/library/rss','POST',{url:'https://openai.com/news/rss.xml'});
+  expect(response.status,await response.clone().text()).toBe(200);
+ }
+ expect(upstream).toBe(upstreamBefore);
  expect((await remove({ids:[item.id]})).status).toBe(200);
+});
+
+it('refreshes 48 uncached sources within a minute and spends quota only on upstream requests',async()=>{
+ const path='/api/library/rss', upstreamBefore=upstream;
+ for(let start=0;start<48;start+=4){
+  const results=await Promise.all(Array.from({length:4},(_,i)=>call(path,'POST',{url:'https://example.org/feeds/'+(start+i)})));
+  expect(results.map(response=>response.status)).toEqual([200,200,200,200]);
+ }
+ expect(upstream-upstreamBefore).toBe(48);
+ const owner=await h.db.prepare('SELECT id FROM user WHERE email=?').bind('rss-admin@example.test').first('id');
+ const key='rss:'+owner;
+ const previous=await h.db.prepare('SELECT count FROM rate_limits WHERE id=?').bind(key).first('count');
+ await h.db.prepare('UPDATE rate_limits SET count=120,expires_at=? WHERE id=?').bind(Date.now()+60_000,key).run();
+ try{
+  const cached=await call(path,'POST',{url:'https://example.org/feeds/0'});
+  expect(cached.status).toBe(200);
+  const cold=await call(path,'POST',{url:'https://example.org/feeds/outside-budget'});
+  expect(cold.status).toBe(429);
+  expect(await cold.json()).toMatchObject({error:{code:'RATE_LIMITED'}});
+  expect(upstream-upstreamBefore).toBe(48);
+ }finally{
+  await h.db.prepare('UPDATE rate_limits SET count=? WHERE id=?').bind(previous,key).run();
+ }
+},30000);
+
+it('keeps recent articles across requests and a source failure, and merges updates from manual refresh',async()=>{
+ const path='/api/library/rss';
+ const read=async(refresh=false)=>{
+  const response=await call(path,'POST',{url:cacheTestUrl,refresh});
+  expect(response.status,await response.clone().text()).toBe(200);
+  return await response.json() as {items:{id:string}[];stale?:boolean;fetchedAt:string};
+ };
+ const age=async (minutes:number)=>{
+  const response=await call('/__test/rss-cache-age','POST',{url:cacheTestUrl,fetchedAt:new Date(Date.now()-minutes*60000).toISOString()});
+  expect(response.status,await response.clone().text()).toBe(200);
+ };
+ const initial=await read();
+ expect(initial.items.map(item=>item.id)).toEqual(['old']);
+ const upstreamBefore=upstream;
+ expect(await read()).toEqual(initial);
+ expect(await read(true)).toEqual(initial);
+ expect(upstream).toBe(upstreamBefore);
+
+ cacheTestVersion=1;
+ await age(2);
+ expect((await read()).items.map(item=>item.id)).toEqual(['old']);
+ expect(upstream).toBe(upstreamBefore);
+ const updated=await read(true);
+ expect(updated.items.map(item=>item.id)).toEqual(['new','old']);
+ expect(updated.stale).toBeUndefined();
+ expect(upstream).toBe(upstreamBefore+1);
+
+ cacheTestVersion=2;
+ await age(11);
+ const fallback=await read();
+ expect(fallback.stale).toBe(true);
+ expect(fallback.items.map(item=>item.id)).toEqual(['new','old']);
+ expect(upstream).toBe(upstreamBefore+2);
 });
 
 it('keeps article history separate from unread state and restricts access to the subscriber',async()=>{

@@ -12,7 +12,7 @@ const olderArticle={...article,id:'older-rss-article',title:'45 天前的文章'
 const feed={url:'https://openai.com/news/rss.xml',title:'OpenAI News',iconUrl:'https://openai.com/test-avatar.png',description:'The OpenAI blog',siteUrl:'https://openai.com/news/',fetchedAt:new Date().toISOString(),items:[article,olderArticle]};
 const empty={items:[],total:0,pages:1,page:1};
 const categories=new Set();
-let rows=[],blocked=false,calls=0,mark=null,openedAt=null,savedAt=null,rangeDays=30;
+let rows=[],blocked=false,stale=false,manualRefresh=false,calls=0,mark=null,openedAt=null,savedAt=null,rangeDays=30;
 let feishuSettings={enabled:true,time:'13:45',timezone:'Asia/Shanghai',configured:true,nextRunAt:Date.now()+day,revision:1,lastRun:null};
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -29,7 +29,7 @@ try{
   }
   else if(path==='/api/reader/recent')value={items:[{scope:{bookId,hash:'a'.repeat(64)},title:'继续读这本书',author:'作者',position:{progress:.2,sectionLabel:'第二章'},updatedAt:Date.now()}],nextCursor:null};
   else if(path==='/api/reader/uploads')value={items:[],total:0,page:1,pages:1};
-  else if(path==='/api/library/rss'){calls++;if(blocked)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});value={...feed,items:feed.items.filter(item=>Date.parse(item.publishedAt)>=Date.now()-rangeDays*day)};}
+  else if(path==='/api/library/rss'){calls++;manualRefresh=data.refresh===true;if(blocked)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});value={...feed,stale,items:feed.items.filter(item=>Date.parse(item.publishedAt)>=Date.now()-rangeDays*day)};}
   else if(path==='/api/library/rss/settings'){if(r.method()==='PATCH')rangeDays=data.days;value={days:rangeDays};}
   else if(path==='/api/library/rss/opml/preview')value={total:35,valid:35,invalid:0,skipped:0,upgraded:0,groups:data.keepGroups?1:0,sample:[{title:'导入来源 0',category:data.keepGroups?'导入分类':null}]};
   else if(path==='/api/library/rss/opml'){
@@ -238,6 +238,15 @@ try{
  await page.getByRole('button',{name:'刷新文章'}).click();
  await expect(pane.getByRole('alert')).toContainText('拒绝');
  await expect(pane.getByRole('alert')).toContainText('OpenAI 新闻');
+ assert.equal(manualRefresh,true);
+ blocked=false;
+ await manage();await saveRange(30);
+ stale=true;
+ await page.getByRole('button',{name:'刷新文章'}).click();
+ await expect(pane.getByRole('status')).toContainText('已显示缓存文章');
+ await expect(pane.getByRole('button',{name:/RSS测试文章/})).toBeVisible();
+ await expect(pane.getByRole('alert')).toHaveCount(0);
+ stale=false;blocked=true;
  assert.equal(rows.length,1);
  await page.getByRole('link',{name:'管理收藏'}).click();
  await timeline.getByRole('button',{name:'收藏操作'}).click();await timeline.getByRole('menuitem',{name:'取消收藏',exact:true}).click();
@@ -257,9 +266,23 @@ try{
  await importer.getByRole('button',{name:'导入 35 个订阅源'}).click();
  await expect(importer.getByRole('status')).toHaveText('已导入 35 个订阅源。');
  await importer.getByRole('button',{name:'完成',exact:true}).click();
+ const sidebar=page.getByRole('complementary',{name:'订阅源与筛选'});
+ const lastSource=sidebar.getByText('导入来源 34',{exact:true});
+ await expect(lastSource).toBeVisible();
+ await lastSource.scrollIntoViewIfNeeded();
+ assert.ok(await sidebar.evaluate(element=>element.scrollTop>0));
+ await expect(sidebar.getByRole('navigation',{name:'订阅源分页'})).toHaveCount(0);
+ await page.setViewportSize({width:390,height:844});
+ const sourceToggle=page.getByRole('button',{name:'订阅源与筛选',exact:true});
+ await sourceToggle.click();
+ await lastSource.scrollIntoViewIfNeeded();
+ assert.ok(await sidebar.evaluate(element=>element.scrollHeight>element.clientHeight&&element.scrollTop>0));
+ await page.getByRole('button',{name:'关闭订阅源',exact:true}).click();
+ await page.setViewportSize({width:1440,height:1000});
  await manage();
- const pages=manager.getByRole('navigation',{name:'管理订阅源分页'});
- await expect(pages).toContainText('1 / 5');
+ await expect(manager.getByRole('article')).toHaveCount(35);
+ const sourceList=manager.getByRole('region',{name:'订阅源列表'});
+ assert.ok(await sourceList.evaluate(list=>list.scrollHeight>list.clientHeight*2&&list.clientHeight<=innerHeight*.4+1));
  const firstSource=manager.getByRole('article').first();
  const sourceName=firstSource.getByText('导入来源 0',{exact:true});
  const sourceActions=firstSource.getByRole('button',{name:'导入来源 0的操作'});
@@ -270,8 +293,16 @@ try{
  assert.ok(mobileActions.y>mobileName.y,'Move source actions under details on a narrow screen');
  assert.ok(await manager.evaluate(element=>element.scrollWidth<=element.clientWidth));
  await page.setViewportSize({width:1440,height:1000});
- await pages.getByRole('button',{name:'下一页'}).click();
- await expect(pages).toContainText('2 / 5');
+ const bottomSource=sourceList.getByRole('button',{name:'导入来源 34的操作'});
+ await bottomSource.scrollIntoViewIfNeeded();
+ assert.ok(await sourceList.evaluate(list=>list.scrollTop>0));
+ await bottomSource.click();
+ const bottomMenu=sourceList.getByRole('menu',{name:'导入来源 34的操作'});
+ await expect(bottomMenu.getByRole('menuitem',{name:'取消订阅'})).toBeInViewport();
+ const [menuBox,listBox]=await Promise.all([bottomMenu.boundingBox(),sourceList.boundingBox()]);
+ assert.ok(menuBox.y>=listBox.y&&menuBox.y+menuBox.height<=listBox.y+listBox.height);
+ await bottomSource.click();
+ await expect(manager.getByRole('navigation',{name:'管理订阅源分页'})).toHaveCount(0);
  await manager.getByRole('searchbox',{name:'搜索订阅源'}).fill('导入来源 34');
  await expect(manager.getByText('导入来源 34',{exact:true})).toBeVisible();
  await manager.getByRole('combobox',{name:'管理分类'}).selectOption('导入分类');

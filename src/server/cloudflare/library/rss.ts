@@ -1,9 +1,9 @@
 import {DOMParser,XMLSerializer,type Element as XmlElement} from '@xmldom/xmldom';
 import {rssImageUrl,RSS_BODY_LIMIT,type RssFeed,type FeedArticle,type FeedArticleContent} from '../../../lib/library/rss';
 import {fail,json,DomainError} from '../errors';
-import {coordinator} from '../auth';
 import {body} from '../security';
 import type {Env} from '../env';
+import type {ReadingCoordinator} from '../coordinator';
 import {rssSettings} from './rss-state';
 const MAX_BYTES=2*1024*1024;
 const DAY_MS=24*60*60*1000;
@@ -124,15 +124,14 @@ export async function fetchFeed(source:string,fetcher:(request:Request)=>Promise
  }}catch(e){if(e instanceof DomainError)throw e;fail(signal.aborted?'RSS_TIMEOUT':'RSS_UPSTREAM_FAILED',502,true);}
  fail('RSS_UPSTREAM_FAILED',502,true);
 }
+export function rssFeedCoordinator(env:Env,url:string){
+ return env.READING_COORDINATOR.getByName('rss-feed:'+feedUrl(url)) as unknown as Pick<ReadingCoordinator,'rssPreview'|'rssDigestFeed'>;
+}
 export async function routeRss(request:Request,env:Env,ownerId:string){
  if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
- const input=await body<{url?:unknown}>(request,4096),url=feedUrl(input.url);
- await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.reserve','',{});
- const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(url)))).map(n=>n.toString(16).padStart(2,'0')).join('');
- const key=new Request(new URL(`/__rss_cache/v2/${hash}`,env.APP_ORIGIN)),cache=typeof caches!=='undefined'?(caches as unknown as {default:Cache}).default:null;
- const cached=await cache?.match(key);
- const feed:RssFeed=cached?await cached.json():await coordinator(env).rssPreview(new Request(request.url,{headers:request.headers}),url);
- if(cache&&!cached)await cache.put(key,new Response(JSON.stringify(feed),{headers:{'content-type':'application/json','cache-control':'public,max-age=600'}})).catch(()=>{});
+ const input=await body<{url?:unknown;refresh?:unknown}>(request,4096),url=feedUrl(input.url);
+ if(input.refresh!==undefined&&typeof input.refresh!=='boolean')fail('INVALID_INPUT');
+ const feed=await rssFeedCoordinator(env,url).rssPreview(new Request(request.url,{headers:request.headers}),url,input.refresh===true);
  const {days}=await rssSettings(env.DB,ownerId);
  const now=Date.now(),earliest=now-days*DAY_MS;
  const items=feed.items.filter(article=>{

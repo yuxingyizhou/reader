@@ -26,6 +26,11 @@ describe('RSS Feishu digest',()=>{
   const card=digestPayload('2026-12-02',[{title:'Test',feed:summarizeDigestFeed(items,end)}],'https://reader.example.org');
   expect(JSON.stringify(card)).toContain('2 篇新增');
   expect(card.msg_type).toBe('interactive');
+  const body=JSON.stringify(card.card.body);
+  expect(body).toContain('[end]');
+  expect(body).not.toContain('[new]');
+  expect(body).toContain('其余 1 篇新增文章');
+  expect(body).toContain('Test · 1 篇');
  });
  it('keeps full source counts and meaningful links within the Feishu byte limit',()=>{
   const url='https://example.org/('+('a'.repeat(1900))+')';
@@ -52,6 +57,7 @@ it('tests stored credentials through the authenticated Worker and only exposes s
  let unexpectedRequests=0;
  const feedRequests=new Map<string,number>();
  const digests:unknown[]=[];
+ let refreshStage=false;
  const publishedAt=new Date(Date.now()-120_000).toUTCString();
  const deliveries:{url:string;timestamp:string;sign:string;card:{header:{title:{content:string};subtitle:{content:string}}}}[]=[];
  const h=await createHarness({outbound:async request=>{
@@ -61,7 +67,7 @@ it('tests stored credentials through the authenticated Worker and only exposes s
    feedRequests.set(id,(feedRequests.get(id)??0)+1);
    if(!url.search)return new Response(null,{status:302,headers:{location:url.pathname+'?feed=1'}});
    if(id==='47')return new Response(null,{status:503});
-   const item=Number(id)<9?`<item><title>新文章 ${id}</title><link>https://example.org/article/${id}</link><pubDate>${publishedAt}</pubDate></item>`:'';
+   const item=id==='0'&&!refreshStage?'<item><title>上次缓存的文章</title><link>https://example.org/old</link><pubDate>'+publishedAt+'</pubDate></item>':Number(id)<9?`<item><title>新文章 ${id}</title><link>https://example.org/article/${id}</link><pubDate>${publishedAt}</pubDate></item>`:'';
    return new Response(`<rss><channel><title>来源 ${id}</title>${item}</channel></rss>`);
   }
   if(request.url!==webhook){unexpectedRequests++;return new Response(null,{status:404});}
@@ -97,6 +103,7 @@ it('tests stored credentials through the authenticated Worker and only exposes s
   expect(deliveries[0].sign).toBe(await feishuSign(deliveries[0].timestamp,secret));
   expect(deliveries[0].card.header.title.content).toContain('简报测试');
   expect(deliveries[0].card.header.subtitle.content).toContain('示例数据');
+  expect(JSON.stringify(deliveries[0])).toContain('其余 2 篇新增文章');
   const reply=await rejected.text();
   expect(JSON.parse(reply)).toMatchObject({error:{code:'FEISHU_REJECTED',providerCode:19021,providerStatus:200}});
   expect(reply).not.toContain(webhook);
@@ -116,6 +123,10 @@ it('tests stored credentials through the authenticated Worker and only exposes s
   await h.db.batch(Array.from({length:49},(_,index)=>h.db.prepare(
    "INSERT INTO library_content_items(id,owner_id,kind,title,source_url,status,saved_at) VALUES(?,?,'newsletter',?,?,?,?)"
   ).bind(`rss-${index}`,owner,`来源 ${index}`,`https://feeds.example.org/rss/${index}`,index===48?'paused':'following',index)));
+  const feedUrl='https://feeds.example.org/rss/0';
+  const previewFeed=()=>call('/api/library/rss','POST',{url:feedUrl});
+  expect(await (await previewFeed()).json()).toMatchObject({items:[{title:'上次缓存的文章'}]});
+  refreshStage=true;
   const firstDue=Date.now()-60_000;
   await h.db.prepare('UPDATE library_rss_feishu SET enabled=1,next_run_at=?').bind(firstDue).run();
   const run=()=>call('/__test/feishu-cron');
@@ -123,8 +134,11 @@ it('tests stored credentials through the authenticated Worker and only exposes s
   expect(firstRun.ok,await firstRun.clone().text()).toBe(true);
   expect(feedRequests.size).toBe(48);
   expect(feedRequests.has('48')).toBe(false);
-  expect([...feedRequests.values()].reduce((total,count)=>total+count,0)).toBe(96);
+  expect([...feedRequests.values()].reduce((total,count)=>total+count,0)).toBe(98);
   expect(digests).toHaveLength(1);
+  expect(await (await previewFeed()).json()).toMatchObject({items:[{title:'新文章 0'},{title:'上次缓存的文章'}]});
+  expect(feedRequests.get('0')).toBe(4);
+
   const digest=JSON.stringify(digests[0]);
   expect(digest).toContain('**48**');
   expect(digest).toContain('**47**');
