@@ -16,7 +16,6 @@
 .reader-setting-toggles{display:grid;border-top:1px solid var(--color-border);padding-top:5px}
 .reader-setting-toggles label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:9px;min-height:44px;padding:4px 0;font-size:var(--font-control);cursor:pointer}
 .reader-setting-toggles input{width:16px;height:16px;margin:0;accent-color:var(--color-accent)}
-.reader-settings .reader-motion-hint{display:block;margin:2px 0 0;padding:0;color:var(--color-text-muted);font-size:var(--font-meta);line-height:1.45}
 .reader-advanced-grid>.text-button{justify-self:start;margin:0;min-height:44px;font-size:var(--font-meta)}
 .reader-settings :is(select,input,button,summary):focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
 @media(max-width:360px){.reader-basic-settings,.reader-advanced-grid{grid-template-columns:minmax(0,1fr)}}

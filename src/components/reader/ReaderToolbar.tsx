@@ -55,10 +55,10 @@ export default function ReaderToolbar({settings,onChange,onSetDefault,tablet=fal
     <div className="reader-setting-toggles">
      <label className="reader-animation"><input type="checkbox" checked={Boolean(settings.indent)} onChange={event=>onChange({...settings,indent:event.target.checked})}/><span>首行缩进</span></label>
      <label className="reader-animation"><input type="checkbox" checked={settings.animation} onChange={event=>onChange({...settings,animation:event.target.checked})}/>
-      <span>仿真翻页<span className="reader-motion-hint">{settings.animation?'卷页动画已开启':'关闭时直接换页'}</span></span>
+      <span>仿真翻页</span>
      </label>
      <label className="reader-animation"><input type="checkbox" checked={Boolean(settings.selectionMode)} onChange={event=>onChange({...settings,selectionMode:event.target.checked})}/>
-      <span>选字模式<span className="reader-motion-hint">页边也可选字，用按钮翻页</span></span>
+      <span>选字模式</span>
      </label>
     </div>
     {onSetDefault&&<button type="button" className="text-button" onClick={onSetDefault}>将当前排版设为默认</button>}
