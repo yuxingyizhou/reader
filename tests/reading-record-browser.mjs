@@ -26,7 +26,10 @@ try{
  await page.getByRole('button',{name:'删除阅读记录',exact:true}).click();await page.screenshot({path:`${server.root}/record-delete-confirm.png`});await page.getByRole('button',{name:'确认删除记录',exact:true}).click();await page.getByText('第 1 / 1 页 · 共 5 条').waitFor();
  assert.equal((await rpc('get_personal_shelf_entry',{p_entry_id:item.id})).seconds,3000);await page.getByRole('tab',{name:'概览',exact:true}).click();await page.getByText('00:50:00',{exact:true}).waitFor();await page.getByRole('tab',{name:'阅读记录',exact:true}).click();await page.locator('.journal-entry').first().waitFor();assert.equal(await page.locator('.journal-entry').count(),5);
  await page.locator('.shelf-dialog-close').click();await page.goto(server.base);await page.getByRole('button',{name:'账户与资料',exact:true}).click();await page.getByRole('menuitem',{name:'个人资料',exact:true}).click();
- await page.getByText('单次实际阅读满 10 分钟才保存记录并计入累计时长；休息时间不计入。').waitFor();
+ const profile=page.getByRole('dialog',{name:'书房操作'});
+ await profile.getByRole('heading',{name:'我的时间书架',exact:true}).waitFor();
+ await profile.getByRole('heading',{name:'每一次阅读',exact:true}).waitFor();
+ assert.equal(await profile.getByText(/真实书籍的阅读时间|单次实际阅读满 10 分钟才保存记录/).count(),0);
  await page.locator('.one-line-entry').first().getByRole('button',{name:'删除阅读记录',exact:true}).click();await page.locator('.one-line-entry').first().getByRole('button',{name:'确认删除记录',exact:true}).click();await page.getByText(/第 1 \/ 1 页 · 共 4 条/).first().waitFor();
  assert.equal((await rpc('reading_summary')).totalSeconds,2400);assert.equal((await rpc('my_reading_one_lines_page')).total,4);await page.screenshot({path:`${server.root}/records-after-delete.png`});
  await page.getByRole('button',{name:'关闭',exact:true}).click();await page.getByRole('button',{name:/或，回到自己的书房/}).click();await page.getByRole('region',{name:'本次选书'}).waitFor();await page.getByRole('button',{name:/记录删除验收.*选择/}).click();await page.getByRole('button',{name:/结束阅读/}).waitFor();
