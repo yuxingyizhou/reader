@@ -7,12 +7,36 @@ import {safeCoverUrl} from '../../../lib/bookshelf/urls';
 import {validIsbn} from '../../../lib/bookshelf/normalize';
 import {downloadCover} from './download';
 import {coverFailureCode,type CoverFailureStage} from '../../../lib/bookshelf/cover-errors';
+import type {EpubMetadata} from '../../../lib/reader/epub-metadata';
 
 export type CoverState='queued'|'saving'|'ready'|'failed'|'deleted'|'missing';
 export type CoverRow={entry_id:string;source_json:string;resolved_source:string|null;state:CoverState;generation:number;object_key:string|null;mime:string|null;bytes:number;attempts:number;retry_at:number;updated_at:number;saved_at:number|null;last_error:string|null};
 type Options={fetcher?:typeof fetch;lookup?:(isbn:string)=>Promise<string|null>};
 const row=(env:Env,id:string)=>one<CoverRow>(env.DB,'SELECT * FROM book_covers WHERE entry_id=?',[id]);
 const cleanup=(env:Env,key:string)=>env.DB.prepare('INSERT INTO book_cover_cleanup(object_key) VALUES(?) ON CONFLICT(object_key) DO UPDATE SET generation=generation+1').bind(key).run();
+
+export async function saveEmbeddedCover(env:Env,entryId:string,uploadId:string,cover:NonNullable<EpubMetadata['cover']>){
+ const bucket=env.READER_FILES;
+ const current=await row(env,entryId);
+ if(!bucket||!current||current.state==='ready'||current.state==='deleted')return;
+ const key=`covers/${entryId}/${crypto.randomUUID()}`;
+ try{
+  await bucket.put(key,cover.bytes,{httpMetadata:{contentType:cover.mime}});
+  const now=Date.now();
+  const saved=await env.DB.prepare(`UPDATE book_covers SET state='ready',generation=generation+1,object_key=?,epub_embedded=1,
+   mime=?,bytes=?,resolved_source=NULL,attempts=0,retry_at=0,updated_at=?,saved_at=?,last_error=NULL
+   WHERE entry_id=? AND generation=? AND state NOT IN ('ready','deleted') AND
+   EXISTS (SELECT 1 FROM reader_uploads u JOIN shelf_entries e ON e.user_id=u.owner_id AND e.book_id=u.book_id
+    WHERE u.id=? AND u.status='ready' AND e.id=book_covers.entry_id AND e.hidden=0)`)
+   .bind(key,cover.mime,cover.bytes.length,now,now,entryId,current.generation,uploadId).run();
+  if(saved.meta.changes)return;
+ }catch(error){
+  await cleanup(env,key);
+  throw error;
+ }
+ await cleanup(env,key);
+}
+
 export async function saveCover(env:Env,id:string,options:Options={}):Promise<CoverState>{
  if(!env.READER_FILES)fail('READER_STORAGE_UNCONFIGURED',503);
  const current=await row(env,id),now=Date.now();if(!current)fail('NOT_FOUND',404);
@@ -31,7 +55,7 @@ export async function saveCover(env:Env,id:string,options:Options={}):Promise<Co
   stage='storage';
   await env.READER_FILES.put(key,image.bytes,{httpMetadata:{contentType:image.mime}});
   stage='registry';
-  const publish=await env.DB.prepare("UPDATE book_covers SET state='ready',resolved_source=?,mime=?,bytes=?,saved_at=?,updated_at=?,last_error=NULL,retry_at=0 WHERE entry_id=? AND generation=? AND state='saving' AND object_key=?").bind(source,image.mime,image.bytes.length,Date.now(),Date.now(),id,generation,key).run();
+  const publish=await env.DB.prepare("UPDATE book_covers SET state='ready',epub_embedded=0,resolved_source=?,mime=?,bytes=?,saved_at=?,updated_at=?,last_error=NULL,retry_at=0 WHERE entry_id=? AND generation=? AND state='saving' AND object_key=?").bind(source,image.mime,image.bytes.length,Date.now(),Date.now(),id,generation,key).run();
   if(!publish.meta.changes)await cleanup(env,key);
  }catch(error){
   await env.DB.prepare("UPDATE book_covers SET state='failed',object_key=NULL,last_error=?,updated_at=?,retry_at=? WHERE entry_id=? AND generation=? AND state='saving'").bind(coverFailureCode(error,stage),Date.now(),Date.now()+Math.min(3600000,60000*2**current.attempts),id,generation).run();

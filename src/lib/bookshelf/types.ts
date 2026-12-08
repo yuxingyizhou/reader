@@ -2,7 +2,7 @@ export type ShelfStatus='want'|'reading'|'read';
 export type ShelfSource='manual'|'file'|'goodreads'|'weread'|'site';
 import type {OpenLibraryFields} from './open-library';
 export type ShelfMetadata={title:string;author:string;isbn:string|null;coverUrl:string|null;intro:string|null;sourceUrl:string|null}&OpenLibraryFields;
-export type ShelfItem=ShelfMetadata&{localCoverUrl?:string|null;id:string;bookId:string|null;privateBook?:boolean;status:ShelfStatus;addedAt:string;lastReadAt:string|null;seconds:number;amberCreatedAt:string|null;source:ShelfSource;hidden?:boolean;externalProgress?:number|null;externalSeconds?:number;amberSeconds?:number};
+export type ShelfItem=ShelfMetadata&{localCoverUrl?:string|null;epubIntro?:string;id:string;bookId:string|null;privateBook?:boolean;status:ShelfStatus;addedAt:string;lastReadAt:string|null;seconds:number;amberCreatedAt:string|null;source:ShelfSource;hidden?:boolean;externalProgress?:number|null;externalSeconds?:number;amberSeconds?:number};
 export type ShelfQuery={query:string;status:ShelfStatus|'all';sort:'added'|'readAt'|'title'|'author';page:number;missing?:''|'intro'|'tags'};
 export type ShelfPage={items:ShelfItem[];total:number;page:number;pages:number;pageSize:24;counts:{all:number;want:number;reading:number;read:number}};
 export type LibraryImportDetails={rating?:number|null;pages?:number|null;publicationYear?:number|null;completedDate?:string|null;startedDate?:string|null;category?:string|null;tags?:string[]};

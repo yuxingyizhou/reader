@@ -7,6 +7,38 @@ const call=(path:string,input?:unknown,cookie=admin,origin='http://localhost')=>
 beforeAll(async()=>{h=await createHarness({readerEnabled:true});expect((await h.fetch('http://localhost/api/admin/bootstrap',{method:'POST',headers:{origin:'http://localhost','content-type':'application/json','x-bootstrap-secret':'test-bootstrap-secret'},body:JSON.stringify({email:'admin@example.com',name:'Admin',password:'Admin-password-123'})})).status).toBe(201);admin=capture(await call('/api/auth/sign-in/email',{email:'admin@example.com',password:'Admin-password-123'},''));for(const name of ['alice','bob']){expect((await call('/api/admin/users',{email:name+'@example.com',name,password:'Reader-password-123'})).status).toBe(201);const cookie=capture(await call('/api/auth/sign-in/email',{email:name+'@example.com',password:'Reader-password-123'},''));if(name==='alice')alice=cookie;else bob=cookie;}const response=await call('/api/rpc',{method:'add_book',args:{p_title:'共享测试书',p_author:'本地作者'}},alice);expect(response.status).toBe(200);bookId=(await response.json() as any).data.id;fileBytes=new Uint8Array(await(await makeReaderZip(readerEntries())).arrayBuffer());hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',fileBytes as Uint8Array<ArrayBuffer>))].map(n=>n.toString(16).padStart(2,'0')).join('');});
 afterAll(async()=>h?.dispose());
 const reserve=(cookie=alice,extra={})=>call('/api/reader/uploads',{bookId,filename:'中文样书.epub',bytes:fileBytes.length,sha256:hash,...extra},cookie);
+it('reads and saves the EPUB cover and private description for the attached shelf edition',async()=>{
+ const rpc=async(method:string,args:unknown)=>(await (await call('/api/rpc',{method,args},alice)).json() as any).data;
+ const target=await rpc('prepare_private_epub',{p_status:'want',p_metadata:{title:'元数据样书',author:'确认作者'}});
+ const cover=Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64'));
+ const entries=readerEntries({'EPUB/images/cover.png':cover});
+ entries['EPUB/package.opf']=entries['EPUB/package.opf']
+  .replace('</metadata>','<dc:creator>文件作者</dc:creator><dc:description><![CDATA[<p>书内简介。</p>]]></dc:description><dc:identifier>urn:isbn:9787208172036</dc:identifier></metadata>')
+  .replace('<manifest>','<manifest><item id="cover" href="images/cover.png" media-type="image/png" properties="cover-image"/>');
+ const bytes=new Uint8Array(await (await makeReaderZip(entries)).arrayBuffer());
+ const sha256=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
+ const reserved=await reserve(alice,{bookId:target.book.id,sha256,bytes:bytes.length});
+ expect(reserved.status).toBe(201);
+ const id=(await reserved.json() as any).id;
+ const uploaded=await h.fetch('http://localhost/api/reader/uploads/'+id+'/body?entry='+encodeURIComponent(target.entryId),{method:'PUT',headers:{origin:'http://localhost',cookie:alice,'content-type':'application/epub+zip'},body:bytes});
+ expect(uploaded.status).toBe(200);
+ const shelf=await rpc('get_personal_shelf_entry',{p_entry_id:target.entryId});
+ expect(shelf).toMatchObject({title:'元数据样书',author:'确认作者',isbn:'9787208172036',epubIntro:'书内简介。',intro:null});
+ expect(shelf.localCoverUrl).toMatch(/^\/api\/book-covers\//);
+ expect((await call(shelf.localCoverUrl,undefined,bob)).status).toBe(404);
+ const image=await call(shelf.localCoverUrl,undefined,alice);
+ expect(image.headers.get('content-type')).toBe('image/png');
+ expect(new Uint8Array(await image.arrayBuffer())).toEqual(cover);
+ const config={entryIds:[target.entryId],contentIds:[],fields:[],includeProfile:false};
+ const preview=await call('/api/library/publications/preview',config,alice);
+ expect(preview.status).toBe(200);
+ expect(await preview.json()).toMatchObject({books:[{title:'元数据样书',intro:null}]});
+ const publication=await call('/api/library/publications',{...config,expectedRevision:0,confirmed:true},alice);
+ expect(publication.status).toBe(200);
+ const {slug}=await publication.json() as {slug:string};
+ expect((await call('/api/public/library/'+slug+'/covers/0',undefined,'')).status).toBe(404);
+ expect((await call('/api/reader/uploads/'+id+'/delete',{confirmation:'中文样书.epub'},alice)).status).toBe(200);
+});
 it('denies guests, validates origin and metadata, and reserves an owner-bound file',async()=>{expect((await call('/api/reader/uploads',undefined,'')).status).toBe(401);expect((await call('/api/reader/uploads',{bookId,filename:'x.epub',bytes:12,sha256:hash},alice,'https://evil.invalid')).status).toBe(403);expect((await reserve(alice,{bytes:30*1024*1024+1})).status).toBe(413);const r=await reserve();expect(r.status).toBe(201);uploaded=(await r.json() as any).id;expect(uploaded).toMatch(/^[a-f0-9-]{36}$/);});
 it('streams a checked EPUB and limits list and content to its owner',async()=>{const denied=await h.fetch('http://localhost/api/reader/uploads/'+uploaded+'/body',{method:'PUT',headers:{origin:'http://localhost',cookie:bob,'content-type':'application/epub+zip'},body:fileBytes});expect(denied.status).toBe(403);const r=await h.fetch('http://localhost/api/reader/uploads/'+uploaded+'/body',{method:'PUT',headers:{origin:'http://localhost',cookie:alice,'content-type':'application/epub+zip','content-length':String(fileBytes.length)},body:fileBytes});expect(r.status,await r.clone().text()).toBe(200);const privateList=await call('/api/reader/uploads?bookId='+bookId,undefined,bob);expect((await privateList.json() as any).items).toHaveLength(0);expect((await call('/api/reader/uploads/'+uploaded+'/content',undefined,bob)).status).toBe(404);const list=await call('/api/reader/uploads?bookId='+bookId,undefined,alice);expect(list.status).toBe(200);const data=await list.json() as any;expect(data.items).toHaveLength(1);expect(data.items[0]).toMatchObject({mine:true,canDelete:true,bytes:fileBytes.length,sha256:hash});expect(JSON.stringify(data)).not.toMatch(/alice@example|owner_id|object_key|cookie/i);const body=await call('/api/reader/uploads/'+uploaded+'/content',undefined,alice);expect(body.status).toBe(200);expect(body.headers.get('cache-control')).toBe('private, no-store');expect(new Uint8Array(await body.arrayBuffer())).toEqual(fileBytes);});
 it('enforces filename confirmation and owner/admin deletion on the server',async()=>{expect((await call('/api/reader/uploads/'+uploaded+'/delete',{confirmation:'中文样书.epub'},bob)).status).toBe(403);expect((await call('/api/reader/uploads/'+uploaded+'/delete',{confirmation:'wrong'},alice)).status).toBe(400);expect((await call('/api/reader/uploads/'+uploaded+'/delete',{confirmation:'中文样书.epub'},alice)).status).toBe(200);expect((await call('/api/reader/uploads/'+uploaded+'/content',undefined,bob)).status).toBe(404);expect((await call('/api/reader/uploads?bookId='+bookId,undefined,bob).then(r=>r.json()) as any).items).toEqual([]);});

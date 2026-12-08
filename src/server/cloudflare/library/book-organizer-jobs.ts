@@ -12,7 +12,7 @@ type JobRow={owner_id:string;entry_id:string;attempts:number;cache_only:number;a
 const targetFields=(target:JobRow['target'])=>({intro:target==='all'||target==='intro',category:target==='all'||target==='category',tags:target==='all'||target==='tags'});
 const leaseMs=15*60*1000;
 const missing={
- intro:"trim(coalesce(json_extract(e.metadata,'$.intro'),''))=''",
+ intro:"trim(coalesce(json_extract(e.metadata,'$.intro'),''))='' AND coalesce(e.epub_intro,'')=''",
  category:"trim(coalesce(d.category,''))=''",
  tags:"coalesce(json_array_length(d.tags_json),0)=0"
 };

@@ -16,8 +16,15 @@ export async function routeBookCovers(request:Request,env:Env){
   const match=url.pathname.match(/^\/api\/book-covers\/entries\/([^/]+)$/);if(!match)fail('NOT_FOUND',404);
   let id:string;try{id=decodeURIComponent(match[1]);}catch{fail('INVALID_INPUT');}if(id.length>300)fail('INVALID_INPUT');
   const entry=await one<{user_id:string}>(env.DB,'SELECT user_id FROM shelf_entries WHERE id=?',[id]);if(!entry||entry.user_id!==actor.userId&&actor.role!=='admin')fail('NOT_FOUND',404);
-  const state=await saveCover(env,id);if(state!=='ready')fail('NOT_FOUND',404);
-  const row=await one<CoverRow>(env.DB,'SELECT * FROM book_covers WHERE entry_id=?',[id]);if(!row?.object_key)fail('NOT_FOUND',404);
+  const state=await saveCover(env,id);if(state!=='ready'&&state!=='saving')fail('NOT_FOUND',404);
+  const readCover=()=>one<CoverRow>(env.DB,'SELECT * FROM book_covers WHERE entry_id=?',[id]);
+  let row=await readCover();
+  // A second view can arrive while the first request or the scheduled job saves the image.
+  for(let retries=0;row?.state==='saving'&&retries<8&&!request.signal.aborted;retries++){
+   await new Promise(resolve=>setTimeout(resolve,500));
+   row=await readCover();
+  }
+  if(row?.state!=='ready'||!row.object_key)fail('NOT_FOUND',404);
   const object=await env.READER_FILES.get(row.object_key);
   const fresh=await one<{generation:number;state:string}>(env.DB,'SELECT generation,state FROM book_covers WHERE entry_id=?',[id]);
   if(!object||fresh?.state!=='ready'||fresh.generation!==row.generation)fail('NOT_FOUND',404);

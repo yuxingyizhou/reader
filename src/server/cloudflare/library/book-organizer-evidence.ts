@@ -1,5 +1,5 @@
 import type {OrganizerEdition,OrganizerFact} from '../../../lib/library/book-organizer';
-import {validIsbn} from '../../../lib/bookshelf/normalize';
+import {canonicalIsbn} from '../../../lib/bookshelf/normalize';
 import {authRuntime} from '../auth';
 import type {Env} from '../env';
 import {DomainError,fail} from '../errors';
@@ -26,13 +26,7 @@ const keysOf = (value: unknown) => strings(array(value).map(item => object(item)
 const norm = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 const person = (value: string) => norm(value.replace(/^[（(【\[][\p{L}]{1,8}[）)】\]]\s*/u,'').replace(/\s*(?:[，,]\s*)?著$/u,''));
 const language = (value: string) => ({zh:'zho',chi:'zho',en:'eng',fre:'fra',ger:'deu',ja:'jpn',jap:'jpn'} as Record<string,string>)[value.toLowerCase()] || value.toLowerCase();
-export function canonicalIsbn(input: string | null | undefined) {
- const value = input?.replace(/[\s-]/g,'').toUpperCase() || '';
- if (!validIsbn(value)) return '';
- if (value.length === 13) return /^(978|979)/.test(value) ? value : '';
- const base = '978'+value.slice(0,9);
- return base+(10-[...base].reduce((sum,n,i)=>sum+Number(n)*(i%2?3:1),0)%10)%10;
-}
+export {canonicalIsbn};
 
 function fields(value: unknown, names: string[]) {
  return Object.fromEntries(Object.entries(object(value)).filter(([name])=>names.includes(name)));
@@ -221,6 +215,16 @@ export function verifiedCandidate(book:CatalogBook,candidate:OrganizerEdition,is
   (!book.publisher||candidate.publishers.some(value=>norm(value)===norm(book.publisher!)))&&
   (!book.translator||candidate.translators.some(name=>person(name)===person(book.translator!)));
 }
+
+function romanizedCandidate(book:CatalogBook,candidate:OrganizerEdition,isbn:string){
+ const han=(value:string)=>/\p{Script=Han}/u.test(value);
+ const latin=(value:string)=>/\p{Script=Latin}/u.test(value)&&!han(value)&&!/[^\p{Script=Latin}\p{M}\p{N}\p{P}\p{Z}\s]/u.test(value);
+ return !!isbn&&candidate.isbns.includes(isbn)&&han(book.title)&&han(book.author)&&latin(candidate.title)&&
+  candidate.authors.length>0&&candidate.authors.every(latin)&&
+  (!book.language||language(book.language)==='zho')&&(!candidate.languages.length||candidate.languages.includes('zho'))&&
+  (!book.publisher||candidate.publishers.some(value=>norm(value)===norm(book.publisher!)))&&
+  (!book.translator||candidate.translators.some(name=>person(name)===person(book.translator!)));
+}
 export async function localOpenLibraryCandidates(db:D1Database,book:CatalogBook,isbn:string,selection:string|null):Promise<Candidate[]>{
  if(selection&&itemId.test(selection))return [];
  const query=selection?'SELECT data FROM library_organizer_catalog_editions WHERE edition_id=?':
@@ -259,17 +263,18 @@ export async function matchBook(lookup:Lookup,book:CatalogBook,selection:string|
   distinct.set(key,previous?{...previous,facts:candidate.facts.length?candidate.facts:previous.facts,
    subjects:strings([...previous.subjects,...candidate.subjects]),literary:previous.literary||candidate.literary,complete:previous.complete&&candidate.complete}:candidate);
  }
- const manual=candidates.find(candidate=>candidate.id===selection&&(!isbn||candidate.isbns.includes(isbn))&&norm(candidate.title)===norm(book.title)&&
+ const manual=candidates.find(candidate=>candidate.id===selection&&(romanizedCandidate(book,candidate,isbn)||((!isbn||candidate.isbns.includes(isbn))&&norm(candidate.title)===norm(book.title)&&
   (!book.author||book.author.split(/\s*[/、;；]\s*/).every(name=>candidate.authors.some(author=>person(author)===person(name))))&&
   (!book.language||!candidate.languages.length||candidate.languages.includes(language(book.language)))&&
   (!book.publisher||!candidate.publishers.length||candidate.publishers.some(value=>norm(value)===norm(book.publisher!)))&&
-  (!book.translator||!candidate.translators.length||candidate.translators.some(name=>person(name)===person(book.translator!))));
+  (!book.translator||!candidate.translators.length||candidate.translators.some(name=>person(name)===person(book.translator!))))));
  const single=!conflict&&distinct.size===1?[...distinct.values()][0]:null;
  const matching=manual||(!selection&&single?.complete?single:null);
  const partial=result.some(value=>value.status==='rejected');
  if(partial&&!selection&&!isbn&&distinct.size<=1)throw retry||new OrganizerCatalogRetry(null);
  return {edition:matching&&(selection||isbn||!partial)?matching:null,
-  candidates:candidates.slice(0,8),reason:matching&&(selection||isbn||!partial)?null:candidates.length?'ambiguous':'no_version'};
+  candidates:candidates.slice(0,8),reason:matching&&(selection||isbn||!partial)?null:
+   !selection&&candidates.length===1&&romanizedCandidate(book,candidates[0],isbn)?'confirm_romanized':candidates.length?'ambiguous':'no_version'};
 }
 
 export function introFromFacts(facts:OrganizerFact[]) {

@@ -1,14 +1,12 @@
 import {safeCoverUrl} from '../../../lib/bookshelf/urls';
 import {fail} from '../errors';
 import {coverRedirect} from './redirects';
+import {MAX_COVER_BYTES,rasterCoverType} from '../../../lib/bookshelf/cover-raster';
 
-export const MAX_COVER_BYTES=2*1024*1024;
+export {MAX_COVER_BYTES};
 export function coverMime(bytes:Uint8Array,header:string){
  const mime=header.split(';')[0].trim().toLowerCase();
- const signature=bytes.length>=12&&bytes[0]===137&&String.fromCharCode(...bytes.slice(1,4))==='PNG'&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10?'image/png':
-  bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'image/jpeg':
-  bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP'?'image/webp':
-  bytes.length>=6&&['GIF87a','GIF89a'].includes(String.fromCharCode(...bytes.slice(0,6)))?'image/gif':null;
+ const signature=rasterCoverType(bytes);
  if(!signature||mime!==signature&&!['application/octet-stream','binary/octet-stream'].includes(mime))fail('COVER_INVALID');return signature;
 }
 export async function downloadCover(source:string,fetcher:typeof fetch=fetch){

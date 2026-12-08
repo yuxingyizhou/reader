@@ -1,7 +1,7 @@
-import {ZipWriter,Uint8ArrayWriter,TextReader} from '@zip.js/zip.js';
+import {ZipWriter,Uint8ArrayReader,Uint8ArrayWriter,TextReader} from '@zip.js/zip.js';
 export async function makeReaderZip(entries){
  const writer=new ZipWriter(new Uint8ArrayWriter(),{useWebWorkers:false});
- for(const [path,text] of Object.entries(entries))await writer.add(path,new TextReader(text),{level:0});
+ for(const [path,data] of Object.entries(entries))await writer.add(path,typeof data==='string'?new TextReader(data):new Uint8ArrayReader(data),{level:0});
  return new Blob([await writer.close()],{type:'application/epub+zip'});
 }
 export function readerEntries(extra={}){

@@ -4,6 +4,13 @@ import {readImportDetails} from './import-details';
 import {readOpenLibraryFields,type OpenLibraryFields} from './open-library';
 const text=(v:unknown)=>typeof v==='string'?v.trim():typeof v==='number'&&Number.isFinite(v)?String(v):'';
 export function validIsbn(s:string){if(/^\d{13}$/.test(s))return [...s].reduce((n,c,i)=>n+Number(c)*(i%2?3:1),0)%10===0;if(/^\d{9}[\dX]$/.test(s))return [...s].reduce((n,c,i)=>n+(c==='X'?10:Number(c))*(10-i),0)%11===0;return false;}
+export function canonicalIsbn(input:string|null|undefined){
+ const value=input?.replace(/[\s-]/g,'').toUpperCase()||'';
+ if(!validIsbn(value))return '';
+ if(value.length===13)return /^(978|979)/.test(value)?value:'';
+ const base='978'+value.slice(0,9);
+ return base+(10-[...base].reduce((sum,n,i)=>sum+Number(n)*(i%2?3:1),0)%10)%10;
+}
 function identity(t:string,a:string,isbn:string|null){const s=JSON.stringify([t.toLowerCase().replace(/\s+/g,''),a.toLowerCase().replace(/\s+/g,''),isbn]);return [2166136261,2246822519,3266489917,668265263].map(seed=>{let h=seed;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return (h>>>0).toString(16).padStart(8,'0');}).join('');}
 export function normalizeCandidate(raw:unknown,source:ShelfSource,index:number):ImportCandidate{
  const r=(raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}) as Record<string,unknown>;

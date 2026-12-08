@@ -11,7 +11,7 @@ import {connectionPrompt,DEEPSEEK_BASE,organizerChat,organizerChoice,organizerEn
 type OrganizerEnv=Env;
 type Config={provider:OrganizerProvider;base_url:string;model:string;credential:string|null;terms_json:string;revision:number};
 type Book = CatalogBook & {intro?: string|null};
-type BookRow = {metadata:string;tags_json:string|null;category:string|null};
+type BookRow = {metadata:string;epub_intro:string|null;tags_json:string|null;category:string|null};
 export type OrganizerAutomation = {auto_fill:number;auto_publish:number;pilot_verified_at:number|null};
 export type BookProposal = {
  entryId:string;identity:string;revision:number;intro:string|null;categoryId:string|null;tagIds:string[];
@@ -113,12 +113,12 @@ export async function testOrganizer(env:Env,owner:string,fetcher=fetch){
  return {ok:true};
 }
 export async function currentBook(db:D1Database,owner:string,id:string,includeHidden=false){
- const row=await one<BookRow>(db,`SELECT e.metadata,d.tags_json,d.category FROM shelf_entries e
+ const row=await one<BookRow>(db,`SELECT e.metadata,e.epub_intro,d.tags_json,d.category FROM shelf_entries e
   LEFT JOIN library_entry_details d ON d.entry_id=e.id AND d.owner_id=e.user_id
   WHERE e.user_id=? AND e.id=? AND (e.hidden=0 OR ?)`,[owner,id,Number(includeHidden)]);
  if(!row)fail('FORBIDDEN',403);
  const book=JSON.parse(row.metadata) as Book;
- return {book,tags:JSON.parse(row.tags_json||'[]') as string[],category:row.category,intro:book.intro??null,
+ return {book,tags:JSON.parse(row.tags_json||'[]') as string[],category:row.category,intro:book.intro||row.epub_intro||null,
   identity:JSON.stringify([book.title,book.author,book.isbn,book.openLibraryEditionId,book.language,book.translator,book.publisher])};
 }
 export async function organizerVocabulary(db:D1Database,owner:string){

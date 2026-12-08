@@ -22,6 +22,7 @@ function fixture(t){
  for(const file of ['0009_open_library.sql','0015_library.sql','0023_book_organizer.sql','0024_book_organizer_v1.sql']){
   sql.exec(readFileSync(new URL('../cloudflare/migrations/'+file,import.meta.url),'utf8'));
  }
+ sql.exec('ALTER TABLE shelf_entries ADD COLUMN epub_intro TEXT');
  const DB={prepare(query){return {bind(...values){return {
   all:async()=>({results:sql.prepare(query).all(...values)}),first:async()=>sql.prepare(query).get(...values)||null,
   run:async()=>sql.prepare(query).run(...values)
@@ -32,7 +33,7 @@ function fixture(t){
   const prefix='9780000000'+String(index).padStart(2,'0');
   const isbn=group==='isbn'?prefix+(10-[...prefix].reduce((sum,digit,i)=>sum+Number(digit)*(i%2?3:1),0)%10)%10:null;
   const editionId='OL'+(index+1)+'M';
-  sql.prepare("INSERT INTO shelf_entries VALUES(?,'owner',?,'want',0,1)").run(id,JSON.stringify({title,author,isbn}));
+  sql.prepare("INSERT INTO shelf_entries(id,user_id,metadata,status,hidden,added_at) VALUES(?,'owner',?,'want',0,1)").run(id,JSON.stringify({title,author,isbn}));
   sql.prepare('INSERT INTO library_organizer_catalog_editions VALUES(?,?,?)').run(editionId,'试跑书目'+index,JSON.stringify({
    id:editionId,url:'https://openlibrary.org/books/'+editionId,title,authors:['测试作者'],isbns:isbn?[isbn]:[],languages:['zho'],
    publishers:['测试出版社'],translators:['测试译者'],subjects:[]
@@ -93,6 +94,22 @@ test('ISBN equivalence, known translation and related content facts require inde
  assert.equal(evidence.introFromFacts([subject]),null);
  assert.equal(evidence.introFromFacts([subject,{...location,values:['城市迁徙']}]),null);
  assert.match(evidence.introFromFacts([subject,location]),/城市迁徙.*上海/);
+});
+
+test('allows confirmation of a same-ISBN Chinese edition catalogued in Latin script',async()=>{
+ const book={title:'祥瑞：王莽和他的时代',author:'张向荣',isbn:'9787208172036'};
+ const id='OL43866137M';
+ const lookup=async (origin,path)=>{
+  if(origin.includes('wikidata'))return {search:[]};
+  if(path.startsWith('/authors/'))return {name:'Xiangrong Zhang'};
+  return {key:'/books/'+id,title:'Xiang rui',authors:[{key:'/authors/OL5A'}],isbn_13:[book.isbn],languages:[{key:'/languages/chi'}]};
+ };
+ const preview=await evidence.matchBook(lookup,book,null);
+ assert.equal(preview.reason,'confirm_romanized');
+ assert.equal(preview.edition,null);
+ assert.equal((await evidence.matchBook(lookup,book,id)).edition?.id,id);
+ assert.equal((await evidence.matchBook(lookup,{...book,isbn:'9780306406157'},id)).edition,null);
+ assert.equal((await evidence.matchBook(lookup,{...book,translator:'译者'},id)).edition,null);
 });
 
 test('ambiguous title and author editions require selection, and failed queries differ from empty results',async()=>{

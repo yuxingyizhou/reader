@@ -19,6 +19,7 @@ const messages:Record<string,string>={
  invalid_isbn:'ISBN 校验失败，请核对书上的号码。',
  title_only:'缺少作者线索，请先核对版本。',
  ambiguous:'有多个候选或版本证据冲突，请核对版本。',
+ confirm_romanized:'ISBN 一致，目录使用拉丁字母著录。请核对书名和作者后选择此版本。',
  no_version:'当前目录资料中未找到可确认的版本。',
  already_filled:'已有内容',
  insufficient_public_evidence:'缺少可公开使用的内容证据',
