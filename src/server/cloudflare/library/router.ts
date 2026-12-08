@@ -1,6 +1,6 @@
 import {jevSettings} from './jev';
 import {routeWereadAnnual} from './weread-annual';
-import {routeRss,routeRssCacheClear} from './rss';
+import {routeRss,routeRssCacheClear,rssFeedCoordinator} from './rss';
 import {routeFeishu} from './rss-feishu';
 import {OPML_FILE_LIMIT,planRssImport,rssGroups} from './rss-opml';
 import {record} from './validation';
@@ -49,7 +49,8 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  const rssSource=/^\/api\/library\/rss\/sources\/([a-f0-9-]{36})$/.exec(path);
  if(rssSource){
   const id=rssSource[1];
-  if(request.method==='GET')return json(await rssSavedArticle(env.DB,actor,id,u.searchParams.get('article')||''));
+  if(request.method==='GET')return json(await rssSavedArticle(env.DB,actor,id,u.searchParams.get('article')||'',
+   (url,articleId)=>rssFeedCoordinator(env,url).rssStoredArticle(articleId)));
   if(request.method==='POST')return json(await rssMarks(env.DB,actor,id,await body(request,256000)));
   if(request.method==='PATCH')return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.mark',id,await body(request,275000)));
   fail('METHOD_NOT_ALLOWED',405);

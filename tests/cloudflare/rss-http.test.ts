@@ -1,12 +1,18 @@
 import {beforeAll,afterAll,it,expect} from 'vitest';
 import {readFile} from 'node:fs/promises';
 import {createHarness} from './harness';
+import type {RssFeedPage} from '../../src/lib/library/rss';
 let h:Awaited<ReturnType<typeof createHarness>>,cookie='',upstream=0;
 const headers=()=>({cookie,origin:'http://localhost','content-type':'application/json'});
 const call=(path:string,method='GET',data?:unknown,override={})=>h.fetch('http://localhost'+path,{method,headers:{...headers(),...override},body:data?JSON.stringify(data):undefined});
 const day=24*60*60*1000;
 const cacheTestUrl='https://example.org/cache-test';
+const historyTestUrl='https://example.org/archive-test';
+let historyTestVersion=0;
 let cacheTestVersion=0;
+const curatedOpml=process.env.READER_CURATED_OPML_TEST_FILE;
+const aheadFixture=process.env.READER_AHEAD_RSS_TEST_FILE;
+const aheadUrl='https://magazine.sebastianraschka.com/feed';
 
 async function remove(selection:{ids:string[]}|{group:string}|{all:true},keep=false){
  const response=await call('/api/library/rss/delete/preview','POST',{selection});
@@ -17,6 +23,19 @@ async function remove(selection:{ids:string[]}|{group:string}|{all:true},keep=fa
 beforeAll(async()=>{
  h=await createHarness({outbound:async request=>{
   upstream++;expect(request.headers.has('cookie')).toBe(false);expect(request.headers.has('authorization')).toBe(false);
+  if(aheadFixture&&request.url===aheadUrl){
+   const bytes=await readFile(aheadFixture);
+   return new Response(new Uint8Array(bytes),{headers:{'content-length':String(bytes.length)}});
+  }
+  if(request.url===historyTestUrl){
+   const offsets=historyTestVersion===0?[...Array.from({length:62},(_,i)=>i+1),null]:[0];
+   const items=offsets.map(age=>{
+    const id=age===null?'undated':String(age);
+    const date=age===null?'':`<pubDate>${new Date(Date.now()-age*day-60_000).toUTCString()}</pubDate>`;
+    return `<item><guid>${id}</guid><title>Archive ${id}</title><link>${historyTestUrl}/${id}</link><description><![CDATA[<p>文章摘要</p><h2>文章正文</h2>]]></description>${date}</item>`;
+   }).join('');
+   return new Response(`<rss><channel><title>History</title>${items}</channel></rss>`);
+  }
   if(request.url===cacheTestUrl){
    if(cacheTestVersion===2)return new Response(null,{status:503});
    const id=cacheTestVersion===0?'old':'new';
@@ -50,8 +69,8 @@ it('fetches through the real Durable Object, strips upstream cookies, and caches
 it('applies the persisted account range on every query, including a cached feed',async()=>{
  const path='/api/library/rss/settings',url='https://openai.com/news/rss.xml';
  expect(await (await call(path)).json()).toEqual({days:30});
- for(const days of [null,'10',0,1.5,Number.MAX_SAFE_INTEGER+1])expect((await call(path,'PATCH',{days})).status).toBe(400);
- for(const [days,ids] of [[10,['1']],[60,['1','2','3']],[1,[]]] as const){
+ for(const days of ['10',0,1.5,Number.MAX_SAFE_INTEGER+1])expect((await call(path,'PATCH',{days})).status).toBe(400);
+ for(const [days,ids] of [[10,['1']],[60,['1','2','3']],[null,['4','1','2','3','5']],[1,[]]] as const){
   const r=await call(path,'PATCH',{days});
   expect(r.status,await r.clone().text()).toBe(200);
   expect(await (await call(path)).json()).toEqual({days});
@@ -151,10 +170,10 @@ it('keeps recent articles across requests and a source failure, and merges updat
   expect(await cleared.json()).toEqual({cleared:1,failed:0});
   expect(upstream).toBe(before+1);
   const cold=await call(feedPath,'POST',{url:cacheTestUrl});
-  expect(cold.ok).toBe(false);
-  expect(await cold.json()).toMatchObject({error:{code:'RSS_UPSTREAM_FAILED'}});
+  expect(cold.status).toBe(200);
+  expect(await cold.json()).toMatchObject({stale:true,items:[{id:'new'},{id:'old'}]});
   cacheTestVersion=1;
-  expect(await (await call(feedPath,'POST',{url:cacheTestUrl})).json()).toMatchObject({items:[{id:'new'}]});
+  expect(await (await call(feedPath,'POST',{url:cacheTestUrl})).json()).toMatchObject({items:[{id:'new'},{id:'old'}]});
   expect(await (await call(markPath+'?article=old')).json()).toMatchObject({article,mark:{starred:true}});
   expect(await h.db.prepare('SELECT status FROM library_content_items WHERE id=?').bind(id).first('status')).toBe('paused');
  }finally{
@@ -292,4 +311,72 @@ it('previews and deletes all RSS subscriptions including paused sources while pr
  expect(await removed.json()).toMatchObject({sources:before.sources+1});
  expect(await h.db.prepare("SELECT COUNT(*) n FROM library_content_items WHERE kind='newsletter'").first('n')).toBe(0);
  expect(await h.db.prepare('SELECT title FROM library_content_items WHERE id=?').bind(manualId).first('title')).toBe('手动收藏');
+});
+
+it('retains all fetched and migrated articles while the optional display range changes',async()=>{
+ const url=historyTestUrl,path='/api/library/rss',settings=path+'/settings';
+ const expired=new Date(Date.now()-70*day).toISOString();
+ expect((await call('/__test/rss-legacy','POST',{url,fetchedAt:expired})).status).toBe(200);
+ const created=await call('/api/library/content','POST',{kind:'newsletter',title:'History',sourceUrl:url,status:'following',requestId:crypto.randomUUID()});
+ expect(created.status).toBe(200);
+ const {id}=await created.json() as {id:string};
+ const before=upstream;
+ const page=async (options:Record<string,unknown>={})=>{
+  const result=await call(path,'POST',{url,summaries:true,...options});
+  expect(result.status,await result.clone().text()).toBe(200);
+  return await result.json() as RssFeedPage;
+ };
+ expect(await (await call(settings,'PATCH',{days:10})).json()).toEqual({days:10});
+ expect((await page()).items.map(article=>article.id)).toEqual(['1','2','3','4','5','6','7','8','9']);
+ expect(upstream).toBe(before+1);
+ expect(await (await call(settings,'PATCH',{days:null})).json()).toEqual({days:null});
+ expect(await (await call(settings)).json()).toEqual({days:null});
+
+ const first=await page({cacheOnly:true});
+ expect(first.items).toHaveLength(50);
+ expect(first.items[0]).toMatchObject({id:'1'});
+ expect(first.items[0].content).toBeUndefined();
+ expect(first.nextCursor).toBeDefined();
+ const second=await page({before:first.nextCursor});
+ expect(second.items.map(article=>article.id)).toEqual(['51','52','53','54','55','56','57','58','59','60','61','62','legacy','undated']);
+ expect(second.nextCursor).toBeUndefined();
+ expect(upstream).toBe(before+1);
+ const detail=await call(path+'/sources/'+id+'?article=62');
+ expect(detail.status,await detail.clone().text()).toBe(200);
+ expect(await detail.json()).toMatchObject({article:{id:'62',content:{value:expect.stringContaining('文章正文')}},mark:{readAt:null,starred:false}});
+
+ historyTestVersion=1;
+ expect((await call('/__test/rss-cache-age','POST',{url,fetchedAt:expired})).status).toBe(200);
+ expect((await page({cacheOnly:true})).items[0].id).toBe('1');
+ expect(upstream).toBe(before+1);
+ const refreshed=await page({refresh:true});
+ expect(refreshed.items[0].id).toBe('0');
+ expect(upstream).toBe(before+2);
+ expect((await page({before:refreshed.nextCursor})).items.map(article=>article.id)).toContain('62');
+ expect((await remove({ids:[id]})).status).toBe(200);
+});
+
+it.skipIf(!curatedOpml||!aheadFixture)('imports the curated OPML and caches the real oversized Ahead of AI feed',async()=>{
+ const opml=await readFile(curatedOpml!,'utf8'),before=upstream;
+ const imported=await call('/api/library/rss/opml','POST',{opml,keepGroups:true});
+ expect(imported.status,await imported.clone().text()).toBe(200);
+ expect(await imported.json()).toEqual({added:38,skipped:0,invalid:0});
+ expect(await h.db.prepare("SELECT source_url FROM library_content_items WHERE kind='newsletter' AND source_url=?").bind(aheadUrl).first('source_url')).toBe(aheadUrl);
+ expect(upstream).toBe(before);
+
+ expect((await call('/api/library/rss/settings','PATCH',{days:10_000})).status).toBe(200);
+ const response=await call('/api/library/rss','POST',{url:aheadUrl});
+ expect(response.status,await response.clone().text()).toBe(200);
+ const feed=await response.json() as {items:{id:string;publishedAt:string;content?:{truncated?:boolean}}[]};
+ expect(feed.items).toHaveLength(20);
+ expect(feed.items.some(article=>article.content?.truncated)).toBe(true);
+ expect(upstream).toBe(before+1);
+
+ expect((await call('/api/library/rss/settings','PATCH',{days:30})).status).toBe(200);
+ const recent=await call('/api/library/rss','POST',{url:aheadUrl});
+ expect(recent.status).toBe(200);
+ const filtered=await recent.json() as typeof feed;
+ const cutoff=Date.now()-30*day;
+ expect(filtered.items.map(article=>article.id)).toEqual(feed.items.filter(article=>Date.parse(article.publishedAt)>=cutoff).map(article=>article.id));
+ expect(upstream).toBe(before+1);
 });

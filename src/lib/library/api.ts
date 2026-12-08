@@ -1,7 +1,7 @@
 import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,PublicationScope,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
 import type {OrganizerSettings,OrganizerSettingsPatch,OrganizerProposal,OrganizerAcceptance,OrganizerPreviewInput,OrganizerFields,OrganizerField,OrganizerActivity,OrganizerBookSummary,OrganizerBatch,OrganizerPilotDecision,OrganizerPilotResult,OrganizerReceipt} from './book-organizer';
 import {RSS_CACHE_CLEAR_BATCH,type RssCacheClearResult} from './rss';
-import type {FeedArticle,RssFeed,RssMark,RssSettings,SavedRssArticle,RssFeishuSettings,RssFeishuPatch,RssImportPreview,RssImportResult,RssDeleteSelection,RssDeletePreview,RssDeleteResult} from './rss';
+import type {FeedArticle,RssArticleDetail,RssFeedCursor,RssFeedPage,RssMark,RssSettings,SavedRssArticle,RssFeishuSettings,RssFeishuPatch,RssImportPreview,RssImportResult,RssDeleteSelection,RssDeletePreview,RssDeleteResult} from './rss';
 export class LibraryApiError extends Error{
  constructor(code:string,public providerCode?:number|null,public providerStatus?:number){super(code);}
 }
@@ -16,7 +16,8 @@ export const libraryApi={
  rssFeishu:(signal?:AbortSignal)=>request<RssFeishuSettings>('rss/feishu','GET',undefined,signal),
  saveRssFeishu:(patch:RssFeishuPatch)=>request<RssFeishuSettings>('rss/feishu','PATCH',patch),
  testRssFeishu:()=>request<{ok:true}>('rss/feishu/test','POST',{}),
- rss:(url:string,signal?:AbortSignal,refresh=false)=>request<RssFeed>('rss','POST',refresh?{url,refresh:true}:{url},signal),
+ rss:(url:string,signal?:AbortSignal,options:{refresh?:boolean;before?:RssFeedCursor;cacheOnly?:boolean}={})=>
+  request<RssFeedPage>('rss','POST',{url,summaries:true,...options},signal),
  async clearRssCache(ids:string[]){
   const result:RssCacheClearResult={cleared:0,failed:0};
   for(let index=0;index<ids.length;index+=RSS_CACHE_CLEAR_BATCH){
@@ -27,11 +28,11 @@ export const libraryApi={
   return result;
  },
  rssSettings:(signal?:AbortSignal)=>request<RssSettings>('rss/settings','GET',undefined,signal),
- saveRssSettings:(days:number)=>request<RssSettings>('rss/settings','PATCH',{days}),
+ saveRssSettings:(days:number|null)=>request<RssSettings>('rss/settings','PATCH',{days}),
  rssMarks:(sourceId:string,ids:string[],signal?:AbortSignal)=>request<{items:RssMark[]}>(`rss/sources/${encodeURIComponent(sourceId)}`,'POST',{ids},signal),
  rssMark:(sourceId:string,article:FeedArticle,patch:{read?:boolean;starred?:boolean;opened?:true})=>request<RssMark>(`rss/sources/${encodeURIComponent(sourceId)}`,'PATCH',{article,...patch}),
  rssSaved:(mode:'starred'|'recent',page=1,signal?:AbortSignal,query='')=>request<{items:SavedRssArticle[];more:boolean}>(`rss/saved?mode=${mode}&page=${page}&q=${encodeURIComponent(query)}`,'GET',undefined,signal),
- rssArticle:(sourceId:string,id:string,signal?:AbortSignal)=>request<SavedRssArticle>(`rss/sources/${encodeURIComponent(sourceId)}?${new URLSearchParams({article:id})}`,'GET',undefined,signal),
+ rssArticle:(sourceId:string,id:string,signal?:AbortSignal)=>request<RssArticleDetail>(`rss/sources/${encodeURIComponent(sourceId)}?${new URLSearchParams({article:id})}`,'GET',undefined,signal),
  annualSnapshot:(year:number,signal?:AbortSignal)=>request<{report:WereadAnnualReport|null;snapshotRevision:number}>(`weread/annual?year=${year}`,'GET',undefined,signal),
  saveAnnual:(apiKey:string,year:number,expectedRevision:number,signal?:AbortSignal)=>request<{report:WereadAnnualReport|null;snapshotRevision:number}>('weread/annual','POST',{apiKey,year,expectedRevision},signal),
  deleteAnnual:(year:number,expectedRevision:number,signal?:AbortSignal)=>request<{report:null;snapshotRevision:number}>('weread/annual','DELETE',{year,expectedRevision},signal),

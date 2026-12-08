@@ -11,10 +11,14 @@ import {processOrganizerJobs} from '../../src/server/cloudflare/library/book-org
 import {runFeishuDaily} from '../../src/server/cloudflare/library/rss-feishu';
 export class ReadingCoordinator extends ProductionReadingCoordinator {
  async ageCachedFeed(fetchedAt:string){
-  const key='rss-feed:metadata';
-  const feed=await this.ctx.storage.get<Record<string,unknown>>(key);
-  if(!feed)throw Error('Missing RSS cache fixture');
-  await this.ctx.storage.put(key,{...feed,fetchedAt});
+  this.ctx.storage.sql.exec("UPDATE rss_archive_feed SET metadata=json_set(metadata,'$.fetchedAt',?) WHERE id=1",fetchedAt);
+ }
+ async seedLegacyFeed(url:string,fetchedAt:string){
+  await this.ctx.storage.put({
+   'rss-feed:metadata':{url,title:'Legacy feed',description:'',siteUrl:null,fetchedAt,chunks:1},
+   'rss-feed:items:0':[{id:'legacy',title:'Legacy article',url:url+'/old',publishedAt:fetchedAt,summary:'Legacy summary'}]
+  });
+  await this.alarm();
  }
 }
 export default {async fetch(request:Request,env:Env){
@@ -22,10 +26,11 @@ export default {async fetch(request:Request,env:Env){
  try{
   // Only this test worker exposes reservation controls; the production dispatcher does not.
   if(path==='/__test/organizer-cron')return json(await processOrganizerJobs(env));
-  if(path==='/__test/rss-cache-age'){
+  if(path==='/__test/rss-cache-age'||path==='/__test/rss-legacy'){
    const {url,fetchedAt}=await body<{url:string;fetchedAt:string}>(request);
    const coordinator=env.READING_COORDINATOR.getByName('rss-feed:'+url) as unknown as ReadingCoordinator;
-   await coordinator.ageCachedFeed(fetchedAt);
+   if(path==='/__test/rss-legacy')await coordinator.seedLegacyFeed(url,fetchedAt);
+   else await coordinator.ageCachedFeed(fetchedAt);
    return json(true);
   }
   if(path==='/__test/feishu-cron'){await runFeishuDaily(env);return json(true);}

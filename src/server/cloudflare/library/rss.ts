@@ -1,5 +1,5 @@
 import {DOMParser,XMLSerializer,type Element as XmlElement} from '@xmldom/xmldom';
-import {rssImageUrl,RSS_BODY_LIMIT,RSS_CACHE_CLEAR_BATCH,type RssCacheClearResult,type RssFeed,type FeedArticle,type FeedArticleContent} from '../../../lib/library/rss';
+import {rssImageUrl,RSS_BODY_LIMIT,RSS_CACHE_CLEAR_BATCH,RSS_FEED_MAX_MIB,type RssCacheClearResult,type RssFeed,type FeedArticle,type FeedArticleContent} from '../../../lib/library/rss';
 import {fail,json,DomainError} from '../errors';
 import {body} from '../security';
 import {read,statement} from '../db';
@@ -7,7 +7,8 @@ import {keys,record} from './validation';
 import type {Env} from '../env';
 import type {ReadingCoordinator} from '../coordinator';
 import {rssSettings} from './rss-state';
-const MAX_BYTES=2*1024*1024;
+import type {RssArchivePage} from './rss-archive';
+const MAX_BYTES=RSS_FEED_MAX_MIB*1024*1024;
 const DAY_MS=24*60*60*1000;
 const MOVED_FEEDS=new Map([
  ['https://www.dwarkeshpatel.com/feed','https://www.dwarkesh.com/feed'],
@@ -62,7 +63,11 @@ function feedImage(item:XmlElement,base:string,body?:FeedArticleContent){
  }
 }
 export function parseFeed(xml:string,url:string,now=Date.now()):RssFeed{
- if(!xml||new TextEncoder().encode(xml).length>MAX_BYTES||/<!DOCTYPE|<!ENTITY/i.test(xml))fail('RSS_INVALID_FEED',422);
+ if(new TextEncoder().encode(xml).length>MAX_BYTES)fail('RSS_INVALID_FEED',422);
+ return parseFeedXml(xml,url,now);
+}
+function parseFeedXml(xml:string,url:string,now=Date.now()):RssFeed{
+ if(!xml||/<!DOCTYPE|<!ENTITY/i.test(xml))fail('RSS_INVALID_FEED',422);
  let root:XmlElement;
  try{
   const doc=new DOMParser({onError:(level,message)=>{
@@ -75,23 +80,24 @@ export function parseFeed(xml:string,url:string,now=Date.now()):RssFeed{
  const atom=root?.localName==='feed',channel=atom?root:root?.localName==='rss'?child(root,'channel'):null;if(!channel)fail('RSS_INVALID_FEED',422);
  const atomLink=(n:XmlElement)=>{for(let i=0;i<n.childNodes.length;i++){const c=n.childNodes.item(i) as XmlElement;if(c?.nodeType===1&&c.localName==='link'&&(!c.getAttribute('rel')||c.getAttribute('rel')==='alternate'))return c.getAttribute('href')||'';}return '';};
  const title=text(child(channel,'title'),300)||new URL(url).hostname,siteUrl=link(atom?atomLink(channel):text(child(channel,'link'),2000),url);
- const items:{article:FeedArticle;node:XmlElement}[]=[],seen=new Set<string>();
+ const items:{article:Omit<FeedArticle,'summary'>;node:XmlElement}[]=[],seen=new Set<string>();
  for(let i=0;i<channel.childNodes.length;i++){
   const n=channel.childNodes.item(i) as XmlElement;if(n?.nodeType!==1||n.localName!==(atom?'entry':'item'))continue;
   const href=link(atom?atomLink(n):text(child(n,'link'),2000),siteUrl||url),name=text(child(n,'title'),300),id=text(child(n,atom?'id':'guid'),1000)||href;
   if(!href||!name||!id||seen.has(id)||seen.has(href))continue;seen.add(id);seen.add(href);
   const date=Date.parse(text(child(n,atom?'published':'pubDate')||child(n,'updated'),100));
-  items.push({node:n,article:{id,title:name,url:href,publishedAt:Number.isFinite(date)?new Date(date).toISOString():null,summary:text(child(n,atom?'summary':'description')||child(n,'content')||child(n,'encoded'),1200)}});
+  items.push({node:n,article:{id,title:name,url:href,publishedAt:Number.isFinite(date)?new Date(date).toISOString():null}});
  }
  items.sort((a,b)=>(b.article.publishedAt||'').localeCompare(a.article.publishedAt||''));
- const latest=items.slice(0,50).map(({article,node})=>{
+ const articles=items.map(({article,node})=>{
+  const summary=text(child(node,atom?'summary':'description')||child(node,'content')||child(node,'encoded'),1200);
   const content=feedContent(node,atom),imageUrl=feedImage(node,article.url,content);
-  return {...article,...(content?{content}:{}),...(imageUrl?{imageUrl}:{})};
+  return {...article,summary,...(content?{content}:{}),...(imageUrl?{imageUrl}:{})};
  });
  const image=child(channel,'image');
  const rawIcon=atom?text(child(channel,'icon')||child(channel,'logo'),2000):text(image?child(image,'url'):null,2000);
  const iconUrl=rssImageUrl(rawIcon,siteUrl||url);
- return {url,title,siteUrl,...(iconUrl?{iconUrl}:{}),description:text(child(channel,atom?'subtitle':'description'),1200),items:latest,fetchedAt:new Date(now).toISOString()};
+ return {url,title,siteUrl,...(iconUrl?{iconUrl}:{}),description:text(child(channel,atom?'subtitle':'description'),1200),items:articles,fetchedAt:new Date(now).toISOString()};
 }
 export async function fetchFeed(source:string,fetcher:(request:Request)=>Promise<Response>=fetch):Promise<RssFeed>{
  const original=feedUrl(source);
@@ -119,15 +125,29 @@ export async function fetchFeed(source:string,fetcher:(request:Request)=>Promise
   }
   if(!r.ok){await r.body?.cancel();fail(r.status===403?'RSS_UPSTREAM_BLOCKED':'RSS_UPSTREAM_FAILED',502,true);}
   if(Number(r.headers.get('content-length'))>MAX_BYTES){await r.body?.cancel();fail('RSS_TOO_LARGE',413);}
-  const reader=r.body?.getReader();if(!reader)fail('RSS_INVALID_FEED',422);let size=0;const chunks:Uint8Array[]=[];
-  try{for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BYTES){await reader.cancel();fail('RSS_TOO_LARGE',413);}chunks.push(value);}}finally{reader.releaseLock();}
-  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
-  const result=parseFeed(new TextDecoder('utf-8',{fatal:true}).decode(bytes),url);return {...result,url:source};
+  const reader=r.body?.getReader();if(!reader)fail('RSS_INVALID_FEED',422);
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  const chunks:string[]=[];
+  let size=0;
+  try{
+   for(;;){
+    const {value,done}=await reader.read();
+    if(done)break;
+    size+=value.byteLength;
+    if(size>MAX_BYTES)fail('RSS_TOO_LARGE',413);
+    chunks.push(decoder.decode(value,{stream:true}));
+   }
+   chunks.push(decoder.decode());
+  }catch(error){
+   await reader.cancel().catch(()=>{});
+   throw error;
+  }finally{reader.releaseLock();}
+  return {...parseFeedXml(chunks.join(''),url),url:source};
  }}catch(e){if(e instanceof DomainError)throw e;fail(signal.aborted?'RSS_TIMEOUT':'RSS_UPSTREAM_FAILED',502,true);}
  fail('RSS_UPSTREAM_FAILED',502,true);
 }
 export function rssFeedCoordinator(env:Env,url:string){
- return env.READING_COORDINATOR.getByName('rss-feed:'+feedUrl(url)) as unknown as Pick<ReadingCoordinator,'rssPreview'|'rssDigestFeed'|'rssClearCache'>;
+ return env.READING_COORDINATOR.getByName('rss-feed:'+feedUrl(url)) as unknown as Pick<ReadingCoordinator,'rssPreview'|'rssDigestFeed'|'rssClearCache'|'rssStoredArticle'>;
 }
 export async function routeRssCacheClear(request:Request,env:Env,ownerId:string){
  if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
@@ -148,14 +168,21 @@ export async function routeRssCacheClear(request:Request,env:Env,ownerId:string)
 }
 export async function routeRss(request:Request,env:Env,ownerId:string){
  if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
- const input=await body<{url?:unknown;refresh?:unknown}>(request,4096),url=feedUrl(input.url);
- if(input.refresh!==undefined&&typeof input.refresh!=='boolean')fail('INVALID_INPUT');
- const feed=await rssFeedCoordinator(env,url).rssPreview(new Request(request.url,{headers:request.headers}),url,input.refresh===true);
+ const input=record(await body(request,4096)),url=feedUrl(input.url);
+ keys(input,['url','refresh','before','summaries','cacheOnly']);
+ for(const key of ['refresh','summaries','cacheOnly']){
+  if(input[key]!==undefined&&typeof input[key]!=='boolean')fail('INVALID_INPUT');
+ }
+ const options:RssArchivePage={summaries:input.summaries===true,cacheOnly:input.cacheOnly===true};
+ if(input.before!==undefined){
+  if(!Array.isArray(input.before)||input.before.length!==2||!Number.isSafeInteger(input.before[0])||
+   !Number.isSafeInteger(input.before[1])||input.before[1]<1)fail('INVALID_INPUT');
+  options.before=[input.before[0],input.before[1]];
+ }
  const {days}=await rssSettings(env.DB,ownerId);
- const now=Date.now(),earliest=now-days*DAY_MS;
- const items=feed.items.filter(article=>{
-  const published=article.publishedAt?Date.parse(article.publishedAt):NaN;
-  return published>=earliest&&published<=now;
- });
- return json({...feed,items});
+ if(days!==null){
+  const now=Date.now();
+  options.dates=[Math.max(-8640000000000000,now-days*DAY_MS),now];
+ }
+ return json(await rssFeedCoordinator(env,url).rssPreview(new Request(request.url,{headers:request.headers}),url,input.refresh===true,options));
 }

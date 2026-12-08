@@ -39,11 +39,18 @@ try{
    const titles=newest&&data.refresh?['全站最新文章','第 47 源旧文章']:['来源 '+source+' 的文章','来源 '+source+' 的早期文章'];
    const age=newest?(data.refresh?5000:10*day):(48-source)*day/2;
    const latest=Date.now()-age;
-   value={...feed,url:data.url,items:titles.map((title,index)=>({
+   const entries=titles.map((title,index)=>({
     id:String(index),title,summary:'',url:data.url+'/'+index,publishedAt:new Date(latest-index*day).toISOString()
-   }))};
+   }));
+   value={...feed,url:data.url,items:source===0?data.before?entries.slice(1):entries.slice(0,1):entries,
+    ...(source===0&&!data.before?{nextCursor:[latest,2]}:{})};
   }
-  else if(path==='/api/library/rss'){calls++;manualRefresh=data.refresh===true;if(blocked)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});value={...feed,stale,items:feed.items.filter(item=>Date.parse(item.publishedAt)>=Date.now()-rangeDays*day)};}
+  else if(path==='/api/library/rss'){
+   if(!data.cacheOnly){calls++;manualRefresh=data.refresh===true;}
+   if(blocked&&!data.cacheOnly)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});
+   const visible=feed.items.filter(item=>rangeDays===null||Date.parse(item.publishedAt)>=Date.now()-rangeDays*day);
+   value={...feed,stale,items:data.summaries?visible.map(({content,...summary})=>summary):visible};
+  }
   else if(path==='/api/library/rss/cache/clear'){clearedBatches.push(data.ids);value={cleared:data.ids.length,failed:0};}
   else if(path==='/api/library/rss/settings'){if(r.method()==='PATCH')rangeDays=data.days;value={days:rangeDays};}
   else if(path==='/api/library/rss/opml/preview')value={total:35,valid:35,invalid:0,skipped:0,upgraded:0,groups:data.keepGroups?1:0,sample:[{title:'导入来源 0',category:data.keepGroups?'导入分类':null}]};
@@ -121,9 +128,9 @@ try{
   await manager.getByRole('button',{name:/的操作$/}).first().click();
   await manager.getByRole('menuitem',{name,exact:true}).click();
  }
- const rangeInput=manager.getByRole('spinbutton',{name:'订阅更新范围（天）'});
+ const rangeInput=manager.getByRole('spinbutton',{name:'文章显示范围（天）'});
  async function saveRange(days){
-  await rangeInput.fill(String(days));
+  await rangeInput.fill(days===null?'':String(days));
   const saving=page.waitForResponse(response=>response.url().endsWith('/api/library/rss/settings')&&response.request().method()==='PATCH');
   await manager.getByRole('button',{name:'保存范围',exact:true}).click();
   assert.ok((await saving).ok());
@@ -199,6 +206,12 @@ try{
  await expect(pane.getByRole('button',{name:/45 天前的文章/})).toBeVisible();
  await manage();
  await expect(rangeInput).toHaveValue('60');
+ const upstreamBeforeRange=calls;
+ await saveRange(null);
+ await expect(pane.getByRole('button',{name:/45 天前的文章/})).toBeVisible();
+ assert.equal(calls,upstreamBeforeRange);
+ await manage();
+ await expect(rangeInput).toHaveValue('');
  await saveRange(3);
  await expect(pane.getByText('订阅源暂时没有文章。',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'收藏',exact:true}).click();
@@ -357,13 +370,13 @@ try{
  assert.deepEqual([...refreshedFeeds],[3]);
  await manage();
  await manager.getByRole('searchbox',{name:'搜索订阅源'}).fill('全量来源 3');
- await manager.getByRole('button',{name:'清除文章缓存'}).click();
- await expect(manager.getByText('文章缓存已清除。',{exact:true})).toBeVisible();
+ await manager.getByRole('button',{name:'清除刷新缓存'}).click();
+ await expect(manager.getByText('刷新缓存已清除。',{exact:true})).toBeVisible();
  assert.deepEqual(clearedBatches.map(ids=>ids.length),[20,20,9]);
  assert.deepEqual(clearedBatches.flat(),rows.map(row=>row.id));
  await page.keyboard.press('Escape');
- await expect(pane.getByText('缓存已清除，点击刷新文章重新获取。',{exact:true})).toBeVisible();
- await expect(articleList.getByRole('button')).toHaveCount(0);
+ await expect(pane.getByText('刷新缓存已清除，点击刷新可检查新文章。',{exact:true})).toBeVisible();
+ await expect(articleList.getByRole('button')).toHaveCount(2);
  await manage();
  await manager.getByRole('searchbox',{name:'搜索订阅源'}).fill('全量来源 3');
  await manager.getByRole('button',{name:'删除全部订阅'}).click();

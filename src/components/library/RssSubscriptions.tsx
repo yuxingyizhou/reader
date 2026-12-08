@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {Bookmark,ChevronDown,ExternalLink,Plus,RefreshCw,Rss,Settings2} from 'lucide-react';
 import {libraryApi} from '@/lib/library/api';
-import {OPENAI_RSS,rssImageUrl,type FeedArticle,type RssFeed,type RssMark,type SavedRssArticle,type RssDeletePreview,type RssDeleteSelection,type RssCacheClearResult} from '@/lib/library/rss';
+import {OPENAI_RSS,RSS_FEED_MAX_MIB,rssImageUrl,type FeedArticle,type RssFeed,type RssFeedCursor,type RssFeedPage,type RssMark,type SavedRssArticle,type RssDeletePreview,type RssDeleteSelection,type RssCacheClearResult} from '@/lib/library/rss';
 import type {LibraryContentItem} from '@/lib/library/models';
 import Dialog from '../bookshelf/Dialog';
 import OverflowMenu from '../OverflowMenu';
@@ -14,7 +14,7 @@ import styles from './rss.module.css';
 
 type Filter='all'|'unread'|'starred';
 type Scope={source:string}|{group:string}|null;
-type FeedResult={feed:RssFeed;marks:RssMark[]};
+type FeedResult={feed:RssFeed;marks:Map<string,RssMark>};
 type Entry={sourceId:string;sourceTitle:string;article:FeedArticle;archived?:boolean;sourceUrl?:string|null};
 type MarkPatch={read?:boolean;starred?:boolean;opened?:true};
 const concurrentSources=4;
@@ -31,7 +31,7 @@ const rssError=(error:unknown)=>{
  if(code.includes('RSS_INVALID_FEED'))return '来源返回的内容无法识别为 RSS 或 Atom。';
  if(code.includes('RSS_SOURCE_GONE'))return '来源网站已移除这个订阅地址。';
  if(code.includes('RSS_UPSTREAM_FAILED'))return '来源网站暂时无法访问，请稍后重试。';
- if(code.includes('RSS_TOO_LARGE'))return '订阅源超过 2 MB。';
+ if(code.includes('RSS_TOO_LARGE'))return `来源返回的订阅文件超过 ${RSS_FEED_MAX_MIB} MiB，无法更新。`;
  if(code.includes('RATE_LIMITED'))return '刷新过于频繁，请一分钟后再试。';
  if(code.includes('RSS_TIMEOUT'))return '订阅源连接超时，请稍后重试。';
  return '订阅暂时无法更新，请稍后重试。';
@@ -49,7 +49,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  const [articleLimit,setArticleLimit]=useState(articleBatch);
  const [clearingCache,setClearingCache]=useState(false),[cacheCleared,setCacheCleared]=useState(false);
  const [pendingFeeds,setPendingFeeds]=useState<Set<string>>(()=>new Set());
- const [refresh,setRefresh]=useState<{ids:string[]}>({ids:[]});
+ const [refresh,setRefresh]=useState<{ids:string[];viewOnly?:boolean}>({ids:[]});
  const [stars,setStars]=useState<{items:SavedRssArticle[];more:boolean}|null>(null),[starPage,setStarPage]=useState(1),[starRevision,setStarRevision]=useState(0);
  const [starError,setStarError]=useState(''),[sourceError,setSourceError]=useState(''),[markError,setMarkError]=useState('');
  const [feedFailures,setFeedFailures]=useState<Record<string,{url:string;message:string}>>({});
@@ -102,13 +102,14 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  const fetching=filter!=='starred'&&active.some(item=>pendingFeeds.has(item.id));
 
  useEffect(()=>{
-  if(clearingCache)return;
   const controller=new AbortController();
   feedRequest.current=controller;
-  const manualIds=new Set(refresh!==lastRefresh.current?refresh.ids:[]);
+  const newRequest=refresh!==lastRefresh.current;
+  const manualIds=new Set(newRequest?refresh.ids:[]);
+  const viewOnly=newRequest&&refresh.viewOnly===true;
   lastRefresh.current=refresh;
   const pending=(JSON.parse(targetIds) as [string,string][]).filter(([id,url])=>
-   manualIds.has(id)||(attempted.current.get(id)!==url&&fetched.current[id]?.feed.url!==url)
+   manualIds.has(id)||attempted.current.get(id)!==url
   ).sort(([a],[b])=>Number(manualIds.has(b))-Number(manualIds.has(a)));
   setPendingFeeds(new Set(pending.map(([id])=>id)));
   let next=0;
@@ -116,11 +117,21 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
    while(!controller.signal.aborted&&next<pending.length){
     const [id,url]=pending[next++];
     try{
-     const feed=await libraryApi.rss(url,controller.signal,manualIds.has(id));
-     const states=await libraryApi.rssMarks(id,feed.items.map(item=>item.id),controller.signal);
-     if(controller.signal.aborted)return;
-     fetched.current={...fetched.current,[id]:{feed,marks:states.items}};
-     setFeeds(fetched.current);
+     let cursor:RssFeedCursor|undefined;
+     let result:FeedResult|undefined;
+     do{
+      const page=await libraryApi.rss(url,controller.signal,cursor?{before:cursor}:{refresh:manualIds.has(id),cacheOnly:viewOnly});
+      const states=page.items.length?await libraryApi.rssMarks(id,page.items.map(item=>item.id),controller.signal):{items:[]};
+      if(controller.signal.aborted)return;
+      const articleStates=new Map(result?.marks);
+      for(const state of states.items)articleStates.set(state.id,state);
+      const previousItems=result?.feed.items??[];
+      const seen=new Set(previousItems.map(article=>article.id));
+      result={feed:{...page,stale:result?.feed.stale||page.stale,items:[...previousItems,...page.items.filter(article=>!seen.has(article.id))]},marks:articleStates};
+      fetched.current={...fetched.current,[id]:result};
+      setFeeds(fetched.current);
+      cursor=page.nextCursor;
+     }while(cursor&&!controller.signal.aborted);
      setFeedFailures(previous=>{
       if(!previous[id])return previous;
       const copy={...previous};delete copy[id];return copy;
@@ -138,7 +149,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   // Let a slow source occupy one slot while the others continue.
   void Promise.all(Array.from({length:Math.min(concurrentSources,pending.length)},loadFeeds));
   return()=>controller.abort();
- },[targetIds,refresh,clearingCache]);
+ },[targetIds,refresh]);
 
  function resetArticleList(){
   setArticleLimit(articleBatch);
@@ -161,24 +172,13 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   setFeeds({});
   setFeedFailures({});
   resetArticleList();
-  setRefresh({ids:[]});
+  setRefresh({ids:[],viewOnly:true});
  }
  async function clearCache(){
   const cacheable=items.filter(item=>item.sourceUrl);
-  feedRequest.current?.abort();
   setClearingCache(true);
-  setPendingFeeds(new Set());
   try{
    const result=await libraryApi.clearRssCache(cacheable.map(item=>item.id));
-   fetched.current={};
-   attempted.current=new Map(cacheable.map(item=>[item.id,item.sourceUrl!]));
-   setFeeds({});
-   setFeedFailures({});
-   if(filter!=='starred'&&!selected?.archived){
-    openedRequest.current?.abort();
-    setSelected(null);setNarrowReader(false);
-   }
-   resetArticleList();
    setCacheCleared(result.failed===0);
    return result;
   }finally{setClearingCache(false);}
@@ -198,7 +198,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   updateSources();
  }
  function markOf(entry:Entry){
-  return marks[entryKey(entry.sourceId,entry.article.id)]||stars?.items.find(item=>item.sourceId===entry.sourceId&&item.article.id===entry.article.id)?.mark||feeds[entry.sourceId]?.marks.find(mark=>mark.id===entry.article.id)||emptyMark;
+  return marks[entryKey(entry.sourceId,entry.article.id)]||stars?.items.find(item=>item.sourceId===entry.sourceId&&item.article.id===entry.article.id)?.mark||feeds[entry.sourceId]?.marks.get(entry.article.id)||emptyMark;
  }
  async function changeMark(entry:Entry,patch:MarkPatch){
   const key=entryKey(entry.sourceId,entry.article.id);
@@ -215,12 +215,14 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  function open(entry:Entry){
   listScroll.current=window.scrollY;
   previewOpener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
-  openedRequest.current?.abort();setSelected(entry);setNarrowReader(true);if(!entry.archived)void changeMark(entry,{opened:true});
-  if(filter!=='starred'||entry.article.content)return;
+  openedRequest.current?.abort();setSelected(entry);setNarrowReader(true);
+  if(entry.article.content){if(!entry.archived)void changeMark(entry,{opened:true});return;}
   const controller=new AbortController();openedRequest.current=controller;
   void libraryApi.rssArticle(entry.sourceId,entry.article.id,controller.signal).then(saved=>{
-   if(!controller.signal.aborted)setSelected(saved);
-  }).catch(()=>{/* The cached summary remains readable. */});
+   if(controller.signal.aborted)return;
+   setSelected(saved);
+   if(!saved.archived)void changeMark(saved,{opened:true});
+  }).catch(()=>{if(!controller.signal.aborted&&!entry.archived)void changeMark(entry,{opened:true});});
  }
  function backToArticles(){
   setNarrowReader(false);
@@ -230,14 +232,9 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
    else document.getElementById('rss-article-search')?.focus({preventScroll:true});
   });
  }
- function subscribed(item:LibraryContentItem,feed:RssFeed){
-  fetched.current={...fetched.current,[item.id]:{feed,marks:[]}};setFeeds(fetched.current);
+ function subscribed(item:LibraryContentItem){
   setSources(old=>[item,...(old||[]).filter(source=>source.id!==item.id)]);
   setDialog(null);pick({source:item.id});updateSources();
-  void libraryApi.rssMarks(item.id,feed.items.map(article=>article.id)).then(states=>{
-   if(!live.current||fetched.current[item.id]?.feed!==feed)return;
-   fetched.current={...fetched.current,[item.id]:{feed,marks:states.items}};setFeeds(fetched.current);
-  }).catch(()=>{if(live.current)setMarkError('文章状态暂未载入，可刷新后重试。');});
  }
  function sourceChanged(item:LibraryContentItem,removed:boolean){
   if(removed){
@@ -322,8 +319,8 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
     </header>
     <input id="rss-article-search" className={styles.search} type="search" aria-label="搜索文章" placeholder={filter==='starred'?'搜索全部收藏':'搜索文章'} maxLength={120} value={query} onChange={event=>{setQuery(event.target.value);setStarPage(1);setArticleLimit(articleBatch);}}/>
     {fetching&&<p role="status" className={styles.meta}>正在更新订阅…</p>}
-    {cacheCleared&&!fetching&&!visible.length&&filter!=='starred'&&active.length>0&&
-     <p role="status" className={styles.meta}>缓存已清除，点击刷新文章重新获取。</p>}
+    {cacheCleared&&!fetching&&filter!=='starred'&&active.length>0&&
+     <p role="status" className={styles.meta}>刷新缓存已清除，点击刷新可检查新文章。</p>}
     {cachedSources>0&&<p role="status" className={styles.meta}>{cachedSources===1?'有一个订阅源暂时无法更新，已显示缓存文章。':`${cachedSources} 个订阅源暂时无法更新，已显示缓存文章。`}</p>}
     {filter==='starred'&&starError&&<p className={styles.feedWarning} role="alert">{starError}</p>}
     {failures.length===1&&<p className={styles.feedWarning} role="alert"><strong>{failures[0].title}</strong> · {failures[0].message}</p>}
@@ -380,8 +377,8 @@ function SourceAvatar({feed}:{feed?:RssFeed}){
  return icon&&icon!==failed?<img key={icon} className={styles.avatar} src={icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailed(icon)}/>:<Rss size={16} aria-hidden="true"/>;
 }
 
-function AddSubscription({groups,onClose,onSaved}:{groups:string[];onClose:()=>void;onSaved:(item:LibraryContentItem,feed:RssFeed)=>void}){
- const [url,setUrl]=useState(OPENAI_RSS),[name,setName]=useState(''),[group,setGroup]=useState(''),[feed,setFeed]=useState<RssFeed|null>(null);
+function AddSubscription({groups,onClose,onSaved}:{groups:string[];onClose:()=>void;onSaved:(item:LibraryContentItem)=>void}){
+ const [url,setUrl]=useState(OPENAI_RSS),[name,setName]=useState(''),[group,setGroup]=useState(''),[feed,setFeed]=useState<RssFeedPage|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const controller=useRef<AbortController|null>(null),requestId=useRef('');
  useEffect(()=>()=>controller.current?.abort(),[]);
@@ -393,7 +390,7 @@ function AddSubscription({groups,onClose,onSaved}:{groups:string[];onClose:()=>v
  }
  async function save(){
   if(!feed||busy)return;setBusy(true);setError('');
-  try{const item=await libraryApi.createContent({kind:'newsletter',title:name.trim()||feed.title,sourceUrl:feed.url,description:feed.description||null,category:group.trim()||null,status:'following'},requestId.current);onSaved(item,feed);}
+  try{const item=await libraryApi.createContent({kind:'newsletter',title:name.trim()||feed.title,sourceUrl:feed.url,description:feed.description||null,category:group.trim()||null,status:'following'},requestId.current);onSaved(item);}
   catch{setError('订阅保存失败，请重试。');}finally{setBusy(false);}
  }
  return <Dialog label="添加 RSS 订阅" header={<h2>添加 RSS 订阅</h2>} onClose={()=>{if(!busy)onClose();}} closeDisabled={busy}
@@ -405,7 +402,7 @@ function AddSubscription({groups,onClose,onSaved}:{groups:string[];onClose:()=>v
    <button className="button secondary" disabled={busy}>{busy?'处理中…':'预览订阅'}</button>
   </form>
   {error&&<p role="alert">{error}</p>}
-  {feed&&<div className={styles.addPreview}><h3>{feed.title}</h3><label className="field">订阅名称<input value={name} maxLength={300} disabled={busy} onChange={event=>{setName(event.target.value);requestId.current=crypto.randomUUID();}}/></label><p className={styles.meta}>找到 {feed.items.length} 篇文章</p><ul>{feed.items.slice(0,3).map(article=><li key={article.id}>{article.title}</li>)}</ul></div>}
+  {feed&&<div className={styles.addPreview}><h3>{feed.title}</h3><label className="field">订阅名称<input value={name} maxLength={300} disabled={busy} onChange={event=>{setName(event.target.value);requestId.current=crypto.randomUUID();}}/></label><ul>{feed.items.slice(0,3).map(article=><li key={article.id}>{article.title}</li>)}</ul></div>}
  </Dialog>;
 }
 
@@ -424,7 +421,7 @@ function SourceManager({onClose,onChanged,onRangeSaved,onCacheClear,onRemoved,ha
  const sourceList=useRef<HTMLDivElement>(null);
  useEffect(()=>{if(sourceList.current)sourceList.current.scrollTop=0;},[search,category]);
  const [loading,setLoading]=useState(true),[listError,setListError]=useState(''),[groupError,setGroupError]=useState('');
- const [savedDays,setSavedDays]=useState<number|null>(null),[days,setDays]=useState(''),[rangeError,setRangeError]=useState(''),[rangeRequest,setRangeRequest]=useState(0);
+ const [savedDays,setSavedDays]=useState<number|null|undefined>(undefined),[days,setDays]=useState(''),[rangeError,setRangeError]=useState(''),[rangeRequest,setRangeRequest]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();
   setGroupError('');
@@ -447,18 +444,19 @@ function SourceManager({onClose,onChanged,onRangeSaved,onCacheClear,onRemoved,ha
  useEffect(()=>{
   const controller=new AbortController();
   void libraryApi.rssSettings(controller.signal).then(({days})=>{
-   if(!controller.signal.aborted){setSavedDays(days);setDays(String(days));}
-  }).catch(()=>{if(!controller.signal.aborted)setRangeError('更新范围读取失败。');});
+   if(!controller.signal.aborted){setSavedDays(days);setDays(days===null?'':String(days));}
+  }).catch(()=>{if(!controller.signal.aborted)setRangeError('显示范围读取失败。');});
   return()=>controller.abort();
  },[rangeRequest]);
+ const range=days===''?null:Number(days);
+ const canSaveRange=!busy&&savedDays!==undefined&&range!==savedDays&&(range===null||Number.isSafeInteger(range)&&range>=1);
  async function saveRange(){
-  const value=Number(days);
-  if(busy||savedDays===null||!Number.isSafeInteger(value)||value<1||value===savedDays)return;
+  if(!canSaveRange)return;
   setBusy(true);setRangeError('');
   try{
-   const {days:updated}=await libraryApi.saveRssSettings(value);
-   setSavedDays(updated);setDays(String(updated));onRangeSaved();
-  }catch{setRangeError('更新范围保存失败，请重试。');}
+   const {days:updated}=await libraryApi.saveRssSettings(range);
+   setSavedDays(updated);setDays(updated===null?'':String(updated));onRangeSaved();
+  }catch{setRangeError('显示范围保存失败，请重试。');}
   finally{setBusy(false);}
  }
  async function update(item:LibraryContentItem,action:'group'|'toggle'){
@@ -475,7 +473,7 @@ function SourceManager({onClose,onChanged,onRangeSaved,onCacheClear,onRemoved,ha
   try{
    const result=await onCacheClear();
    if(result.failed)setError(`${result.failed} 个来源的缓存清除失败，请重试。`);
-   else setNotice('文章缓存已清除。');
+   else setNotice('刷新缓存已清除。');
   }catch{setError('暂时无法清除文章缓存，请重试。');}
   finally{setBusy(false);}
  }
@@ -535,14 +533,14 @@ function SourceManager({onClose,onChanged,onRangeSaved,onCacheClear,onRemoved,ha
  }
  return <Dialog label="订阅源管理" header={<h2>订阅源管理</h2>} closeDisabled={busy} onClose={()=>{if(!busy)onClose();}}>
   <form className={styles.rangeSettings} onSubmit={event=>{event.preventDefault();void saveRange();}}>
-   <label>订阅更新范围（天）<input className={styles.search} type="number" inputMode="numeric" required min={1} max={Number.MAX_SAFE_INTEGER} step={1} value={days} disabled={busy||savedDays===null} onChange={event=>setDays(event.target.value)}/></label>
-   <button className="button secondary" disabled={busy||savedDays===null||!Number.isSafeInteger(Number(days))||Number(days)<1||Number(days)===savedDays}>保存范围</button>
-   <p className={styles.meta}>按发布时间查询最近几天的文章，适用于全部订阅源。</p>
-   {rangeError&&<p role="alert">{rangeError}{savedDays===null&&<> <button type="button" onClick={()=>{setRangeError('');setRangeRequest(value=>value+1);}}>重试</button></>}</p>}
+   <label>文章显示范围（天）<input className={styles.search} type="number" inputMode="numeric" min={1} max={Number.MAX_SAFE_INTEGER} step={1} value={days} placeholder="不限" disabled={busy||savedDays===undefined} onChange={event=>setDays(event.target.value)}/></label>
+   <button className="button secondary" disabled={!canSaveRange}>保存范围</button>
+   <p className={styles.meta}>留空显示全部已收录文章。</p>
+   {rangeError&&<p role="alert">{rangeError}{savedDays===undefined&&<> <button type="button" onClick={()=>{setRangeError('');setRangeRequest(value=>value+1);}}>重试</button></>}</p>}
   </form>
   <RssFeishuSettings/>
   <div className={`${styles.actions} ${styles.manageMaintenance}`}>
-   <button className="button secondary" type="button" disabled={busy||!hasCacheableSources} onClick={()=>void clearCache()}>清除文章缓存</button>
+   <button className="button secondary" type="button" disabled={busy||!hasCacheableSources} onClick={()=>void clearCache()}>清除刷新缓存</button>
    <button className={`button secondary ${styles.deleteAll}`} type="button" disabled={busy||!hasSubscriptions}
     onClick={()=>void preview({all:true})}>删除全部订阅</button>
   </div>

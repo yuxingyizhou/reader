@@ -1,4 +1,4 @@
-import {DEFAULT_RSS_REFRESH_DAYS,RSS_BODY_LIMIT,type FeedArticle,type FeedArticleContent,type RssMark,type RssSettings,type SavedRssArticle} from '../../../lib/library/rss';
+import {DEFAULT_RSS_REFRESH_DAYS,RSS_BODY_LIMIT,RSS_FEED_PAGE_SIZE,type FeedArticle,type FeedArticleContent,type RssMark,type RssSettings,type SavedRssArticle} from '../../../lib/library/rss';
 import type {Actor} from '../protocol';
 import {one, read, statement} from '../db';
 import {fail} from '../errors';
@@ -10,16 +10,16 @@ type SavedRow = Row & {subscription_id:string; title:string; article_json:string
 const toMark = (row:Row):RssMark => ({id:row.article_id, readAt:row.read_at, starred:Boolean(row.starred)});
 
 export async function rssSettings(db:D1Database,ownerId:string):Promise<RssSettings> {
- const row=await one<RssSettings>(db,'SELECT refresh_days AS days FROM library_rss_settings WHERE owner_id=?',[ownerId]);
+ const row=await one<RssSettings>(db,'SELECT CASE WHEN show_all=1 THEN NULL ELSE refresh_days END AS days FROM library_rss_settings WHERE owner_id=?',[ownerId]);
  return row??{days:DEFAULT_RSS_REFRESH_DAYS};
 }
 
 export function rssSettingsChange(ownerId:string,input:Record<string,unknown>) {
  keys(input,['days']);
  const days=integer(input.days,1,Number.MAX_SAFE_INTEGER);
- if(days===null)fail('INVALID_INPUT');
- return {result:{days},statement:statement(`INSERT INTO library_rss_settings(owner_id,refresh_days) VALUES(?,?)
-  ON CONFLICT(owner_id) DO UPDATE SET refresh_days=excluded.refresh_days`,ownerId,days)};
+ if(days===null&&input.days!==null)fail('INVALID_INPUT');
+ return {result:{days},statement:statement(`INSERT INTO library_rss_settings(owner_id,refresh_days,show_all) VALUES(?,?,?)
+  ON CONFLICT(owner_id) DO UPDATE SET refresh_days=excluded.refresh_days,show_all=excluded.show_all`,ownerId,days??DEFAULT_RSS_REFRESH_DAYS,days===null?1:0)};
 }
 
 async function ownedSource(db:D1Database, actor:Actor, sourceId:string) {
@@ -31,7 +31,7 @@ async function ownedSource(db:D1Database, actor:Actor, sourceId:string) {
 export async function rssMarks(db:D1Database, actor:Actor, sourceId:string, value:unknown) {
  await ownedSource(db,actor,sourceId);
  const {ids}=record(value);
- if(!Array.isArray(ids)||ids.length>50)fail('INVALID_INPUT');
+ if(!Array.isArray(ids)||ids.length>RSS_FEED_PAGE_SIZE)fail('INVALID_INPUT');
  const indexed=ids.map(id=>text(id,2000,false));
  const rows=await read<Row>(db,statement(`SELECT article_id, read_at, starred
    FROM library_rss_article_state WHERE subscription_id=? AND article_id IN (SELECT value FROM json_each(?))`,sourceId,JSON.stringify(indexed)));
@@ -43,7 +43,9 @@ function savedRow(row:SavedRow):SavedRssArticle{
   article:JSON.parse(row.article_json) as FeedArticle,mark:toMark(row),openedAt:row.opened_at,savedAt:row.updated_at};
 }
 
-export async function rssSavedArticle(db:D1Database, actor:Actor, sourceId:string, id:string) {
+export async function rssSavedArticle(db:D1Database, actor:Actor, sourceId:string, id:string,
+ archivedArticle:(url:string,id:string)=>Promise<FeedArticle|null>) {
+ if(!id||id.length>2000)fail('INVALID_INPUT');
  const [archive]=await read<SavedRow>(db,statement(`SELECT subscription_id,article_id,source_title AS title,source_url,
   article_json,1 AS starred,1 AS archived,NULL AS read_at,NULL AS opened_at,saved_at AS updated_at
   FROM library_rss_archives WHERE owner_id=? AND subscription_id=? AND article_id=?`,actor.userId,sourceId,id));
@@ -51,8 +53,12 @@ export async function rssSavedArticle(db:D1Database, actor:Actor, sourceId:strin
  const source=await ownedSource(db,actor,sourceId);
  const [row]=await read<SavedRow>(db,statement(`SELECT * FROM library_rss_article_state
    WHERE subscription_id=? AND article_id=?`,sourceId,id));
- if(!row)fail('NOT_FOUND',404);
- return savedRow({...row,title:source.title,source_url:source.sourceUrl});
+ const saved=row?savedRow({...row,title:source.title,source_url:source.sourceUrl}):null;
+ if(saved?.article.content)return saved;
+ const article=source.sourceUrl?await archivedArticle(source.sourceUrl,id):null;
+ if(saved)return article?.content?{...saved,article:{...saved.article,content:article.content}}:saved;
+ if(!article)fail('NOT_FOUND',404);
+ return {sourceId,sourceTitle:source.title,sourceUrl:source.sourceUrl,article,mark:{id,readAt:null,starred:false},openedAt:null,savedAt:null};
 }
 
 export async function rssSaved(db:D1Database, actor:Actor, mode:'starred'|'recent', page:number, query='') {

@@ -1,13 +1,18 @@
 export const OPENAI_RSS='https://openai.com/news/rss.xml';
 export const RSS_BODY_LIMIT=40_000;
+export const RSS_FEED_MAX_MIB=8;
 export const RSS_CACHE_CLEAR_BATCH=20;
 export const DEFAULT_RSS_REFRESH_DAYS=30;
-export interface RssSettings {days:number}
+export interface RssSettings {days:number|null}
 export interface FeedArticleContent {format:'html'|'text';value:string;truncated?:boolean}
 export interface FeedArticle {id:string;title:string;url:string;publishedAt:string|null;summary:string;content?:FeedArticleContent;imageUrl?:string}
 export interface RssFeed {url:string;title:string;description:string;siteUrl:string|null;iconUrl?:string;items:FeedArticle[];fetchedAt:string;stale?:boolean}
+export const RSS_FEED_PAGE_SIZE=50;
+export type RssFeedCursor=[publishedAt:number,sequence:number];
+export interface RssFeedPage extends RssFeed {nextCursor?:RssFeedCursor}
 export interface RssMark {id:string;readAt:number|null;starred:boolean}
 export interface SavedRssArticle {archived?:boolean;sourceUrl?:string|null;sourceId:string;sourceTitle:string;article:FeedArticle;mark:RssMark;openedAt:number|null;savedAt:number}
+export type RssArticleDetail=Omit<SavedRssArticle,'savedAt'>&{savedAt:number|null};
 
 export function rssImageUrl(value:string,base:string){
  if(!value.trim())return;
