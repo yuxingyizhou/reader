@@ -91,6 +91,8 @@
  .manageActions{justify-content:flex-start}
  .manageList :global(.overflow-popover){left:0;right:auto;}
 }
+.manageMaintenance{gap:8px 12px;margin-top:14px}
+.manageMaintenance .deleteAll{color:var(--color-danger)}
 .manageFilters{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding-top:14px}
 .manageFilters input{flex:1 1 220px;width:auto;min-width:0}
 .manageFilters label{max-width:min(100%,19rem)}

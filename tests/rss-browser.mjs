@@ -13,7 +13,7 @@ const feed={url:'https://openai.com/news/rss.xml',title:'OpenAI News',iconUrl:'h
 const empty={items:[],total:0,pages:1,page:1};
 const categories=new Set();
 let rows=[],blocked=false,stale=false,manualRefresh=false,calls=0,mark=null,openedAt=null,savedAt=null,rangeDays=30;
-const openedFeeds=new Set(),refreshedFeeds=new Set();
+const openedFeeds=new Set(),refreshedFeeds=new Set(),clearedBatches=[];
 const globalFixtureUrl='https://example.org/global-feed/';
 let feishuSettings={enabled:true,time:'13:45',timezone:'Asia/Shanghai',configured:true,nextRunAt:Date.now()+day,revision:1,lastRun:null};
 try{
@@ -44,6 +44,7 @@ try{
    }))};
   }
   else if(path==='/api/library/rss'){calls++;manualRefresh=data.refresh===true;if(blocked)return route.fulfill({status:502,json:{error:{code:'RSS_UPSTREAM_BLOCKED'}}});value={...feed,stale,items:feed.items.filter(item=>Date.parse(item.publishedAt)>=Date.now()-rangeDays*day)};}
+  else if(path==='/api/library/rss/cache/clear'){clearedBatches.push(data.ids);value={cleared:data.ids.length,failed:0};}
   else if(path==='/api/library/rss/settings'){if(r.method()==='PATCH')rangeDays=data.days;value={days:rangeDays};}
   else if(path==='/api/library/rss/opml/preview')value={total:35,valid:35,invalid:0,skipped:0,upgraded:0,groups:data.keepGroups?1:0,sample:[{title:'导入来源 0',category:data.keepGroups?'导入分类':null}]};
   else if(path==='/api/library/rss/opml'){
@@ -56,7 +57,7 @@ try{
   }
   else if(path==='/api/library/rss/groups')value=[...categories].map(name=>({name,count:rows.filter(row=>row.category===name).length}));
   else if(path==='/api/library/rss/delete/preview'||path==='/api/library/rss/delete'){
-   const selected=rows.filter(row=>data.selection.group?row.category===data.selection.group:data.selection.ids?.includes(row.id));
+   const selected=rows.filter(row=>data.selection.all||(data.selection.group?row.category===data.selection.group:data.selection.ids?.includes(row.id)));
    if(path.endsWith('/preview'))value={token:'test-preview',sources:selected.length,history:mark?1:0,starred:mark?.starred?1:0,published:0,sample:selected.map(row=>row.title).slice(0,5)};
    else{
     const removedIds=selected.map(row=>row.id);
@@ -330,7 +331,7 @@ try{
  await expect(manager.getByText('还没有订阅源。',{exact:true})).toBeVisible();
  assert.equal(rows.length,0);
  await page.keyboard.press('Escape');
- rows=Array.from({length:49},(_,index)=>({id:'global-'+index,kind:'newsletter',title:'全量来源 '+index,
+ rows=Array.from({length:49},(_,index)=>({id:'00000000-0000-4000-8001-'+String(index).padStart(12,'0'),kind:'newsletter',title:'全量来源 '+index,
   category:'全量测试',status:index===48?'paused':'following',sourceUrl:globalFixtureUrl+index,revision:1,tags:[]}));
  await page.goto(base+'/bookshelf?manageTab=newsletters');
  await expect(pane.getByRole('heading',{name:'全部文章'})).toBeVisible();
@@ -354,7 +355,27 @@ try{
  await pane.getByRole('button',{name:'刷新文章'}).click();
  await expect(pane.getByRole('button',{name:'刷新文章'})).toBeEnabled();
  assert.deepEqual([...refreshedFeeds],[3]);
- rows=[];
+ await manage();
+ await manager.getByRole('searchbox',{name:'搜索订阅源'}).fill('全量来源 3');
+ await manager.getByRole('button',{name:'清除文章缓存'}).click();
+ await expect(manager.getByText('文章缓存已清除。',{exact:true})).toBeVisible();
+ assert.deepEqual(clearedBatches.map(ids=>ids.length),[20,20,9]);
+ assert.deepEqual(clearedBatches.flat(),rows.map(row=>row.id));
+ await page.keyboard.press('Escape');
+ await expect(pane.getByText('缓存已清除，点击刷新文章重新获取。',{exact:true})).toBeVisible();
+ await expect(articleList.getByRole('button')).toHaveCount(0);
+ await manage();
+ await manager.getByRole('searchbox',{name:'搜索订阅源'}).fill('全量来源 3');
+ await manager.getByRole('button',{name:'删除全部订阅'}).click();
+ const deleteAll=page.getByRole('dialog',{name:'删除全部订阅',exact:true});
+ await expect(deleteAll.getByText(/涉及 49 个订阅/)).toBeVisible();
+ await deleteAll.getByRole('button',{name:'取消',exact:true}).click();
+ assert.equal(rows.length,49);
+ await manager.getByRole('button',{name:'删除全部订阅'}).click();
+ await deleteAll.getByRole('button',{name:'确认删除'}).click();
+ await expect(manager.getByText('已删除 49 个订阅，保留 0 篇收藏。',{exact:true})).toBeVisible();
+ assert.equal(rows.length,0);
+ await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'书架',exact:true}).click();
  await expect(page.getByRole('heading',{name:'继续阅读',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'继续阅读《继续读这本书》'}).click();

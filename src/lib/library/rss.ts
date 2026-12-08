@@ -1,5 +1,6 @@
 export const OPENAI_RSS='https://openai.com/news/rss.xml';
 export const RSS_BODY_LIMIT=40_000;
+export const RSS_CACHE_CLEAR_BATCH=20;
 export const DEFAULT_RSS_REFRESH_DAYS=30;
 export interface RssSettings {days:number}
 export interface FeedArticleContent {format:'html'|'text';value:string;truncated?:boolean}
@@ -25,6 +26,7 @@ export type RssImportPreview={
 };
 export type RssImportResult={added:number;skipped:number;invalid:number};
 
-export type RssDeleteSelection={group:string}|{ids:string[]}|{filter:{query:string;category:string}};
+export type RssCacheClearResult={cleared:number;failed:number};
+export type RssDeleteSelection={all:true}|{group:string}|{ids:string[]}|{filter:{query:string;category:string}};
 export type RssDeletePreview={token:string;sources:number;history:number;starred:number;published:number;sample:string[]};
 export type RssDeleteResult={sources:number;history:number;kept:number;removedIds:string[]};

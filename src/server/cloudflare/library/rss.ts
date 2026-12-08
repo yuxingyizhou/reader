@@ -1,7 +1,9 @@
 import {DOMParser,XMLSerializer,type Element as XmlElement} from '@xmldom/xmldom';
-import {rssImageUrl,RSS_BODY_LIMIT,type RssFeed,type FeedArticle,type FeedArticleContent} from '../../../lib/library/rss';
+import {rssImageUrl,RSS_BODY_LIMIT,RSS_CACHE_CLEAR_BATCH,type RssCacheClearResult,type RssFeed,type FeedArticle,type FeedArticleContent} from '../../../lib/library/rss';
 import {fail,json,DomainError} from '../errors';
 import {body} from '../security';
+import {read,statement} from '../db';
+import {keys,record} from './validation';
 import type {Env} from '../env';
 import type {ReadingCoordinator} from '../coordinator';
 import {rssSettings} from './rss-state';
@@ -125,7 +127,24 @@ export async function fetchFeed(source:string,fetcher:(request:Request)=>Promise
  fail('RSS_UPSTREAM_FAILED',502,true);
 }
 export function rssFeedCoordinator(env:Env,url:string){
- return env.READING_COORDINATOR.getByName('rss-feed:'+feedUrl(url)) as unknown as Pick<ReadingCoordinator,'rssPreview'|'rssDigestFeed'>;
+ return env.READING_COORDINATOR.getByName('rss-feed:'+feedUrl(url)) as unknown as Pick<ReadingCoordinator,'rssPreview'|'rssDigestFeed'|'rssClearCache'>;
+}
+export async function routeRssCacheClear(request:Request,env:Env,ownerId:string){
+ if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
+ const input=record(await body(request,4096));
+ keys(input,['ids']);
+ if(!Array.isArray(input.ids)||!input.ids.length||input.ids.length>RSS_CACHE_CLEAR_BATCH||
+  input.ids.some(id=>typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)))fail('INVALID_INPUT');
+ const ids=[...new Set(input.ids)];
+ const rows=await read<{source_url:string|null}>(env.DB,statement(
+  "SELECT source_url FROM library_content_items WHERE owner_id=? AND kind='newsletter' AND id IN (SELECT value FROM json_each(?))",
+  ownerId,JSON.stringify(ids)
+ ));
+ if(rows.length!==ids.length)fail('FORBIDDEN',403);
+ const urls=new Set(rows.flatMap(row=>row.source_url?[row.source_url]:[]));
+ const results=await Promise.allSettled([...urls].map(async url=>rssFeedCoordinator(env,url).rssClearCache()));
+ const cleared=results.filter(result=>result.status==='fulfilled').length;
+ return json({cleared,failed:results.length-cleared} satisfies RssCacheClearResult);
 }
 export async function routeRss(request:Request,env:Env,ownerId:string){
  if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);

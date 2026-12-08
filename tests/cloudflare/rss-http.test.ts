@@ -8,7 +8,7 @@ const day=24*60*60*1000;
 const cacheTestUrl='https://example.org/cache-test';
 let cacheTestVersion=0;
 
-async function remove(selection:{ids:string[]}|{group:string},keep=false){
+async function remove(selection:{ids:string[]}|{group:string}|{all:true},keep=false){
  const response=await call('/api/library/rss/delete/preview','POST',{selection});
  expect(response.status,await response.clone().text()).toBe(200);
  const {token}=await response.json() as {token:string};
@@ -129,6 +129,37 @@ it('keeps recent articles across requests and a source failure, and merges updat
  expect(fallback.stale).toBe(true);
  expect(fallback.items.map(item=>item.id)).toEqual(['new','old']);
  expect(upstream).toBe(upstreamBefore+2);
+
+ const feedPath='/api/library/rss',clearPath=feedPath+'/cache/clear';
+ const created=await call('/api/library/content','POST',{kind:'newsletter',title:'Cache fixture',sourceUrl:cacheTestUrl,status:'paused',requestId:crypto.randomUUID()});
+ expect(created.status).toBe(200);
+ const {id}=await created.json() as {id:string};
+ try{
+  const markPath=feedPath+'/sources/'+id;
+  const article={id:'old',title:'保存的旧文章',url:'https://example.org/old',publishedAt:new Date().toISOString(),summary:''};
+  expect((await call(markPath,'PATCH',{article,opened:true,starred:true})).status).toBe(200);
+  const before=upstream;
+  expect((await call(clearPath,'POST',{ids:[id]},{cookie:''})).status).toBe(401);
+  expect((await call(clearPath,'POST',{ids:[id]},{origin:'https://untrusted.example'})).status).toBe(403);
+  expect((await call(clearPath,'POST',{ids:[id,crypto.randomUUID()]})).status).toBe(403);
+  const cached=await call(feedPath,'POST',{url:cacheTestUrl});
+  expect(await cached.json()).toMatchObject({stale:true,items:[{id:'new'},{id:'old'}]});
+  expect(upstream).toBe(before+1);
+
+  const cleared=await call(clearPath,'POST',{ids:[id]});
+  expect(cleared.status,await cleared.clone().text()).toBe(200);
+  expect(await cleared.json()).toEqual({cleared:1,failed:0});
+  expect(upstream).toBe(before+1);
+  const cold=await call(feedPath,'POST',{url:cacheTestUrl});
+  expect(cold.ok).toBe(false);
+  expect(await cold.json()).toMatchObject({error:{code:'RSS_UPSTREAM_FAILED'}});
+  cacheTestVersion=1;
+  expect(await (await call(feedPath,'POST',{url:cacheTestUrl})).json()).toMatchObject({items:[{id:'new'}]});
+  expect(await (await call(markPath+'?article=old')).json()).toMatchObject({article,mark:{starred:true}});
+  expect(await h.db.prepare('SELECT status FROM library_content_items WHERE id=?').bind(id).first('status')).toBe('paused');
+ }finally{
+  expect((await remove({ids:[id]})).status).toBe(200);
+ }
 });
 
 it('keeps article history separate from unread state and restricts access to the subscriber',async()=>{
@@ -236,4 +267,29 @@ it.skipIf(!realOpml)('imports the supplied Agr Reader export in a temporary D1 d
  expect((await remove({group:group.name})).status).toBe(200);
  expect(await (await call('/api/library/rss/groups')).json() as unknown[]).toHaveLength(8);
  expect(await h.db.prepare("SELECT COUNT(*) n FROM library_content_items WHERE kind='newsletter'").first('n')).toBe(37-group.count);
+});
+
+
+it('previews and deletes all RSS subscriptions including paused sources while preserving manually saved articles',async()=>{
+ const create=(kind:string,title:string,status:string)=>call('/api/library/content','POST',{
+  kind,title,status,sourceUrl:'https://example.org/'+crypto.randomUUID(),requestId:crypto.randomUUID()
+ });
+ const manual=await create('article','手动收藏','want');
+ expect(manual.status).toBe(200);
+ const {id:manualId}=await manual.json() as {id:string};
+ expect((await create('newsletter','将删除的暂停订阅','paused')).status).toBe(200);
+ const selection={all:true} as const, path='/api/library/rss/delete';
+ const preview=await call(path+'/preview','POST',{selection});
+ expect(preview.status).toBe(200);
+ const before=await preview.json() as {token:string;sources:number};
+ expect(before.sources).toBeGreaterThan(0);
+ expect((await create('newsletter','预览之后加的订阅','following')).status).toBe(200);
+ const stale=await call(path,'POST',{selection,token:before.token,keep:false,requestId:crypto.randomUUID()});
+ expect(stale.ok).toBe(false);
+ expect(await stale.json()).toMatchObject({error:{code:'RSS_DELETE_CHANGED'}});
+ const removed=await remove(selection);
+ expect(removed.status,await removed.clone().text()).toBe(200);
+ expect(await removed.json()).toMatchObject({sources:before.sources+1});
+ expect(await h.db.prepare("SELECT COUNT(*) n FROM library_content_items WHERE kind='newsletter'").first('n')).toBe(0);
+ expect(await h.db.prepare('SELECT title FROM library_content_items WHERE id=?').bind(manualId).first('title')).toBe('手动收藏');
 });

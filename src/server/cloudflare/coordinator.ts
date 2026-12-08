@@ -36,6 +36,7 @@ export class ReadingCoordinator extends DurableObject<Env>{
  readonly queue=new SerialQueue();
  private sockets=new RoomSockets(this.ctx,this.env);
  private previewInFlight=0;
+ private rssClearing:Promise<void>|null=null;
  private rssRefresh:Promise<{fetched:RssFeed;stored:RssFeed}>|null=null;
 
  async rssPreview(request:Request,url:string,refresh=false){
@@ -65,7 +66,21 @@ export class ReadingCoordinator extends DurableObject<Env>{
   return summarizeDigestFeed(fetched.items,end);
  }
 
+ async rssClearCache(){
+  if(!this.rssClearing){
+   const pending=this.rssRefresh;
+   this.rssClearing=(async()=>{
+    await pending?.catch(()=>{});
+    const keys=[rssFeedKey,...Array.from({length:RSS_ARTICLE_LIMIT},(_,index)=>rssChunkKey(index))];
+    await this.ctx.storage.delete(keys);
+    await this.ctx.storage.deleteAlarm();
+   })().finally(()=>{this.rssClearing=null;});
+  }
+  await this.rssClearing;
+ }
+
  private async readRssCache(url:string):Promise<RssFeed|null>{
+  if(this.rssClearing)await this.rssClearing;
   const entries=await this.ctx.storage.list<CachedRssFeed|RssFeed['items']>({prefix:'rss-feed:'});
   const cached=entries.get(rssFeedKey) as CachedRssFeed|undefined;
   if(cached?.url!==url||Date.now()-Date.parse(cached.fetchedAt)>=RSS_RETENTION)return null;
@@ -75,7 +90,11 @@ export class ReadingCoordinator extends DurableObject<Env>{
   return {...metadata,items:items.flatMap(chunk=>chunk||[])};
  }
 
- private refreshRssFeed(url:string,cached:RssFeed|null,reserve?:()=>Promise<unknown>){
+ private async refreshRssFeed(url:string,cached:RssFeed|null,reserve?:()=>Promise<unknown>){
+  if(this.rssClearing){
+   await this.rssClearing;
+   cached=null;
+  }
   if(this.rssRefresh)return this.rssRefresh;
   this.rssRefresh=(async()=>{
    if(reserve)await reserve();

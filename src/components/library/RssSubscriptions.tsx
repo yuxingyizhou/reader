@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {Bookmark,ChevronDown,ExternalLink,Plus,RefreshCw,Rss,Settings2} from 'lucide-react';
 import {libraryApi} from '@/lib/library/api';
-import {OPENAI_RSS,rssImageUrl,type FeedArticle,type RssFeed,type RssMark,type SavedRssArticle,type RssDeletePreview,type RssDeleteSelection} from '@/lib/library/rss';
+import {OPENAI_RSS,rssImageUrl,type FeedArticle,type RssFeed,type RssMark,type SavedRssArticle,type RssDeletePreview,type RssDeleteSelection,type RssCacheClearResult} from '@/lib/library/rss';
 import type {LibraryContentItem} from '@/lib/library/models';
 import Dialog from '../bookshelf/Dialog';
 import OverflowMenu from '../OverflowMenu';
@@ -47,6 +47,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  const [dialog,setDialog]=useState<'add'|'manage'|'opml'|null>(null);
  const [feeds,setFeeds]=useState<Record<string,FeedResult>>({}),[marks,setMarks]=useState<Record<string,Pick<RssMark,'readAt'|'starred'>>>({});
  const [articleLimit,setArticleLimit]=useState(articleBatch);
+ const [clearingCache,setClearingCache]=useState(false),[cacheCleared,setCacheCleared]=useState(false);
  const [pendingFeeds,setPendingFeeds]=useState<Set<string>>(()=>new Set());
  const [refresh,setRefresh]=useState<{ids:string[]}>({ids:[]});
  const [stars,setStars]=useState<{items:SavedRssArticle[];more:boolean}|null>(null),[starPage,setStarPage]=useState(1),[starRevision,setStarRevision]=useState(0);
@@ -101,6 +102,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  const fetching=filter!=='starred'&&active.some(item=>pendingFeeds.has(item.id));
 
  useEffect(()=>{
+  if(clearingCache)return;
   const controller=new AbortController();
   feedRequest.current=controller;
   const manualIds=new Set(refresh!==lastRefresh.current?refresh.ids:[]);
@@ -136,7 +138,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   // Let a slow source occupy one slot while the others continue.
   void Promise.all(Array.from({length:Math.min(concurrentSources,pending.length)},loadFeeds));
   return()=>controller.abort();
- },[targetIds,refresh]);
+ },[targetIds,refresh,clearingCache]);
 
  function resetArticleList(){
   setArticleLimit(articleBatch);
@@ -150,9 +152,10 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  function reload(){
   resetArticleList();
   if(filter==='starred')setStarRevision(value=>value+1);
-  else setRefresh({ids:active.map(item=>item.id)});
+  else{setCacheCleared(false);setRefresh({ids:active.map(item=>item.id)});}
  }
  function rangeSaved(){
+  setCacheCleared(false);
   fetched.current={};
   attempted.current.clear();
   setFeeds({});
@@ -160,8 +163,28 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   resetArticleList();
   setRefresh({ids:[]});
  }
+ async function clearCache(){
+  const cacheable=items.filter(item=>item.sourceUrl);
+  feedRequest.current?.abort();
+  setClearingCache(true);
+  setPendingFeeds(new Set());
+  try{
+   const result=await libraryApi.clearRssCache(cacheable.map(item=>item.id));
+   fetched.current={};
+   attempted.current=new Map(cacheable.map(item=>[item.id,item.sourceUrl!]));
+   setFeeds({});
+   setFeedFailures({});
+   if(filter!=='starred'&&!selected?.archived){
+    openedRequest.current?.abort();
+    setSelected(null);setNarrowReader(false);
+   }
+   resetArticleList();
+   setCacheCleared(result.failed===0);
+   return result;
+  }finally{setClearingCache(false);}
+ }
  function updateSources(){setRevision(value=>value+1);onChanged();}
- function removedSources(ids:string[],group:string|null){
+ function removedSources(ids:string[],group:string|null,all:boolean){
   const removed=new Set(ids);
   if(items.some(item=>removed.has(item.id)))feedRequest.current?.abort();
   openedRequest.current?.abort();
@@ -169,7 +192,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   const feeds={...fetched.current};
   for(const id of removed){delete feeds[id];attempted.current.delete(id);}
   fetched.current=feeds;setFeeds(feeds);
-  if(scope&&('source' in scope?removed.has(scope.source):group===scope.group))pick(null);
+  if(all||scope&&('source' in scope?removed.has(scope.source):group===scope.group))pick(null);
   if(selected&&removed.has(selected.sourceId)){setSelected(null);setNarrowReader(false);}
   setStars(null);setStarRevision(value=>value+1);
   updateSources();
@@ -295,10 +318,12 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
    </aside>
    <section ref={articlePane} className={styles.articlePane} aria-label="订阅文章">
     <header className={styles.streamHeading}><h2>{title}</h2>
-     <button className={styles.iconButton} type="button" aria-label="刷新文章" disabled={fetching||filter!=='starred'&&!active.length} onClick={reload}><RefreshCw size={17}/></button>
+     <button className={styles.iconButton} type="button" aria-label="刷新文章" disabled={fetching||clearingCache||filter!=='starred'&&!active.length} onClick={reload}><RefreshCw size={17}/></button>
     </header>
     <input id="rss-article-search" className={styles.search} type="search" aria-label="搜索文章" placeholder={filter==='starred'?'搜索全部收藏':'搜索文章'} maxLength={120} value={query} onChange={event=>{setQuery(event.target.value);setStarPage(1);setArticleLimit(articleBatch);}}/>
     {fetching&&<p role="status" className={styles.meta}>正在更新订阅…</p>}
+    {cacheCleared&&!fetching&&!visible.length&&filter!=='starred'&&active.length>0&&
+     <p role="status" className={styles.meta}>缓存已清除，点击刷新文章重新获取。</p>}
     {cachedSources>0&&<p role="status" className={styles.meta}>{cachedSources===1?'有一个订阅源暂时无法更新，已显示缓存文章。':`${cachedSources} 个订阅源暂时无法更新，已显示缓存文章。`}</p>}
     {filter==='starred'&&starError&&<p className={styles.feedWarning} role="alert">{starError}</p>}
     {failures.length===1&&<p className={styles.feedWarning} role="alert"><strong>{failures[0].title}</strong> · {failures[0].message}</p>}
@@ -344,7 +369,8 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   </div>
   {dialog==='add'&&<AddSubscription groups={[...new Set([...groupOptions,...groups.keys()])].filter(Boolean)} onClose={()=>setDialog(null)} onSaved={subscribed}/>}
   {dialog==='opml'&&<RssOpmlDialog onClose={()=>setDialog(null)} onImported={updateSources}/>}
-  {dialog==='manage'&&<SourceManager onClose={()=>setDialog(null)} onChanged={sourceChanged} onRangeSaved={rangeSaved} onRemoved={removedSources}/>}
+  {dialog==='manage'&&<SourceManager onClose={()=>setDialog(null)} onChanged={sourceChanged} onRangeSaved={rangeSaved}
+   onCacheClear={clearCache} onRemoved={removedSources} hasSubscriptions={items.length>0} hasCacheableSources={items.some(item=>item.sourceUrl)}/>}
  </section>;
 }
 
@@ -383,7 +409,11 @@ function AddSubscription({groups,onClose,onSaved}:{groups:string[];onClose:()=>v
  </Dialog>;
 }
 
-function SourceManager({onClose,onChanged,onRangeSaved,onRemoved}:{onClose:()=>void;onChanged:(item:LibraryContentItem,removed:boolean)=>void;onRangeSaved:()=>void;onRemoved:(ids:string[],group:string|null)=>void}){
+function SourceManager({onClose,onChanged,onRangeSaved,onCacheClear,onRemoved,hasSubscriptions,hasCacheableSources}:{
+ onClose:()=>void;onChanged:(item:LibraryContentItem,removed:boolean)=>void;onRangeSaved:()=>void;
+ onCacheClear:()=>Promise<RssCacheClearResult>;onRemoved:(ids:string[],group:string|null,all:boolean)=>void;
+ hasSubscriptions:boolean;hasCacheableSources:boolean
+}){
  const [editing,setEditing]=useState<LibraryContentItem|null>(null),[name,setName]=useState(''),[group,setGroup]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [sources,setSources]=useState<LibraryContentItem[]|null>(null),[groups,setGroups]=useState<{name:string;count:number}[]>([]);
  const [category,setCategory]=useState(''),[search,setSearch]=useState(''),[listRevision,setListRevision]=useState(0);
@@ -439,6 +469,16 @@ function SourceManager({onClose,onChanged,onRangeSaved,onRemoved}:{onClose:()=>v
    setEditing(null);setListRevision(value=>value+1);onChanged(item,false);
   }catch{setError('订阅源修改失败，请刷新列表后重试。');}finally{setBusy(false);}
  }
+ async function clearCache(){
+  if(busy)return;
+  setBusy(true);setNotice('');setError('');
+  try{
+   const result=await onCacheClear();
+   if(result.failed)setError(`${result.failed} 个来源的缓存清除失败，请重试。`);
+   else setNotice('文章缓存已清除。');
+  }catch{setError('暂时无法清除文章缓存，请重试。');}
+  finally{setBusy(false);}
+ }
  function clearSelection(){setChecked([]);setAll(false);}
  function closePreview(opener=true){
   setDeletion(null);setKeep(null);setError('');
@@ -463,9 +503,11 @@ function SourceManager({onClose,onChanged,onRangeSaved,onRemoved}:{onClose:()=>v
   try{
    const result=await libraryApi.confirmRssDelete(selection,current.token,keep===true,requestId);
    const group='group' in selection?selection.group:null;
-   if(group)setCategory('');
+   const allDeleted='all' in selection;
+   if(group||allDeleted)setCategory('');
+   if(allDeleted)setSearch('');
    setEditing(null);clearSelection();setSelecting(false);
-   closePreview(false);setListRevision(value=>value+1);onRemoved(result.removedIds,group);
+   closePreview(false);setListRevision(value=>value+1);onRemoved(result.removedIds,group,allDeleted);
    setNotice(`已删除 ${result.sources} 个订阅，保留 ${result.kept} 篇收藏。`);
   }catch(cause){
    if(String(cause).includes('RSS_DELETE_CHANGED')){
@@ -476,10 +518,11 @@ function SourceManager({onClose,onChanged,onRangeSaved,onRemoved}:{onClose:()=>v
  }
  if(deletion){
   const {selection,preview:current}=deletion;
-  const title='group' in selection?`删除整个分类「${selection.group}」`:'删除订阅';
+  const title='all' in selection?'删除全部订阅':'group' in selection?`删除整个分类「${selection.group}」`:'删除订阅';
   return <Dialog label={title} header={<h2>{title}</h2>} closeDisabled={busy} onClose={()=>{if(!busy)closePreview();}}
    footer={<><button type="button" autoFocus className="button secondary" disabled={busy} onClick={()=>closePreview()}>取消</button>
     <button type="button" className="button primary" disabled={busy||(current.starred>0&&keep===null)} onClick={()=>void confirmDeletion()}>确认删除</button></>}>
+   {'all' in selection&&<p>将退订所有来源，包含已暂停的订阅。此操作无法撤销。</p>}
    <p>涉及 {current.sources} 个订阅、{current.history} 篇已保存文章，其中 {current.starred} 篇已收藏。</p>
    {current.sample.length>0&&<ul>{current.sample.map((name,index)=><li key={index}>{name}</li>)}</ul>}
    {current.published>0&&<p>公开书库将撤下其中 {current.published} 个订阅。</p>}
@@ -498,6 +541,11 @@ function SourceManager({onClose,onChanged,onRangeSaved,onRemoved}:{onClose:()=>v
    {rangeError&&<p role="alert">{rangeError}{savedDays===null&&<> <button type="button" onClick={()=>{setRangeError('');setRangeRequest(value=>value+1);}}>重试</button></>}</p>}
   </form>
   <RssFeishuSettings/>
+  <div className={`${styles.actions} ${styles.manageMaintenance}`}>
+   <button className="button secondary" type="button" disabled={busy||!hasCacheableSources} onClick={()=>void clearCache()}>清除文章缓存</button>
+   <button className={`button secondary ${styles.deleteAll}`} type="button" disabled={busy||!hasSubscriptions}
+    onClick={()=>void preview({all:true})}>删除全部订阅</button>
+  </div>
   <div className={styles.manageFilters}>
    <input type="search" aria-label="搜索订阅源" className={styles.search} placeholder="搜索订阅源" maxLength={120} value={search} disabled={busy} onChange={event=>{
     setSearch(event.target.value);setEditing(null);clearSelection();

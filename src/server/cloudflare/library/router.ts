@@ -1,6 +1,6 @@
 import {jevSettings} from './jev';
 import {routeWereadAnnual} from './weread-annual';
-import {routeRss} from './rss';
+import {routeRss,routeRssCacheClear} from './rss';
 import {routeFeishu} from './rss-feishu';
 import {OPML_FILE_LIMIT,planRssImport,rssGroups} from './rss-opml';
 import {record} from './validation';
@@ -22,6 +22,7 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  const actor=registered(await authRuntime(env).resolveActor(new Request(request.url,{headers:request.headers})));
  if(request.method!=='GET')assertOrigin(request,env);
  if(path==='/api/library/rss/feishu'||path==='/api/library/rss/feishu/test')return routeFeishu(request,env,actor);
+ if(path==='/api/library/rss/cache/clear')return routeRssCacheClear(request,env,actor.userId);
  if(path==='/api/library/rss')return routeRss(request,env,actor.userId);
  if(path==='/api/library/rss/opml/preview'||path==='/api/library/rss/opml'){
   if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);

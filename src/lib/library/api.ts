@@ -1,5 +1,6 @@
 import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,PublicationScope,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
 import type {OrganizerSettings,OrganizerSettingsPatch,OrganizerProposal,OrganizerAcceptance,OrganizerPreviewInput,OrganizerFields,OrganizerField,OrganizerActivity,OrganizerBookSummary,OrganizerBatch,OrganizerPilotDecision,OrganizerPilotResult,OrganizerReceipt} from './book-organizer';
+import {RSS_CACHE_CLEAR_BATCH,type RssCacheClearResult} from './rss';
 import type {FeedArticle,RssFeed,RssMark,RssSettings,SavedRssArticle,RssFeishuSettings,RssFeishuPatch,RssImportPreview,RssImportResult,RssDeleteSelection,RssDeletePreview,RssDeleteResult} from './rss';
 export class LibraryApiError extends Error{
  constructor(code:string,public providerCode?:number|null,public providerStatus?:number){super(code);}
@@ -16,6 +17,15 @@ export const libraryApi={
  saveRssFeishu:(patch:RssFeishuPatch)=>request<RssFeishuSettings>('rss/feishu','PATCH',patch),
  testRssFeishu:()=>request<{ok:true}>('rss/feishu/test','POST',{}),
  rss:(url:string,signal?:AbortSignal,refresh=false)=>request<RssFeed>('rss','POST',refresh?{url,refresh:true}:{url},signal),
+ async clearRssCache(ids:string[]){
+  const result:RssCacheClearResult={cleared:0,failed:0};
+  for(let index=0;index<ids.length;index+=RSS_CACHE_CLEAR_BATCH){
+   const batch=await request<RssCacheClearResult>('rss/cache/clear','POST',{ids:ids.slice(index,index+RSS_CACHE_CLEAR_BATCH)});
+   result.cleared+=batch.cleared;
+   result.failed+=batch.failed;
+  }
+  return result;
+ },
  rssSettings:(signal?:AbortSignal)=>request<RssSettings>('rss/settings','GET',undefined,signal),
  saveRssSettings:(days:number)=>request<RssSettings>('rss/settings','PATCH',{days}),
  rssMarks:(sourceId:string,ids:string[],signal?:AbortSignal)=>request<{items:RssMark[]}>(`rss/sources/${encodeURIComponent(sourceId)}`,'POST',{ids},signal),

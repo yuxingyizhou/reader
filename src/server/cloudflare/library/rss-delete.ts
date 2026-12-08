@@ -9,8 +9,12 @@ type History = {subscription_id:string;article_id:string;starred:number};
 
 function scope(input:unknown){
  const value=record(input);
- keys(value,['group','ids','filter']);
+ keys(value,['all','group','ids','filter']);
  if(Object.keys(value).length!==1)fail('INVALID_INPUT');
+ if('all' in value){
+  if(value.all!==true)fail('INVALID_INPUT');
+  return {group:null,condition:'1=1',params:[],requested:null};
+ }
  if('group' in value){
   const group=text(value.group,80,false)!;
   return {group,condition:'category=?',params:[group],requested:null};
