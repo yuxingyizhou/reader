@@ -44,10 +44,10 @@
 - `src/lib/reader/local-store.ts`：IndexedDB 文件、位置、设置及容量失败反馈。
 - `src/lib/reader/reader-activity.ts`：当前内容文档的输入/焦点注册和撤销。
 - `src/components/reader/{RoomBookReader,PaperBook,ReaderToolbar,ReaderContents}.tsx`：文件/身份边界、纸书视图、工具栏和目录。
-- `src/app/reader.css`：阅读区样式；通过根 layout 导入，重型代码只在客户端按需加载。
+- `src/styles/reader.css`：阅读区样式；通过根 layout 导入，重型代码只在客户端按需加载。
 - 修改 `ReadingApp.tsx`、`RoomScene.tsx`、`use-reading.ts` 以集成，不修改后台计时业务。
 - `tests/fixtures/reader/`：自行编写的中文测试正文和图片源数据，由 `tests/helpers/reader-fixtures.mjs` 生成 EPUB，不使用用户文件或受版权保护的测试书。
-- `docs/room-epub-reader.md`：使用、文件存储边界、测得开销、依赖协议与已知限制。
+- `docs/features/room-epub-reader.md`：使用、文件存储边界、测得开销、依赖协议与已知限制。
 
 核心类型固定为：
 
@@ -63,7 +63,7 @@ type ReaderErrorCode = 'TOO_LARGE'|'INVALID_EPUB'|'UNSUPPORTED_LAYOUT'|'DRM_UNSU
 
 ### Task 1：受限 EPUB 资源与内容隔离
 
-**Files:** 新增 `src/lib/reader/{types,archive,sanitize,reader-css}.ts`、`tests/reader/archive.test.ts`、`tests/reader/reader-css.test.ts`、`tests/reader-content-browser.mjs`、`tests/helpers/reader-fixtures.mjs`、`tests/fixtures/reader/`；修改 `package.json` / `package-lock.json`。
+**Files:** 新增 `src/lib/reader/{types,archive,sanitize,reader-css}.ts`、`tests/unit/reader/archive.test.ts`、`tests/unit/reader/reader-css.test.ts`、`tests/browser/reader/reader-content-browser.mjs`、`tests/helpers/reader-fixtures.mjs`、`tests/fixtures/reader/`；修改 `package.json` / `package-lock.json`。
 
 **Interfaces:**
 - `openReaderArchive(file:Blob,signal:AbortSignal):Promise<ReaderArchive>`；`ReaderArchive` 提供 `packagePath:string`、`read(path:string):Promise<Uint8Array>`、`dispose():void`。
@@ -72,14 +72,14 @@ type ReaderErrorCode = 'TOO_LARGE'|'INVALID_EPUB'|'UNSUPPORTED_LAYOUT'|'DRM_UNSU
 - `ReaderResources` 提供 `url(path:string):Promise<string>`，只允许经过校验的内部资源，持有 Blob URL 撤销列表，`dispose():void` 可重复调用。
 
 - [ ] 编写失败测试：30 MiB 上限、10,000 条目、150 MiB 实际累计展开、伪报大小、损坏 ZIP、ZIP slip、双重编码路径、重复规范路径、DOCTYPE/外部实体、加密书籍和固定版式拒绝。构造脚本/事件属性/表单/foreignObject/SVG href、CSS @import/url/转义 URL、协议相对地址等样本，断言不可保留活动内容或未知网络地址。
-- [ ] 运行 `npm test -- tests/reader/archive.test.ts tests/reader/reader-css.test.ts` 和 `node tests/reader-content-browser.mjs`，确认因待实现接口失败；HTML/SVG DOM 清理在真实浏览器验证，不在 Node 中假设存在 document。
+- [ ] 运行 `npm test -- tests/unit/reader/archive.test.ts tests/unit/reader/reader-css.test.ts` 和 `node tests/browser/reader/reader-content-browser.mjs`，确认因待实现接口失败；HTML/SVG DOM 清理在真实浏览器验证，不在 Node 中假设存在 document。
 - [ ] 固定上述依赖版本，实现有限解压读取和基于解析器的清理；不得先无上限展开再检查。规范化路径后再匹配 manifest；HTML、CSS、图片和 SVG 走同一内部资源规则。使用浏览器 DOMPurify 实例与 css-tree AST，XML 拒绝外部实体。
 - [ ] 运行相同测试至通过；检查新增依赖审计结果和浏览器打包入口，记录版本/协议。尚未把引擎接到用户房间。
 - [ ] 记录 Task 1 的文件、测试结果与依赖结论至 `.planning/room-reader/progress.md`，保留后续独立审查点。
 
 ### Task 2：真实中文阅读与仿真翻页兼容验收
 
-**Files:** 新增 `src/lib/reader/{epub-engine,page-turner}.ts`、`src/components/reader/PaperBook.tsx`、`tests/reader/position.test.ts`、`tests/reader/turn-state.test.ts`、`tests/reader-compat-browser.mjs`、`scripts/reader-compat-fixture.mjs`；延伸 Task 1 自制测试书。
+**Files:** 新增 `src/lib/reader/{epub-engine,page-turner}.ts`、`src/components/reader/PaperBook.tsx`、`tests/reader/position.test.ts`、`tests/reader/turn-state.test.ts`、`tests/browser/reader/reader-compat-browser.mjs`、`scripts/reader-compat-fixture.mjs`；延伸 Task 1 自制测试书。
 
 **Interfaces:**
 - `createEpubEngine(options:{host:HTMLElement;archive:ReaderArchive;settings:ReaderSettings;signal:AbortSignal;onPosition:(position:ReaderPosition)=>void;onDocument:(doc:Document)=>()=>void}):Promise<EpubEngine>`。
@@ -87,7 +87,7 @@ type ReaderErrorCode = 'TOO_LARGE'|'INVALID_EPUB'|'UNSUPPORTED_LAYOUT'|'DRM_UNSU
 - `createPageTurner(host:HTMLElement,options:{reducedMotion:boolean;onCommit:(direction:-1|1)=>Promise<void>}):PageTurner`；提供 `request(direction:-1|1):Promise<void>`、`cancel():void`、`dispose():void`。拖动取消不得触发 onCommit。
 
 - [ ] 编写失败测试：翻动完成才更新权威定位、取消不更新、快速连翻顺序一致、改变尺寸/字体恢复原段落、首末页正确。浏览器 fixture 使用短章/长章/插图/中文标点测试书，逐页检查首尾文字覆盖、选字和 CFI 恢复；加入实际 iframe 的 CSP/网络拦截验证。
-- [ ] 运行 `npm test -- tests/reader/position.test.ts tests/reader/turn-state.test.ts` 及 `node tests/reader-compat-browser.mjs`，记录失败断言。
+- [ ] 运行 `npm test -- tests/reader/position.test.ts tests/reader/turn-state.test.ts` 及 `node tests/browser/reader/reader-compat-browser.mjs`，记录失败断言。
 - [ ] 实现唯一 epub.js 位置状态与 StPageFlip 适配器。引擎从 Task 1 受控资源读取；禁止另开原始 EPUB 的无校验 JSZip 入口。优先保持当前章节和有限邻页，不能复制整本 DOM。滚轮不翻页，书角拖动与正文选字分区；内部 iframe 禁脚本、内容 CSP 禁远程网络。
 - [ ] 相同测试通过，补测改变字号、跨章往返、拖动撤回、连续十次翻页、正文选字复制和减少动画。保存实际纸书截图与 DOM/缓存数量，不以截图代替文本完整性断言。
 - [ ] 使用用户随后提供的本地 TinyML EPUB 做额外兼容验证，以 `READER_SAMPLE_EPUB` 环境变量传入路径，路径只保存在排除上传的本地工作记录。读取核查为约 17.3 MiB、174 个 spine 节、234 个图片资源、流式默认排版，未见加密条目/manifest。重点验证大量小章节、技术插图和字号变化后的原段落恢复；样书不复制进测试目录或上传，不从“结构可读”推断“渲染兼容通过”。
@@ -96,7 +96,7 @@ type ReaderErrorCode = 'TOO_LARGE'|'INVALID_EPUB'|'UNSUPPORTED_LAYOUT'|'DRM_UNSU
 
 ### Task 3：身份隔离的本地书籍与位置
 
-**Files:** 新增 `src/lib/reader/local-store.ts`、`tests/reader/store-browser.mjs`；共用 Task 2 fixture，不再建立第二套测试服务器。
+**Files:** 新增 `src/lib/reader/local-store.ts`、`tests/browser/reader/store-browser.mjs`；共用 Task 2 fixture，不再建立第二套测试服务器。
 
 **Interfaces:**
 - `readerStore.getFile(key:ReaderKey):Promise<ReaderFile|null>`、`saveFile(key:ReaderKey,file:File):Promise<ReaderFile>`、`removeFile(key:ReaderKey):Promise<void>`。
@@ -104,14 +104,14 @@ type ReaderErrorCode = 'TOO_LARGE'|'INVALID_EPUB'|'UNSUPPORTED_LAYOUT'|'DRM_UNSU
 - `readerStore.getSettings(userId:string):Promise<ReaderSettings>`、`saveSettings(userId:string,settings:ReaderSettings):Promise<void>`、`clearUser(userId:string):Promise<void>`。
 
 - [ ] 在真实 IndexedDB 编写失败测试：账号 A/B 同 bookId 不串文件；同哈希替换保留定位，不同哈希不套旧 CFI；移除文件原子清位置；额度失败不覆盖旧书；旧任务迟到不能覆盖新文件；关闭页面重开恢复文件/设置。
-- [ ] 运行 `node tests/reader/store-browser.mjs`，确认实现前失败。
+- [ ] 运行 `node tests/browser/reader/store-browser.mjs`，确认实现前失败。
 - [ ] 建立一个明确版本的 IndexedDB，文件与位置事务写入，文件 SHA-256 用 Web Crypto。写入绑定当前文件哈希；同一 key 的替换/移除/位置写入序列化，不能让旧 debounce 在移除后重建位置。配额/不可用返回指定错误码，供 UI 提供仅本次阅读。
 - [ ] 相同浏览器测试通过；检查日志和请求体没有书籍正文，Blob 数据不写 localStorage。
 - [ ] 将 Task 3 结果写入工作记录。
 
 ### Task 4：阅读 iframe 的真实活动与焦点
 
-**Files:** 新增 `src/lib/reader/reader-activity.ts`、`tests/reader/activity.test.ts`、`tests/reader-activity-browser.mjs`；修改 `src/lib/use-reading.ts`。
+**Files:** 新增 `src/lib/reader/reader-activity.ts`、`tests/unit/reader/activity.test.ts`、`tests/browser/reader/reader-activity-browser.mjs`；修改 `src/lib/use-reading.ts`。
 
 **Interfaces:**
 - `createReaderActivityScope(onTrustedInput:()=>void):ReaderActivityScope`，提供 `registerDocument(doc:Document):()=>void`、`hasReaderFocus():boolean`、`dispose():void`。
@@ -119,33 +119,33 @@ type ReaderErrorCode = 'TOO_LARGE'|'INVALID_EPUB'|'UNSUPPORTED_LAYOUT'|'DRM_UNSU
 - 内容文档注册和销毁由 Task 2 的 onDocument 完成；只能访问当前创建的实际文档，不监听任意来源 postMessage。
 
 - [ ] 编写失败测试：仅 isTrusted 指针/键盘输入更新活动；程序化布局/定位/动画不更新；注册撤销与 visit/identity 变化后旧文档失效；普通输入不解除主动休息或 prompt。
-- [ ] 运行 `npm test -- tests/reader/activity.test.ts` 和 `node tests/reader-activity-browser.mjs`，记录失败。
+- [ ] 运行 `npm test -- tests/unit/reader/activity.test.ts` 和 `node tests/browser/reader/reader-activity-browser.mjs`，记录失败。
 - [ ] 保留现有隐藏/失焦/心跳规则，修正站内 iframe 聚焦识别，并同时订阅内容窗口 blur/focus 与顶层 visibility。不能仅凭 activeElement 是 iframe 永久忽略真正外部失焦；离开后 15 秒调用原有 rest。活动只累加原有序列，由已有 heartbeat 上报。
 - [ ] 浏览器测试通过：在真实 iframe 中阅读超过 15 秒不误暂停；切换另一标签页立即暂停；真正切换窗口经过 15 秒暂停；返回恢复遵从当前会话状态；modal 键盘不穿透。对时间边界使用受控时钟加一个真实时间回归，避免仅伪造事件验证焦点。
 - [ ] 记录结果，禁止改动服务端时长阈值以让测试通过。
 
 ### Task 5：离屏房间停画
 
-**Files:** 修改 `src/components/RoomScene.tsx`；新增 `src/lib/use-intersection-active.ts`、`tests/reader-scene-browser.mjs`。
+**Files:** 修改 `src/components/room/RoomScene.tsx`；新增 `src/lib/use-intersection-active.ts`、`tests/browser/reader/reader-scene-browser.mjs`。
 
 **Interfaces:** `useIntersectionActive(ref:RefObject<Element|null>):boolean`；场景本地可见状态传入 SceneLifecycle，用于停止持续 invalidate，不传入 useReading。
 
 - [ ] 写浏览器失败测试：房间可见时有动画，滚出视口后不持续绘制；返回恢复；设置减少动画、低功耗或页面隐藏仍受原规则约束；席位更新不丢失。
-- [ ] 运行 `node tests/reader-scene-browser.mjs`，确认离屏时原有持续帧请求仍存在的失败。
+- [ ] 运行 `node tests/browser/reader/reader-scene-browser.mjs`，确认离屏时原有持续帧请求仍存在的失败。
 - [ ] 增加 IntersectionObserver 状态与清理，停画不销毁共读会话，离屏不自动设置休息。场景可见时恢复按需帧请求，处理不支持 observer 的保守回退。
 - [ ] 同一测试通过，同时确认 reading heartbeat 仍继续。测试统计通过现有 renderer/运行时只读探针完成，不新增生产调试 API。
 - [ ] 记录结果。
 
 ### Task 6：房间下方纸书阅读区
 
-**Files:** 新增 `src/components/reader/{RoomBookReader,ReaderToolbar,ReaderContents}.tsx`、`src/app/reader.css`、`tests/room-reader-browser.mjs`；修改 `src/components/ReadingApp.tsx`、`src/app/layout.tsx`、`src/components/reader/PaperBook.tsx`。
+**Files:** 新增 `src/components/reader/{RoomBookReader,ReaderToolbar,ReaderContents}.tsx`、`src/styles/reader.css`、`tests/browser/rooms/room-reader-browser.mjs`；修改 `src/components/room/ReadingApp.tsx`、`src/app/layout.tsx`、`src/components/reader/PaperBook.tsx`。
 
 **Interfaces:**
 - `RoomBookReader` props：`{userId:string;book:Book;state:ReadingState|null;seconds:number;connection:'connected'|'offline'|string;onRest:()=>Promise<void>;onResume:()=>Promise<void>;onExit:()=>void;registerDocument:(doc:Document)=>()=>void;pageSound:boolean}`。
 - 当前身份/书籍作为组件 key；内部再用递增 generation 和 AbortController 废弃晚到结果。UI 通过 Task 3 store 和 Task 2 engine 操作，不直接写数据库/累计时长。
 
 - [ ] 写失败浏览器用例：进入房间仍从顶部显示，点击“读这本书”定位正文；没有文件提示关联当前书名；导入/刷新恢复/替换确认/移除/仅本次阅读；身份切换和文件替换中迟到结果不回填。文本元数据不改变 snap.book。
-- [ ] 运行 `node tests/room-reader-browser.mjs`，确认缺少阅读区的失败。
+- [ ] 运行 `node tests/browser/rooms/room-reader-browser.mjs`，确认缺少阅读区的失败。
 - [ ] 实现文件状态与纸书视图、目录、字号/行距、纸色/夜间、普通双页/仿真翻页选项，默认遵从减少动画设置。正文区域接近视口或主动打开才动态 import 引擎，顶层 ssr:false 只在客户端组件内使用。
 - [ ] 纸书样式包含轻纹理、中缝/页块阴影；正文不使用整本截图。工具栏有可访问名称；键盘翻页仅限阅读区，排除输入/选择/弹窗；滚轮仍滚动页面。sticky 阅读状态栏避让现有音乐 dock，结束按钮复用 openExit，不新建退出流程。
 - [ ] 实现可信输入桥接与位置节流保存；正常离开时 flush，异步清理必须遵守 hash/generation。暂停仍保留正文，prompt 显示现有确认弹窗；新身份立即清空旧画面。文件存储文案说明当前浏览器及清除网站数据影响。
@@ -156,35 +156,35 @@ type ReaderErrorCode = 'TOO_LARGE'|'INVALID_EPUB'|'UNSUPPORTED_LAYOUT'|'DRM_UNSU
 
 **Spec:** `../specs/2026-10-18-shared-epub-library-addendum.md`，用户已确认补充设计。
 
-**Files:** 新增 `cloudflare/migrations/0010_reader_uploads.sql`、`src/server/cloudflare/reader-files.ts`、`src/lib/reader/shared-api.ts`、`tests/cloudflare/reader-files.test.ts`；修改 `env.ts`、`router.ts`、`coordinator.ts`、`admin-delete.ts`、`worker.ts`、`wrangler.jsonc` 和部署说明。
+**Files:** 新增 `cloudflare/migrations/0010_reader_uploads.sql`、`src/server/cloudflare/reader/reader-files.ts`、`src/lib/reader/shared-api.ts`、`tests/integration/cloudflare/reader-files.test.ts`；修改 `env.ts`、`router.ts`、`coordinator.ts`、`admin-delete.ts`、`worker.ts`、`wrangler.jsonc` 和部署说明。
 
 **Interfaces:** `SharedUpload={id:string;bookId:string;title:string;author:string;filename:string;bytes:number;sha256:string;createdAt:string;mine:boolean;canDelete:boolean}`。`GET /api/reader/uploads?bookId=&page=` 返回 `{items:SharedUpload[],page,pages,total,pageSize:12}`，只列 ready；`POST /api/reader/uploads` 接受 `{bookId,filename,bytes,sha256}` 预约；`PUT /api/reader/uploads/:id/body` 流式上传并校验 SHA-256；`GET /api/reader/uploads/:id/content` 经登录校验流式返回 EPUB；`POST /api/reader/uploads/:id/delete` 接受 `{confirmation:filename}`。客户端分别导出 `listUploads(bookId?:string,page?:number)`、`uploadEpub(bookId:string,file:File,signal:AbortSignal,onProgress?:(percent:number)=>void)`、`downloadEpub(upload:SharedUpload,signal:AbortSignal):Promise<File>`、`deleteUpload(upload:SharedUpload):Promise<void>`。
 
 - [ ] 编写失败集成测试：匿名全部拒绝，正式账号跨用户读取允许，普通用户删别人拒绝、删自己允许，管理员可删任意；必须精确确认文件名，Origin 错误拒绝，下载没有用户身份字段/公共缓存；每页12个。
 - [ ] 编写失败测试：并发 pending+ready+未清理对象容量总量不超过5GiB；单文件30MiB上限；伪报长度/哈希、缺必要ZIP条目、加密标记、错误归档拒绝；上传中删账号/书目、过期预约和重传不能重新发布。R2失败不出现ready；删除失败保留清理任务，重试完成；管理员原有彻底删书/删账号也登记相应对象清理。
-- [ ] 运行 `npm test -- tests/cloudflare/reader-files.test.ts` 验证失败，再实现迁移、短事务预约/确认与私有R2读写。短状态操作使用现有协调队列和业务版本，长文件上传不占队列。文件键用随机ID，不拼邮箱/原文件名；全部文件入口服务端校验账号，限时预约15分钟，容量预约原子完成。
+- [ ] 运行 `npm test -- tests/integration/cloudflare/reader-files.test.ts` 验证失败，再实现迁移、短事务预约/确认与私有R2读写。短状态操作使用现有协调队列和业务版本，长文件上传不占队列。文件键用随机ID，不拼邮箱/原文件名；全部文件入口服务端校验账号，限时预约15分钟，容量预约原子完成。
 - [ ] 将删除outbox和对象引用的隐藏/删除放进同一D1事务；R2删除失败有可重试任务，定时重试并回收过期pending。给原有管理员删除写入清理outbox，保持其活动阅读保护和审计。
 - [ ] 同一集成测试通过；新增迁移在本地可重放，Worker测试使用隔离R2；私有bucket配置按官方Wrangler绑定，未配置时明确显示上传未就绪而非假成功。更新本地浏览器测试助手的R2绑定，不接生产bucket。
 
 ### Task 8：共享书库与上传管理界面（新增）
 
-**Files:** 新增 `src/app/library/page.tsx`、`src/components/reader/{SharedLibrary,SharedUploads,UploadEpub}.tsx`、`tests/shared-library-browser.mjs`；修改 `RoomBookReader.tsx`、`AdminBooks.tsx`、导航与 `reader.css`。
+**Files:** 新增 `src/app/library/page.tsx`、`src/components/reader/{SharedLibrary,SharedUploads,UploadEpub}.tsx`、`tests/browser/bookshelf/shared-library-browser.mjs`；修改 `RoomBookReader.tsx`、`AdminBooks.tsx`、导航与 `reader.css`。
 
 **Interfaces:** 消费Task7的SharedUpload与客户端API；当前用户权限来自已有会话。房间阅读区使用当前book.id查询上传版本，下载后复用Task2引擎/Task3本地缓存；库页上传需明确确认书名/作者再调用原有登记书目接口，不从文件名静默覆盖资料。
 
 - [ ] 浏览器失败测试：账号A上传自制EPUB，账号B在共享库及当前书阅读区可打开；A可删自己的，B看不到该删除操作且直调被拒绝，管理员可删全部。管理员管理页列上传版本。未登录状态说明登录要求。
-- [ ] 运行 `node tests/shared-library-browser.mjs` 确认失败，再实现上传/进度/重试/取消和版本选择，删除需确认文件名。旧请求在取消/账号切换后不回填。上传客户端先做归档和解析验证，服务端仍独立验证。
+- [ ] 运行 `node tests/browser/bookshelf/shared-library-browser.mjs` 确认失败，再实现上传/进度/重试/取消和版本选择，删除需确认文件名。旧请求在取消/账号切换后不回填。上传客户端先做归档和解析验证，服务端仍独立验证。
 - [ ] 增加“共享书库”导航入口，活动房间离开仍经过已有结束确认。上传来源列表分页，不一次渲染所有文件。删除版本保留阅读记录；管理员原有彻底删书文案明确包括文件和关联内容。
 - [ ] 验证下载前重新检查ready权限、文件哈希匹配；缓存只做当前身份的性能优化，不能从已删除版本自动重建共享条目。已打开正文保留本地位置并说明文件已撤下。
 - [ ] 运行同一浏览器测试通过；音乐、结束阅读弹窗、长文件名和窄窗口无覆盖或横向溢出，所有上传测试只使用自制样本。
 
 ### Task 9：整体回归、开销核验与交付
 
-**Files:** 新增 `docs/room-epub-reader.md`；必要时完善上述测试；更新 `.planning/room-reader/`。
+**Files:** 新增 `docs/features/room-epub-reader.md`；必要时完善上述测试；更新 `.planning/room-reader/`。
 
-**Interfaces:** 使用现有 `tests/cloudflare-local.mjs` 隔离 Worker/D1，不对生产写数据。所有共享本地端口 3121 的脚本串行执行。
+**Interfaces:** 使用现有 `tests/helpers/cloudflare-local.mjs` 隔离 Worker/D1，不对生产写数据。所有共享本地端口 3121 的脚本串行执行。
 
-- [ ] 执行 `npm test`、`npm run build:cloudflare`，通过后串行执行新的 reader 浏览器脚本和既有 `tests/music-browser.mjs`、`tests/room-picker-browser.mjs`、`tests/profile-display-browser.mjs`。重建后验证浏览器使用的是最新资源；若修代码，重跑对应失败检查。
+- [ ] 执行 `npm test`、`npm run build:cloudflare`，通过后串行执行新的 reader 浏览器脚本和既有 `tests/browser/music/music-browser.mjs`、`tests/browser/rooms/room-picker-browser.mjs`、`tests/browser/ui/profile-display-browser.mjs`。重建后验证浏览器使用的是最新资源；若修代码，重跑对应失败检查。
 - [ ] 验证首页/普通书架没有加载 EPUB/翻页引擎，阅读区有文件时才请求对应 chunk。记录新增 JS 压缩体积、样书首次可读耗时、重复开关十次后 iframe/Blob URL/监听器/缓存页释放，房间离屏后持续绘制停止；无统一环境基准时只报告本次条件和结果。
 - [ ] 安全浏览器用例拦截所有外部请求，确认恶意 EPUB 无脚本执行、无读取站点 Cookie、无本站写请求；正常按钮仍可操作。测试退出/重开、账号切换、接管、确认弹窗与正在播放音乐的组合。
 - [ ] 编写用户文档与资源/协议记录，更新关于页相关说明时只说明已通过验证的本地 EPUB、计时与文件边界，不承诺微信读书正文或云同步。

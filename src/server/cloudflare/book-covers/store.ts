@@ -1,7 +1,7 @@
 import type {Env} from '../env';
 import {one,read} from '../db';
 import {fail} from '../errors';
-import {lookupOpenLibrary} from '../open-library';
+import {lookupOpenLibrary} from '../catalog/open-library';
 import {openLibraryCoverUrl} from '../../../lib/bookshelf/open-library';
 import {safeCoverUrl} from '../../../lib/bookshelf/urls';
 import {validIsbn} from '../../../lib/bookshelf/normalize';
@@ -72,7 +72,7 @@ export async function retryCover(env:Env,id:string){
  if(!result.meta.changes)fail('COVER_BUSY',409,true);
 }
 export async function queueCoverBackfill(env:Env){
- // Missing ISBN matches may be retried explicitly. Deleted covers are never requeued implicitly.
+ // 手动补全允许重新查询未命中的 ISBN。用户删除的封面需单独恢复。
  await env.DB.prepare("UPDATE book_covers SET state='queued',attempts=0,retry_at=0,last_error=NULL WHERE state='failed' OR (state='missing' AND NULLIF(json_extract(source_json,'$.isbn'),'') IS NOT NULL)").run();
  return coverStats(env);
 }
@@ -85,8 +85,8 @@ export async function processCoverJobs(env:Env,limit=3,options:Options={}){
  const jobs=await read<{entry_id:string}>(env.DB,{sql:"SELECT entry_id FROM book_covers WHERE state='queued' OR (state='failed' AND attempts<3 AND retry_at<=?) OR (state='saving' AND retry_at<=?) ORDER BY updated_at,entry_id LIMIT ?",params:[now,now,Math.max(1,Math.min(10,limit))]});
  for(const job of jobs)await saveCover(env,job.entry_id,options);await drainCoverCleanup(env,5);return {processed:jobs.length};
 }
-// A writer can be interrupted after R2 put and before its compensating cleanup.
-// Scan bounded pages with a grace period; object keys are unique and never reused.
+// R2 对象已写入而数据库指针未提交时，进程可能中断。
+// 带宽限期的分页清理避开进行中的写入，对象键始终唯一。
 export async function sweepCoverOrphans(env:Env,limit=10){
  if(!env.READER_FILES)return;
  const checkpoint=await one<{cursor:string|null}>(env.DB,'SELECT cursor FROM book_cover_maintenance WHERE id=1');

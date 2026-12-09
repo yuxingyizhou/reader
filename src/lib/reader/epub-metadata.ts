@@ -1,5 +1,5 @@
 import {DOMParser,type Element as XmlElement} from '@xmldom/xmldom';
-import {validIsbn} from '../bookshelf/normalize';
+import {canonicalIsbn,validIsbn} from '../bookshelf/normalize';
 import {MAX_COVER_BYTES,rasterCoverType} from '../bookshelf/cover-raster';
 import {resolveReaderPath,type ReaderArchive} from './archive';
 import {ReaderError} from './types';
@@ -20,7 +20,31 @@ function parsePackage(value:string){
  }catch{throw new ReaderError('INVALID_EPUB');}
 }
 
-export async function readEpubMetadata(archive:ReaderArchive,signal:AbortSignal,withCover=true):Promise<EpubMetadata>{
+async function readCover(archive:ReaderArchive,signal:AbortSignal,href:string){
+ const path=resolveReaderPath(archive.packagePath,href)?.split('#')[0];
+ if(!path||!archive.paths.includes(path))return null;
+ try{
+  const bytes=await archive.read(path,MAX_COVER_BYTES),mime=rasterCoverType(bytes);
+  if(mime)return {bytes,mime};
+  if(!/\.(?:x?html?|svg)$/i.test(path)||bytes.length>256*1024)return null;
+  const markup=new TextDecoder().decode(bytes);
+  if(/<!DOCTYPE|<!ENTITY/i.test(markup))return null;
+  const page=new DOMParser({onError:()=>{}}).parseFromString(markup,'application/xml').documentElement;
+  if(!page)return null;
+  // EPUB 2 的封面项可能指向一个 XHTML 页面。仅从书包读取页面引用的原始位图。
+  const images=[...values(page,'img'),...values(page,'image'),...(page.localName==='image'?[page]:[])];
+  for(const image of images.slice(0,8)){
+   const src=image.getAttribute('src')||image.getAttribute('href')||image.getAttributeNS('http://www.w3.org/1999/xlink','href');
+   const imagePath=src&&resolveReaderPath(path,src)?.split('#')[0];
+   if(!imagePath||!archive.paths.includes(imagePath))continue;
+   const imageBytes=await archive.read(imagePath,MAX_COVER_BYTES),imageMime=rasterCoverType(imageBytes);
+   if(imageMime)return {bytes:imageBytes,mime:imageMime};
+  }
+ }catch{signal.throwIfAborted();}
+ return null;
+}
+
+export async function readEpubMetadata(archive:ReaderArchive,signal:AbortSignal,withCover=true,preferredIsbn?:string|null):Promise<EpubMetadata>{
  const root=parsePackage(new TextDecoder().decode(await archive.read(archive.packagePath,MAX_COVER_BYTES)));
  const metadata=values(root,'metadata')[0];
  const meta=metadata?values(metadata,'meta'):[];
@@ -35,7 +59,9 @@ export async function readEpubMetadata(archive:ReaderArchive,signal:AbortSignal,
  const identifiers=metadata?values(metadata,'identifier'):[];
  const isbns=identifiers.map(item=>(item.textContent||'').replace(/^\s*(?:urn:)?isbn(?:-1[03])?\s*:?\s*/i,'').replace(/[\s-]/g,'').toUpperCase())
   .filter(value=>validIsbn(value)&&(value.length===10||/^97[89]/.test(value)));
- const isbn=isbns.find(value=>value.length===13)||isbns[0]||null;
+ // 同一本 EPUB 可能同时列出纸书和电子版号码。关联已有藏书时先找对应的号码。
+ const preferred=canonicalIsbn(preferredIsbn);
+ const isbn=isbns.find(value=>preferred&&canonicalIsbn(value)===preferred)||isbns.find(value=>value.length===13)||isbns[0]||null;
  const description=metadata?values(metadata,'description')[0]?.textContent||'':'';
  const intro=trimmed(description.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ').replace(/<[^>]*>/g,' '),4000)||null;
  let cover:EpubMetadata['cover']=null;
@@ -45,16 +71,12 @@ export async function readEpubMetadata(archive:ReaderArchive,signal:AbortSignal,
   const legacy=meta.find(item=>item.getAttribute('name')?.toLowerCase()==='cover')?.getAttribute('content')?.replace(/^#/,'');
   const candidates=[
    ...items.filter(item=>item.getAttribute('properties')?.split(/\s+/).includes('cover-image')),
-   ...items.filter(item=>!!legacy&&item.getAttribute('id')===legacy)
+   ...items.filter(item=>!!legacy&&item.getAttribute('id')===legacy),
+   ...values(root,'reference').filter(item=>item.getAttribute('type')==='cover')
   ];
-  for(const item of new Set(candidates)){
-   const href=item.getAttribute('href');
-   const path=href&&resolveReaderPath(archive.packagePath,href);
-   if(!path||!archive.paths.includes(path))continue;
-   try{
-    const bytes=await archive.read(path,MAX_COVER_BYTES),mime=rasterCoverType(bytes);
-    if(mime){cover={bytes,mime};break;}
-   }catch{signal.throwIfAborted();}
+  for(const href of new Set(candidates.map(item=>item.getAttribute('href')).filter((href):href is string=>!!href))){
+   cover=await readCover(archive,signal,href);
+   if(cover)break;
   }
  }
  signal.throwIfAborted();

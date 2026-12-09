@@ -5,8 +5,8 @@ import {Bookmark,ChevronDown,ExternalLink,Plus,RefreshCw,Rss,Settings2} from 'lu
 import {libraryApi} from '@/lib/library/api';
 import {OPENAI_RSS,RSS_FEED_MAX_MIB,rssImageUrl,type FeedArticle,type RssFeed,type RssFeedCursor,type RssFeedPage,type RssMark,type SavedRssArticle,type RssDeletePreview,type RssDeleteSelection,type RssCacheClearResult} from '@/lib/library/rss';
 import type {LibraryContentItem} from '@/lib/library/models';
-import Dialog from '../bookshelf/Dialog';
-import OverflowMenu from '../OverflowMenu';
+import Dialog from '../shared/Dialog';
+import OverflowMenu from '../shared/OverflowMenu';
 import RssArticleBody from './RssArticleBody';
 import RssFeishuSettings from './RssFeishuSettings';
 import RssOpmlDialog from './RssOpmlDialog';

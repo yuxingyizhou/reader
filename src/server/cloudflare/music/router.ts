@@ -1,5 +1,5 @@
 import type {Env} from '../env';
-import {authRuntime} from '../auth';
+import {authRuntime} from '../auth/auth';
 import {assertOrigin,body} from '../security';
 import {fail,json} from '../errors';
 import {netease,object,musicId,toTrack,toPlaylist,toPlayback} from './upstream';

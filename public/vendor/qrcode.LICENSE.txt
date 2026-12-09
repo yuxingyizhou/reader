@@ -1,5 +1,0 @@
-﻿QR Code Generator for JavaScript
-Copyright (c) 2009 Kazuhiko Arase
-Licensed under the MIT license
-  http://www.opensource.org/licenses/mit-license.php
-Bundled locally so the deployed site has no CDN runtime dependency.

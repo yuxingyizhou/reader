@@ -2,23 +2,23 @@
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {useEffect,useRef,useState} from 'react';
-import {Archive,ArrowLeft,ListChecks,Search,X,Grid2X2,LibraryBig} from 'lucide-react';
+import {ListChecks,Search,X,Grid2X2,LibraryBig} from 'lucide-react';
 import {initialize,configured,resetIdentity} from '@/lib/api';
 import {getSession,subscribeIdentity} from '@/lib/auth-client';
 import {shelfApi,shelfError} from '@/lib/bookshelf/api';
 import {exportShelfCsv} from '@/lib/bookshelf/files';
 import type {ShelfItem,ShelfPage,ShelfQuery} from '@/lib/bookshelf/types';
 import type {Bootstrap} from '@/lib/types';
-import AccountDialog from '../AccountDialog';
-import Dialog from './Dialog';
+import AccountDialog from '../account/AccountDialog';
+import Dialog from '../shared/Dialog';
 import BookOrganizer from './BookOrganizer';
 import BookCard,{Cover} from './BookCard';
 import BookSpines from './BookSpines';
 import BookDetail from './BookDetail';
 import ImportDialog from './ImportDialog';
 import WereadSyncDialog from './WereadSyncDialog';
-import ApplicationNav from '../ApplicationNav';
-import OverflowMenu from '../OverflowMenu';
+import ApplicationNav from '../shared/ApplicationNav';
+import OverflowMenu from '../shared/OverflowMenu';
 import RecentReading from '../reader/RecentReading';
 import {LibraryAppearance,LibraryFooter} from '../library/LibraryChrome';
 import LibraryShowcase from '../library/LibraryShowcase';
@@ -112,7 +112,7 @@ export default function BookshelfApp(){
  {error&&<div role="alert" className="inline-error">{error} <button onClick={()=>void load()}>重新载入</button></div>}{undo&&<p role="status">已从书架移除《{undo.title}》，记录仍保留。<button disabled={busy} onClick={()=>{const n=epoch.current;void shelfApi.restore(undo.id).then(()=>{if(n===epoch.current){setUndo(null);void load();}}).catch(e=>{if(n===epoch.current)setError(shelfError(e));});}}>撤销移除</button></p>}
  {opening&&<p role="status">正在加载书籍详情…</p>}{busy&&<p role="status">正在整理书架…</p>}{data&&!data.items.length&&!busy&&<div className="shelf-empty"><span>✦</span><h2>{query.missing?'没有待补资料':counts.all||query.query||query.status!=='all'?'没有找到这些书':'书架还空着'}</h2>{query.query||query.status!=='all'||query.missing?<button className="quiet-link" onClick={()=>{setSearch('');setQuery({...query,query:'',status:'all',missing:'',page:1});}}>清除搜索和筛选</button>:!counts.all?<p>手动填入书名和作者，或导入你的书单。</p>:null}</div>}
  {notice&&<p className="shelf-bulk-notice" role="status">{notice}</p>}
- {shelfView==='list'?<div className="library-list">{data?.items.map(item=><div className="library-list-entry" key={item.id}><button onClick={()=>void openDetail(item)}><Cover item={{...item,status:undefined}} size="M"/><span><strong>{item.title}</strong><small>{item.author}</small></span><span className="library-list-status">{{want:'想读',reading:'在读',read:'已读'}[item.status]}</span></button></div>)}</div>:shelfView==='spines'&&data?<BookSpines items={data.items} onOpen={item=>void openDetail(item)}/>:<div className="shelf-grid" aria-busy={busy}>{data?.items.map(item=><div key={item.id} className={`shelf-book-entry${checked.has(item.id)?' is-selected':''}`}><BookCard item={item} onOpen={()=>void openDetail(item)}/>{bulkMode&&<label className="shelf-book-select"><input type="checkbox" aria-label={`选择《${item.title}》`} checked={checked.has(item.id)} disabled={busy} onChange={e=>check(item.id,e.target.checked)}/><span>选择</span></label>}</div>)}</div>}{data&&data.total>0&&<nav className="shelf-pagination" aria-label="书架分页"><button disabled={busy||data.page<=1} onClick={()=>setQuery({...query,page:data.page-1})}>上一页</button><span>第 {data.page} / {data.pages} 页 · 共 {data.total} 本</span><button disabled={busy||data.page>=data.pages} onClick={()=>setQuery({...query,page:data.page+1})}>下一页</button></nav>}
+ {shelfView==='list'?<div className="library-list">{data?.items.map((item,index)=><div className="library-list-entry" key={item.id}><button onClick={()=>void openDetail(item)}><Cover item={{...item,status:undefined}} size="M" eager={index<6}/><span><strong>{item.title}</strong><small>{item.author}</small></span><span className="library-list-status">{{want:'想读',reading:'在读',read:'已读'}[item.status]}</span></button></div>)}</div>:shelfView==='spines'&&data?<BookSpines items={data.items} onOpen={item=>void openDetail(item)}/>:<div className="shelf-grid" aria-busy={busy}>{data?.items.map((item,index)=><div key={item.id} className={`shelf-book-entry${checked.has(item.id)?' is-selected':''}`}><BookCard item={item} eager={index<6} onOpen={()=>void openDetail(item)}/>{bulkMode&&<label className="shelf-book-select"><input type="checkbox" aria-label={`选择《${item.title}》`} checked={checked.has(item.id)} disabled={busy} onChange={e=>check(item.id,e.target.checked)}/><span>选择</span></label>}</div>)}</div>}{data&&data.total>0&&<nav className="shelf-pagination" aria-label="书架分页"><button disabled={busy||data.page<=1} onClick={()=>setQuery({...query,page:data.page-1})}>上一页</button><span>第 {data.page} / {data.pages} 页 · 共 {data.total} 本</span><button disabled={busy||data.page>=data.pages} onClick={()=>setQuery({...query,page:data.page+1})}>下一页</button></nav>}
  </main>;
  return <div className="site shelf-site" data-mode="library" data-library-panel={experience==='manage'?manageTab:undefined}><header className="site-header"><Link className="brand" href="/"><span>朝生暮死<small>ZHAOSHENG MUSI</small></span></Link><div className="library-header-actions"><LibraryAppearance/><ApplicationNav active="library" onAccount={()=>showModal('auth')}/></div></header>{experience==='showcase'&&identity&&registered?<LibraryShowcase key={identity.profile.id} userId={identity.profile.id} revision={fileRevision} onManage={()=>changeExperience('manage')} onEditBook={id=>{changeExperience('manage');setManageTab('books');const url=new URL(location.href);url.searchParams.set('manageTab','books');history.replaceState(null,'',url);const n=epoch.current;void shelfApi.get(id).then(item=>{if(n===epoch.current)void openDetail(item);}).catch(e=>{if(n===epoch.current)setError(shelfError(e));});}}/>:<><nav className="library-private-tabs" aria-label="私人书库内容">{[['books','书架'],['articles','文章管理'],['newsletters','订阅管理'],['insights','阅读统计']].map(([id,label])=><button key={id} aria-current={manageTab===id?'page':undefined} onClick={()=>selectTab(id)}>{label}</button>)}</nav>{manageTab==='books'&&shelfMain}
  {identity&&visitedArticles&&<div hidden={manageTab!=='articles'}><main className="shelf-main"><ArticleManagement key={identity.profile.id}

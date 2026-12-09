@@ -1,6 +1,6 @@
 # Cloudflare 重建设计
 
-日期：2026-10-11。状态：用户已确认并实施，150 项测试与独立审查修复通过；线上资源尚未创建，部署验收见 docs/cloudflare-rebuild.md。
+日期：2026-10-11。状态：用户已确认并实施，150 项测试与独立审查修复通过；线上资源尚未创建，部署验收见 docs/operations/cloudflare-rebuild.md。
 
 ## 目标与已确认范围
 

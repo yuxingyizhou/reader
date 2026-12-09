@@ -1,0 +1,8 @@
+import {describe,it,expect} from 'vitest';
+import {contentIdentity,parseContentImport} from '../../src/lib/library/content-files';
+describe('content import boundaries',()=>{
+ it('roundtrips exported articles without merging newsletter or book identity',()=>{const rows=parseContentImport(JSON.stringify({version:1,content:[{kind:'article',title:'中文标题',sourceUrl:'https://example.test/p?edition=2',status:'read',tags:['思想','散文'],readAt:1700000000000}]}),'library.json','article');expect(rows[0].issues).toEqual([]);expect(rows[0].input).toMatchObject({kind:'article',tags:['思想','散文'],readAt:1700000000000});expect(contentIdentity(rows[0].input)).not.toEqual(contentIdentity({...rows[0].input,sourceUrl:'https://example.test/p?edition=3'}));});
+ it('previews incompatible kind, invalid dates and javascript URLs as errors',()=>{const rows=parseContentImport(JSON.stringify([{kind:'newsletter',title:'条目',sourceUrl:'javascript:alert(1)',status:'dnf',readAt:'not date'}]),'list.json','article');expect(rows[0].issues.length).toBe(4);});
+ it('accepts Chinese CSV column names and quoted tags while preserving unknown status as invalid',()=>{const rows=parseContentImport('标题,作者,链接,状态,标签\n"标题,带逗号",作者,https://example.test,已读,"文学,中文"\n另一条,作者,,未知,','list.csv','article');expect(rows[0].input.title).toBe('标题,带逗号');expect(rows[0].input.tags).toEqual(['文学','中文']);expect(rows[0].issues).toEqual([]);expect(rows[1].issues).toContain('状态不支持，请修改后重新导入');});
+ it('bounds records and refuses an empty document',()=>{expect(()=>parseContentImport('[]','list.json','article')).toThrow();expect(()=>parseContentImport(JSON.stringify(Array.from({length:1001},()=>({title:'x'}))),'list.json','article')).toThrow('1000');});
+});

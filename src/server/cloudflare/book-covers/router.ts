@@ -1,5 +1,5 @@
 import type {Env} from '../env';
-import {authRuntime} from '../auth';
+import {authRuntime} from '../auth/auth';
 import {body,assertOrigin} from '../security';
 import {fail,json} from '../errors';
 import {one,read} from '../db';
@@ -15,20 +15,31 @@ export async function routeBookCovers(request:Request,env:Env){
   if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);
   const match=url.pathname.match(/^\/api\/book-covers\/entries\/([^/]+)$/);if(!match)fail('NOT_FOUND',404);
   let id:string;try{id=decodeURIComponent(match[1]);}catch{fail('INVALID_INPUT');}if(id.length>300)fail('INVALID_INPUT');
-  const entry=await one<{user_id:string}>(env.DB,'SELECT user_id FROM shelf_entries WHERE id=?',[id]);if(!entry||entry.user_id!==actor.userId&&actor.role!=='admin')fail('NOT_FOUND',404);
-  const state=await saveCover(env,id);if(state!=='ready'&&state!=='saving')fail('NOT_FOUND',404);
-  const readCover=()=>one<CoverRow>(env.DB,'SELECT * FROM book_covers WHERE entry_id=?',[id]);
+  const readCover=()=>one<Pick<CoverRow,'generation'|'state'|'object_key'|'mime'>>(env.DB,
+   `SELECT c.generation,c.state,c.object_key,c.mime FROM book_covers c JOIN shelf_entries e ON e.id=c.entry_id
+    WHERE e.id=? AND (e.user_id=? OR ?='admin')`,[id,actor.userId,actor.role]);
   let row=await readCover();
-  // A second view can arrive while the first request or the scheduled job saves the image.
+  if(!row)fail('NOT_FOUND',404);
+  if(row.state!=='ready'){
+   const state=await saveCover(env,id);
+   if(state!=='ready'&&state!=='saving')fail('NOT_FOUND',404);
+   row=await readCover();
+  }
+  // 并发加载时复用首个下载任务，等待图片写入 R2。
   for(let retries=0;row?.state==='saving'&&retries<8&&!request.signal.aborted;retries++){
    await new Promise(resolve=>setTimeout(resolve,500));
    row=await readCover();
   }
   if(row?.state!=='ready'||!row.object_key)fail('NOT_FOUND',404);
-  const object=await env.READER_FILES.get(row.object_key);
-  const fresh=await one<{generation:number;state:string}>(env.DB,'SELECT generation,state FROM book_covers WHERE entry_id=?',[id]);
+  const validator=request.headers.get('if-none-match');
+  const object=await env.READER_FILES.get(row.object_key,validator?{onlyIf:new Headers({'if-none-match':validator})}:{});
+  const fresh=await readCover();
   if(!object||fresh?.state!=='ready'||fresh.generation!==row.generation)fail('NOT_FOUND',404);
-  return new Response(object.body,{headers:{'content-type':row.mime||'application/octet-stream','cache-control':'private, no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox",'cross-origin-resource-policy':'same-origin'}});
+  // 只有鉴权和封面版本检查均通过，浏览器才能复用之前收到的图片。
+  const headers={'content-type':row.mime||'application/octet-stream','cache-control':'private, no-cache',
+   etag:object.httpEtag,vary:'Cookie','x-content-type-options':'nosniff',
+   'content-security-policy':"default-src 'none'; sandbox",'cross-origin-resource-policy':'same-origin'};
+  return 'body' in object?new Response(object.body,{headers}):new Response(null,{status:304,headers});
  }
  if(url.pathname==='/api/admin/covers'&&request.method==='GET'){
   const query=(url.searchParams.get('q')||'').trim().toLowerCase(),requested=Number(url.searchParams.get('page')||1);

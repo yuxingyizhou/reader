@@ -24,7 +24,7 @@
 
 在原七任务计划中增加两个实现单元，再做最终整体验收：
 
-1. **共享文件后端**：新增迁移 `0010_reader_uploads.sql`、`src/server/cloudflare/reader-files.ts`、客户端 `src/lib/reader/shared-api.ts`；路由 `/api/reader/uploads` 列表/预约、`/:id/body` 上传、`/:id/content` 读取、`/:id/delete` 删除。使用已有会话校验和短事务，不接受客户端自报 owner。管理员删书/删用户衔接清理 outbox。验证跨用户读权限、上传者/管理员删除、访客拒绝、并发预约额度、迟到确认、失败清理与大文件流式边界。
+1. **共享文件后端**：新增迁移 `0010_reader_uploads.sql`、`src/server/cloudflare/reader/reader-files.ts`、客户端 `src/lib/reader/shared-api.ts`；路由 `/api/reader/uploads` 列表/预约、`/:id/body` 上传、`/:id/content` 读取、`/:id/delete` 删除。使用已有会话校验和短事务，不接受客户端自报 owner。管理员删书/删用户衔接清理 outbox。验证跨用户读权限、上传者/管理员删除、访客拒绝、并发预约额度、迟到确认、失败清理与大文件流式边界。
 2. **共享书库界面**：阅读区选择版本/上传/进度/失败重试/本人删除，管理页列出全部上传及删除。沿用原确认弹窗的明确书名/版本提示，不给普通用户删除别人的入口。下载后可以缓存当前用户命名空间的本地文件和 CFI，但打开共享版本时先验证其仍可访问。
 
 新增验收均在本地隔离 D1/R2 和自制 EPUB 进行。用户提供的 TinyML 样书只用于本机阅读兼容测试，绝不作为共享书库种子上传。最终部署包含迁移与 R2 绑定核验，不改变原有账号/音乐凭据。

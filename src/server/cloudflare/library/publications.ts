@@ -1,9 +1,10 @@
+import {sha256Hex} from '../../../lib/digest';
 import {libraryAvatar} from '../../../lib/library/avatar';
 import type {Actor} from '../protocol';
 import type {LibraryBook,LibraryContentItem,LibraryExhibition,LibraryPublication,PublicationScope,PublicationSelection,PublicLibrary,PublicField,PublicLibraryBook,PublicLibraryContent} from '../../../lib/library/models';
 import {one,read,statement} from '../db';
 import {fail} from '../errors';
-import {omitRestrictedIntroductions} from './book-organizer-rights';
+import {omitRestrictedIntroductions} from './organizer/book-organizer-rights';
 import {overview,profile} from './insights';
 import {contentRow,ownContent} from './content-items';
 import {record,keys,revision,text} from './validation';
@@ -154,7 +155,7 @@ export async function publicationChange(db:D1Database,actor:Actor,action:string,
   snapshot_json=excluded.snapshot_json,selection_json=excluded.selection_json,published_at=excluded.published_at`,
   actor.userId,crypto.randomUUID(),slug,Number(enabled),result.revision,JSON.stringify(snapshot),JSON.stringify(config),result.publishedAt)};
 }
-// Rebuild every public response from allowed fields, including snapshots created before this boundary.
+// 读取公开快照时重新筛选允许公开的字段，旧快照也走同样的规则。
 export function sanitizePublicLibrary(value:unknown,includeReading=false,includeRating=false):PublicLibrary {const v=record(value);const books=(Array.isArray(v.books)?v.books:[]).map(raw=>{const b=record(raw),out:PublicLibraryBook={title:typeof b.title==='string'?b.title:'',author:typeof b.author==='string'?b.author:''};for(const key of ['intro','isbn','category'] as const)if(typeof b[key]==='string'||b[key]===null)out[key]=b[key] as string|null;for(const key of ['pages','publicationYear'] as const)if(typeof b[key]==='number'||b[key]===null)out[key]=b[key] as number|null;if(includeRating&&(typeof b.rating==='number'||b.rating===null))out.rating=b.rating;if(Array.isArray(b.tags))out.tags=b.tags.filter((t):t is string=>typeof t==='string');return out;});const content=(Array.isArray(v.content)?v.content:[]).map(raw=>{const c=record(raw),out:PublicLibraryContent={kind:c.kind==='newsletter'?'newsletter':'article',title:typeof c.title==='string'?c.title:'',author:typeof c.author==='string'?c.author:null};if(typeof c.category==='string'||c.category===null)out.category=c.category as string|null;if(Array.isArray(c.tags))out.tags=c.tags.filter((t):t is string=>typeof t==='string');return out;});let profile:PublicLibrary['profile'];if(v.profile&&typeof v.profile==='object'){const p=record(v.profile),avatar=libraryAvatar(p.avatar);profile={...(avatar?{avatar}:{}),displayTitle:typeof p.displayTitle==='string'?p.displayTitle:'',bio:typeof p.bio==='string'?p.bio:'',links:Array.isArray(p.links)?p.links.filter((x):x is string=>typeof x==='string'&&/^https?:\/\//.test(x)):[]};}let reading:PublicLibrary['reading'];
  if(includeReading&&v.reading&&typeof v.reading==='object'){
   const summary=record(v.reading);
@@ -179,13 +180,11 @@ export async function publicLibrary(db:D1Database,slug:string):Promise<PublicLib
  const result=sanitizePublicLibrary(JSON.parse(row.snapshot_json),config.scope?.reading===true,!config.scope&&config.fields.includes('rating'));
  result.books=await omitRestrictedIntroductions(db,row.owner_id,result.books,config.entryIds);
  const ids=new Map<string,string>();
- const encoder=new TextEncoder();
  const books=await Promise.all(result.books.map(async(book,index)=>{
   const entryId=config.entryIds[index];
   const coverUrl=`/api/public/library/${slug}/covers/${index}`;
   if(!entryId)return {...book,coverUrl};
-  const digest=await crypto.subtle.digest('SHA-256',encoder.encode(JSON.stringify([slug,entryId])));
-  const publicId=Array.from(new Uint8Array(digest).slice(0,16),byte=>byte.toString(16).padStart(2,'0')).join('');
+  const publicId=(await sha256Hex(JSON.stringify([slug,entryId]))).slice(0,32);
   ids.set(entryId,publicId);
   return {...book,publicId,coverUrl};
  }));
@@ -194,7 +193,7 @@ export async function publicLibrary(db:D1Database,slug:string):Promise<PublicLib
  }));
  return {...result,publicationRevision:row.revision,recommendationEnabled:!!row.recommendation_enabled,books,...(lists.length?{exhibitions:lists}:{})};
 }
-export async function publicCover(request:Request,env:import('../env').Env,slug:string,index:number):Promise<Response>{
+export async function publicCover(env:import('../env').Env,slug:string,index:number):Promise<Response>{
  if(!env.READER_FILES||!Number.isInteger(index)||index<0||!Number.isSafeInteger(index))fail('NOT_FOUND',404);
  const query="SELECT c.object_key,c.mime,c.generation,p.revision FROM library_publications p JOIN user u ON u.id=p.owner_id JOIN shelf_entries e ON e.id=json_extract(p.selection_json,'$.entryIds['||CAST(? AS INTEGER)||']') AND e.user_id=p.owner_id JOIN book_covers c ON c.entry_id=e.id WHERE p.slug=? AND p.enabled=1 AND COALESCE(u.banned,0)=0 AND e.hidden=0 AND c.state='ready' AND c.epub_embedded=0";
  const r=await one<{object_key:string;mime:string;generation:number;revision:number}>(env.DB,query,[index,slug]);if(!r||!['image/png','image/jpeg','image/webp','image/gif','image/avif'].includes(r.mime))fail('NOT_FOUND',404);

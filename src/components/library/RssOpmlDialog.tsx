@@ -2,7 +2,7 @@
 import {useEffect,useState} from 'react';
 import {libraryApi} from '@/lib/library/api';
 import type {RssImportPreview,RssImportResult} from '@/lib/library/rss';
-import Dialog from '../bookshelf/Dialog';
+import Dialog from '../shared/Dialog';
 import styles from './rss.module.css';
 
 export default function RssOpmlDialog({onClose,onImported}:{onClose:()=>void;onImported:()=>void}){

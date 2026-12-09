@@ -22,26 +22,26 @@
 - Missing migration, failed audio load, WebGL loss and Worker runtime errors require visible recovery (Tasks 2/4/5/6).
 
 ## Task 1: Authoritative book and journal RPC
-Files: supabase/migrations/202609290002_books_notes.sql; tests/books.test.ts; tests/db-harness.ts.
+Files: legacy/supabase/migrations/202609290002_books_notes.sql; tests/integration/legacy/books.test.ts; tests/db-harness.ts.
 Interfaces: catalog_books(query,offset), add_book(title,author), join_book_session(room,client,book,invite,takeover), save_reading_note(visit,body), finish_book_session(visit,epoch,seq,body), my_book_shelf(), my_reading_history(book,offset), discussion_list(book,offset), publish_summary(book,body,kind), edit_summary(post,body,withdraw), books_service_ready(). All RPC use auth.uid.
 - [x] Write tests for dedup, validation, immutable book, notes/finish retry, owner isolation, pending records, 18000 boundary, 3+1/other-book/edit/withdraw/private returned fields and repeated migration.
 - [x] Run new tests RED, add migration, run GREEN and all original database tests.
 
 ## Task 2: Book reading lifecycle and shelf
-Files: src/lib/types.ts, src/lib/books.ts, src/lib/use-reading.ts, src/components/BookPicker.tsx, JournalPanel.tsx, Amber.tsx, ReadingApp.tsx; src/app/globals.css.
+Files: src/lib/types.ts, src/lib/books.ts, src/lib/use-reading.ts, src/components/bookshelf/BookPicker.tsx, JournalPanel.tsx, Amber.tsx, ReadingApp.tsx; src/app/globals.css.
 Interfaces: Book {id,title,author}; ShelfBook {book,seconds,amberCreatedAt}; JournalEntry {id,book,startedAt,endedAt,seconds,note}; Reading hook open accepts optional book and finish(body) handles transactional note ending through controller transport.
 - [x] Implement RPC types/error states, book picker before new join, restore saved/active book server-side.
 - [x] Implement paused ending note form and preserved drafts; same-visit retry; shelf/history editing and visible amber progress/interactive detail.
 - [x] Browser check selecting a real book, rest/end/note and reload using RPC fixture; meaningful private lifecycle tests.
 
 ## Task 3: Visible accounts
-Files: src/components/AccountDialog.tsx, ReadingApp.tsx, src/app/auth/callback/route.ts.
+Files: src/components/account/AccountDialog.tsx, ReadingApp.tsx, src/app/auth/callback/route.ts.
 - [x] Provide visible login/signup independently of SMTP flag; flag gates mail operations with concrete configuration message.
 - [x] Implement validated signup upgrade, verified password setup, password login, recovery, account/logout states and active-visit guard. Never infer verified status from email alone.
 - [x] Check signed-in/unverified/error and callback states in browser; document SMTP and backend-created accounts.
 
 ## Task 4: Anonymous discussion
-Files: src/components/DiscussionApp.tsx, src/app/discussion/page.tsx, src/lib/books.ts.
+Files: src/components/discussion/DiscussionApp.tsx, src/app/discussion/page.tsx, src/lib/books.ts.
 - [x] Add separate book discussion route, paginated anonymous list, mine edit/withdraw and 3+1 slot status; keep notes private unless explicitly submitted as new public text.
 - [x] Browser check first three summaries, extra reflection, fifth rejection and identity change invalidation; SQL tests enforce same rules.
 

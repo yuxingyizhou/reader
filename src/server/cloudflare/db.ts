@@ -9,6 +9,7 @@ export function statement(sql:string,...params:unknown[]):Statement{return {sql,
 function validate(s:Statement){if(s.params.length>100||new TextEncoder().encode(s.sql).length>100000)throw new DomainError('BATCH_TOO_LARGE');}
 export async function commit<T>(db:D1Database,m:Mutation<T>):Promise<T>{
  if(m.statements.length+4>50)throw new DomainError('BATCH_TOO_LARGE');
+ // 版本检查、业务变更和版本递增必须在同一个 D1 批次内提交。
  const statements=[
   statement('INSERT OR IGNORE INTO mutation_versions(scope,version) VALUES(?,0)',m.scope),
   statement('INSERT INTO mutation_guards(scope,expected) VALUES(?,?)',m.scope,m.version),

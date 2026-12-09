@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {Monitor, Moon, Sun} from 'lucide-react';
-import OverflowMenu from '../OverflowMenu';
+import OverflowMenu from '../shared/OverflowMenu';
 
 type Theme='system'|'light'|'dark';
 const options=[{value:'system',label:'跟随系统'},{value:'light',label:'白天'},{value:'dark',label:'夜间'}] as const;

@@ -6,7 +6,7 @@ import {normalizeCandidate} from '@/lib/bookshelf/normalize';
 import {parseShelfFile,FILE_LIMIT} from '@/lib/bookshelf/files';
 import {runShelfImport} from '@/lib/bookshelf/import-runner';
 import type {ImportPreviewData,ImportChoice,ImportMatch,ImportBatchRow,ImportProgress,ShelfStatus} from '@/lib/bookshelf/types';
-import Dialog from './Dialog';
+import Dialog from '../shared/Dialog';
 import UploadEpub from '../reader/UploadEpub';
 import ImportPreview from './ImportPreview';
 import IsbnBatchImport from './IsbnBatchImport';

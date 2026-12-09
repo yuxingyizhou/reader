@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import AboutContent from '@/components/AboutContent';
+import AboutContent from '@/components/about/AboutContent';
 import styles from './about.module.css';
 
 export const metadata: Metadata = {

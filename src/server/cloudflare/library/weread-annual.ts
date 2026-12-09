@@ -1,8 +1,9 @@
+import {wereadEnabled} from '../../../lib/weread/config';
 import type {Env} from '../env';
-import {authRuntime,coordinator} from '../auth';
+import {authRuntime,coordinator} from '../auth/auth';
 import {assertOrigin,body} from '../security';
 import {fail,json,errorResponse} from '../errors';
-import {registered} from '../reader-file-state';
+import {registered} from '../reader/reader-file-state';
 import {loadWereadAnnual} from '../../../lib/weread/annual';
 import {annualSnapshot,reportYear} from './reading-reports';
 import {record,keys} from './validation';
@@ -19,7 +20,7 @@ export async function routeWereadAnnual(request:Request,env:Env):Promise<Respons
   if(input.expectedRevision===undefined)fail('INVALID_INPUT');
   return json(await coordinator(env).libraryAction(rpcRequest,'annual.delete','',{year,expectedRevision:input.expectedRevision}));
  }
- if(env.WEREAD_IMPORT_ENABLED!=='true')fail('DISABLED',503);
+ if(!wereadEnabled(env))fail('DISABLED',503);
  if(typeof input.apiKey!=='string'||!/^wrk-\S+$/.test(input.apiKey.trim())||input.apiKey.length>1024)fail('INVALID_INPUT');
  const reserved=await coordinator(env).libraryAction(rpcRequest,'annual-reserve','',{year,expectedRevision:input.expectedRevision}) as {snapshotRevision:number;fetchGeneration:number};
  const report=await loadWereadAnnual(input.apiKey.trim(),year,{fetcher:fetch,signal:request.signal});

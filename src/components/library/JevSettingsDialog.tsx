@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {libraryApi} from '@/lib/library/api';
 import type {JevSettings} from '@/lib/library/models';
-import Dialog from '../bookshelf/Dialog';
+import Dialog from '../shared/Dialog';
 
 export default function JevSettingsDialog({onClose,onChanged}:{onClose:()=>void;onChanged:()=>void}) {
  const [settings,setSettings]=useState<JevSettings|null>(null),[key,setKey]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[deleting,setDeleting]=useState(false),[retry,setRetry]=useState(0);const live=useRef(true);

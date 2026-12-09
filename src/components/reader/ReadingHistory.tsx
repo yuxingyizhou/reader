@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import Link from 'next/link';
 import {libraryApi} from '@/lib/library/api';
 import type {SavedRssArticle} from '@/lib/library/rss';
-import JournalPanel from '../JournalPanel';
+import JournalPanel from './JournalPanel';
 
 export default function ReadingHistory({userId}:{userId:string}) {
  const [kind,setKind]=useState<'books'|'rss'>('books');

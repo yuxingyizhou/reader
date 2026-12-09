@@ -1,3 +1,0 @@
-import {it,expect} from 'vitest';
-import {editableDetailsPatch} from '../src/lib/library/detail-patch';
-it('saves editable fields without readonly fields or overwriting separately saved rating',()=>{const patch=editableDetailsPatch({rating:5,pages:123,publicationYear:null,completedDate:null,startedDate:null,category:null,tags:[],revision:3,updatedAt:42},'文学, 哲学');expect(patch).toEqual({expectedRevision:3,pages:123,publicationYear:null,completedDate:null,startedDate:null,category:null,tags:['文学','哲学']});expect(patch).not.toHaveProperty('revision');expect(patch).not.toHaveProperty('rating');expect(patch).not.toHaveProperty('updatedAt');});

@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import Dialog from './Dialog';
+import Dialog from '../shared/Dialog';
 import BookOrganizerPilot from './BookOrganizerPilot';
 import {libraryApi} from '@/lib/library/api';
 import {organizerStarterTerms} from '@/lib/library/book-organizer-vocabulary';
@@ -281,7 +281,7 @@ export default function BookOrganizer({items,onClose,onChanged}:{items:Organizer
      {row.preview.status==='needs_review'&&row.preview.candidates.length>0&&<ul className="organizer-list">
       {row.preview.candidates.map(candidate=><li key={candidate.id}><span><a href={candidate.url} target="_blank" rel="noreferrer">{candidate.title} · {candidate.id}</a>
        <small>{[...candidate.authors,...candidate.publishers,...candidate.translators,...candidate.isbns].join(' · ')}</small></span>
-       <button type="button" className="button secondary" disabled={busy} onClick={()=>{const next={...row,editionId:candidate.id};editPreviewInputs(row.book.id,{editionId:candidate.id});void generate([next]);}}>选此版本</button></li>)}
+       {candidate.canConfirm!==false&&<button type="button" className="button secondary" disabled={busy} onClick={()=>{const next={...row,editionId:candidate.id};editPreviewInputs(row.book.id,{editionId:candidate.id});void generate([next]);}}>确认此版本</button>}</li>)}
      </ul>}
      {row.preview.edition&&<details><summary>匹配版本和来源</summary>
       <a href={row.preview.edition.url} target="_blank" rel="noreferrer">{row.preview.edition.title} · {row.preview.edition.id}</a>
@@ -296,8 +296,8 @@ export default function BookOrganizer({items,onClose,onChanged}:{items:Organizer
       const protectedField=row.locked?.includes(field);
       const reason=field==='intro'?preview.introReason:preview.classificationReason;
       return <fieldset key={field} disabled={busy}><legend>{fieldNames[field]}</legend>
-       <div className="organizer-compare"><p>当前　{displayValue(preview.current[field])||'空'}</p>
-        <p>建议　{protectedField?'已锁定':visible|| (reason?organizerMessage(reason):'留待补充')}</p></div>
+       <div className="organizer-compare"><p>{field==='intro'&&preview.current.introSource==='epub'?'EPUB 文件':'当前'}　{displayValue(preview.current[field])||'空'}</p>
+        {reason!=='already_filled'&&<p>建议　{protectedField?'已锁定':visible||(reason?organizerMessage(reason):'留待补充')}</p>}</div>
        {!!visible&&!protectedField&&<label><input type="checkbox" checked={row.fields[field]} onChange={event=>
         change(row.book.id,{fields:{...row.fields,[field]:event.target.checked}})}/> 采纳{fieldNames[field]}</label>}
       </fieldset>;

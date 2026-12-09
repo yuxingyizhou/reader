@@ -27,7 +27,7 @@
 
 网络工具直接 open 两站均失败；沙箱 Chrome 最初遭代理/网络限制，获工具自动审查允许后，隔离 Chrome 成功访问。localhost:3100 原开发进程已停止，改用 `out` 静态文件和合成 API 在独立 3102 端口验证。未读真实 `.env`、Cookie、localStorage 或密钥；测试脚本仅在新建浏览器上下文检查合成密钥是否被持久化。
 
-本轮执行：`tests/public-library-ui-browser.mjs`、`tests/library-reports-browser.mjs` 均 PASS；另用同样 fixture 检查 1440×1000、1024×768、768×1024。根会话补充运行年度/书库报告/统计的三个 Vitest 文件，共十测试通过。原回归截图已由本轮重跑更新。构建产物来源限制意味着这不是生产私人账户端到端验收。
+本轮执行：`tests/browser/library/public-library-ui-browser.mjs`、`tests/browser/library/library-reports-browser.mjs` 均 PASS；另用同样 fixture 检查 1440×1000、1024×768、768×1024。根会话补充运行年度/书库报告/统计的三个 Vitest 文件，共十测试通过。原回归截图已由本轮重跑更新。构建产物来源限制意味着这不是生产私人账户端到端验收。
 
 截图（均相对仓库根）：
 
@@ -92,7 +92,7 @@
 
 腾讯官方关键约束：年度总量字段为秒且可含收听；年度日明细可选，榜单最多10条并有最短时长过滤；天数按日满一分钟。年度/月/总计是不同周期；总量优先采用周期totalReadTime，明细用来展示和校验。这些限制足以排除“榜单合计=总时长”“月缺项=零”“有年度就有完整日热力图”。[来源](https://raw.githubusercontent.com/Tencent/WeChatReading/main/skills/readdata.md)
 
-进度接口文档仍以recordReadingTime描述累计；本仓库依据先前真实账户核对采用readingTime，且将缺失合法值视为失败。此次未有真实账户验证，不能据文档直接改字段；保留差异说明、适配版本和真实响应契约验证。[来源](https://raw.githubusercontent.com/Tencent/WeChatReading/main/skills/book.md)，本地`docs/weread-sync.md`。
+进度接口文档仍以recordReadingTime描述累计；本仓库依据先前真实账户核对采用readingTime，且将缺失合法值视为失败。此次未有真实账户验证，不能据文档直接改字段；保留差异说明、适配版本和真实响应契约验证。[来源](https://raw.githubusercontent.com/Tencent/WeChatReading/main/skills/book.md)，本地`docs/features/weread-sync.md`。
 
 ## C. 数据模型与严格累计规则
 
@@ -100,7 +100,7 @@
 
 现有 `ShelfItem + LibraryDetails` 保存书目、状态、评分、页数、日期、revision；`library_entry_details`按entry_id关联；`library_publications`保存选项与公开快照；Jev密钥独立加密保存。年度report只有响应DTO与前端内存，未持久化。`report.ts:12–15`仅统计已读且完成日期在该年的书，页数是这些书的已知总页数，不是实际逐页阅读量。
 
-本地事实源已经存在：`src/server/cloudflare/ledger.ts:7` dailyPieces按上海日界拆segments，`:12`重建仅包含总秒数达到600的visit，`:19`creditStatements处理跨门槛追补；删除记录时journal会重建累计。不能对每个segment要求600秒（segment通常远小于门槛），也不要新造一套本地计时账本。
+本地事实源已经存在：`src/server/cloudflare/reading/ledger.ts:7` dailyPieces按上海日界拆segments，`:12`重建仅包含总秒数达到600的visit，`:19`creditStatements处理跨门槛追补；删除记录时journal会重建累计。不能对每个segment要求600秒（segment通常远小于门槛），也不要新造一套本地计时账本。
 
 建议增量表/逻辑实体：
 

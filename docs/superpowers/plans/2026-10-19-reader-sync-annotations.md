@@ -44,8 +44,8 @@
 | 文件 | 责任 |
 | --- | --- |
 | `src/lib/reader/state-types.ts` | 客户端与 Worker 共用 DTO、字段上限与错误码，无浏览器依赖 |
-| `src/server/cloudflare/reader-state.ts` | 会话校验、查询参数、Origin、请求上限及路由分派 |
-| `src/server/cloudflare/reader-state-store.ts` | D1 查询、条件变更、回执、状态分页版本、删除 SQL |
+| `src/server/cloudflare/reader/reader-state.ts` | 会话校验、查询参数、Origin、请求上限及路由分派 |
+| `src/server/cloudflare/reader/reader-state-store.ts` | D1 查询、条件变更、回执、状态分页版本、删除 SQL |
 | `src/lib/reader/state-store.ts` | 版本化本地状态、待同步队列、冲突候选与草稿；复用 local-store 的 DB 连接与账户串行化 |
 | `src/lib/reader/sync-api.ts` | 类型化网络调用，无重试和 UI 状态 |
 | `src/lib/reader/sync-controller.ts` | 去重、合并、轮询、退避、身份世代、冲突与恢复决策 |
@@ -57,7 +57,7 @@
 | `src/components/reader/ReaderNotes.tsx` | 原文笔记列表、搜索、编辑与冲突草稿 |
 | `src/components/reader/ReaderSyncStatus.tsx` | 同步状态、重试和位置冲突选择 |
 | `src/components/reader/RecentReading.tsx` | 共享书库中的继续阅读入口 |
-| `src/app/reader-annotations.css` | 新菜单、面板、标注、同步提示；不重写书页尺寸与 PC 布局规则 |
+| `src/styles/reader-annotations.css` | 新菜单、面板、标注、同步提示；不重写书页尺寸与 PC 布局规则 |
 
 ### 跨任务类型（在任务 1 定义）
 
@@ -86,7 +86,7 @@ GET `/api/reader/recent?cursor=...`：固定每页 12 条，按进度成功更�
 - Create: `cloudflare/migrations/0011_reader_state.sql`
 - Create: 上述 `state-types.ts`、服务端 `reader-state.ts`、`reader-state-store.ts`
 - Modify: `src/server/cloudflare/{router,coordinator,auth,admin-delete,errors}.ts`
-- Test: `tests/cloudflare/reader-state.test.ts`、`tests/cloudflare/admin-catalog.test.ts`
+- Test: `tests/integration/cloudflare/reader-state.test.ts`、`tests/integration/cloudflare/admin-catalog.test.ts`
 
 **Interfaces:**
 - Consumes: 现有 `registered(actor)`、`authRuntime(env).resolveActor(request)`、协调器 `queue`、`write(db, statements, businessVersion)`。
@@ -101,9 +101,9 @@ GET `/api/reader/recent?cursor=...`：固定每页 12 条，按进度成功更�
   expect(staleResult.results[0].status).toBe('conflict');
   expect(bobState.progress.value).toBeNull();
   ```
-- [ ] **Step 2: 执行红测。** `npm test -- tests/cloudflare/reader-state.test.ts`，期望因新路由/表未实现而 FAIL，记录具体断言。
+- [ ] **Step 2: 执行红测。** `npm test -- tests/integration/cloudflare/reader-state.test.ts`，期望因新路由/表未实现而 FAIL，记录具体断言。
 - [ ] **Step 3: 实现迁移与服务端接口。** 四张表按设计建索引和外键；`reader_progress` 同时作为范围状态头：位置可空、位置 revision 初始 0，另存 `state_version`，任何标注/书签变更递增 state_version，但不改变位置时间/revision。最近阅读只选非空位置。回执按用户/范围/opId 唯一，保存规范化负载摘要与结果；每项事务同时写记录、state_version 和回执，现有业务版本冲突最多重试三次，不能将 record 冲突当作可覆盖的业务重试。分页读取前后检查同一范围的 state_version，行读取跨变更时返回 `READER_STATE_CHANGED`；不能只在发出首批游标时检查。校验书目和会话仍存在，范围查询必须包含会话 userId；路由在 uploads 路由前分派，响应 `private, no-store`。过期回执清理按当前范围在写入事务内执行，删除 tombstone 永不因回执过期而消失。
-- [ ] **Step 4: 运行绿测及删除回归。** 同任务测试增加：只有标注的范围不出现在 recent；分页中间变更返回 `READER_STATE_CHANGED`；批次第 2 项冲突不回滚第 1 项，重试不重复；删书/删账户清空四表及回执，在途写入不能复活；删除共享文件保留私人数据。所有 D1 批次含版本保护不得超过现有 50 条上限。`npm test -- tests/cloudflare/reader-state.test.ts tests/cloudflare/admin-catalog.test.ts tests/cloudflare/reader-files.test.ts` 全 PASS。
+- [ ] **Step 4: 运行绿测及删除回归。** 同任务测试增加：只有标注的范围不出现在 recent；分页中间变更返回 `READER_STATE_CHANGED`；批次第 2 项冲突不回滚第 1 项，重试不重复；删书/删账户清空四表及回执，在途写入不能复活；删除共享文件保留私人数据。所有 D1 批次含版本保护不得超过现有 50 条上限。`npm test -- tests/integration/cloudflare/reader-state.test.ts tests/integration/cloudflare/admin-catalog.test.ts tests/integration/cloudflare/reader-files.test.ts` 全 PASS。
 - [ ] **Step 5: 记录可审查交付。** 在 `.planning/reader-sync/progress.md` 登记迁移、DTO、接口、失败到通过证据；此阶段不发布迁移。
 
 ### Task 2: 本地版本化状态、迁移与持久待同步队列
@@ -111,7 +111,7 @@ GET `/api/reader/recent?cursor=...`：固定每页 12 条，按进度成功更�
 **Files:**
 - Create: `src/lib/reader/state-store.ts`
 - Modify: `src/lib/reader/local-store.ts`、`src/lib/reader/types.ts`
-- Test: `tests/reader/state-store-browser.mjs`、`tests/reader/store-browser.mjs`、`tests/reader/bookmarks-browser.mjs`
+- Test: `tests/browser/reader/state-store-browser.mjs`、`tests/browser/reader/store-browser.mjs`、`tests/browser/reader/bookmarks-browser.mjs`
 
 **Interfaces:**
 - Consumes: 任务 1 DTO；现有账户串行队列、checkpoint 与 ReaderFile。
@@ -126,16 +126,16 @@ GET `/api/reader/recent?cursor=...`：固定每页 12 条，按进度成功更�
   assert.equal(afterAck.progress.value.cfi, secondPosition.cfi);
   assert.deepEqual(restoredVersion.annotations, originalVersion.annotations);
   ```
-- [ ] **Step 2: 执行红测。** `node tests/reader/state-store-browser.mjs`，期望因新存储接口缺失 FAIL。
+- [ ] **Step 2: 执行红测。** `node tests/browser/reader/state-store-browser.mjs`，期望因新存储接口缺失 FAIL。
 - [ ] **Step 3: 实现 IDB v3。** 原有四 store 保留，新增 `readerStates`、`readerOutbox`、`readerDrafts`；键为 JSON `[userId,bookId,hash]`。抽取共用连接与账户串行化供 local-store/state-store 使用；upgradeneeded 事务内迁移旧位置/书签，checkpoint 在首次读时补入。stage 事务写本地状态与队列，位置合并仅合并未发送项，在途负载不可变；ack 按 seq/opId 精确处理。共享旧 API 由兼容包装读写新位置/书签，不能维护两份互相覆盖的数据；每个旧本地记录只登记一次导入候选。
-- [ ] **Step 4: 执行恢复与空间失败验证。** 测试事务失败时不得报告“已保存”，队列不得只有半次写入；保留内存草稿并允许导出，移除文件前处理未同步内容；clearAccount 覆盖所有新 store，不能被在途旧写入重建。`node tests/reader/state-store-browser.mjs`、`node tests/reader/store-browser.mjs`、`node tests/reader/bookmarks-browser.mjs` 逐一 PASS。
+- [ ] **Step 4: 执行恢复与空间失败验证。** 测试事务失败时不得报告“已保存”，队列不得只有半次写入；保留内存草稿并允许导出，移除文件前处理未同步内容；clearAccount 覆盖所有新 store，不能被在途旧写入重建。`node tests/browser/reader/state-store-browser.mjs`、`node tests/browser/reader/store-browser.mjs`、`node tests/browser/reader/bookmarks-browser.mjs` 逐一 PASS。
 - [ ] **Step 5: 记录迁移交付。** 写入兼容范围、数据库升级和旧 checkpoint 恢复证据，不删除现有 v2 测试覆盖。
 
 ### Task 3: 可离线运行的同步控制器与冲突恢复
 
 **Files:**
 - Create: `src/lib/reader/sync-api.ts`、`src/lib/reader/sync-controller.ts`
-- Test: `tests/reader/sync-controller.test.ts`
+- Test: `tests/unit/reader/sync-controller.test.ts`
 
 **Interfaces:**
 - Consumes: 任务 1 DTO/API，任务 2 readerStateStore，现有 `apiFetch`、`identityVersion`、`subscribeIdentityInvalidation`。
@@ -152,7 +152,7 @@ GET `/api/reader/recent?cursor=...`：固定每页 12 条，按进度成功更�
   expect(positionWriteTimes.slice(1).every((t, i) => t - positionWriteTimes[i] >= 5000)).toBe(true);
   expect(restoreOnlyOperations).toHaveLength(0);
   ```
-- [ ] **Step 2: 执行红测。** `npm test -- tests/reader/sync-controller.test.ts` 因控制器缺失 FAIL。
+- [ ] **Step 2: 执行红测。** `npm test -- tests/unit/reader/sync-controller.test.ts` 因控制器缺失 FAIL。
 - [ ] **Step 3: 实现控制器与网络适配。** open 并发读取本地/远端，超时不取消后续对账，但以阅读操作世代禁止晚到跳页；分页完整且 stateVersion 一致后才 applyRemote，变化则重新拉取。位置、标注、书签按 UUID/revision 合并，冲突保留双方；用户选择后创建新 opId 与新 baseRevision，旧 opId 负载不可变。首次旧记录导入在云端空且范围一致时执行；否则作为冲突候选。每请求 AbortController 绑定身份世代，dispose 后无定时器。网络异常不删除已提交但未确认的操作。
 - [ ] **Step 4: 执行并补齐竞争绿测。** 测试旧 ack 不清新位置、服务端收到后响应丢失重试、冲突解决时第三台设备再写入、分页中远端新增/删除、同账号两标签写入、会话过期后重新登录、账户切换后旧响应。401/403暂停同步、404目标删除终止该范围重试，草稿可导出；不对明确权限错误无限重试。所有该文件测试 PASS。
 - [ ] **Step 5: 记录协议交付。** 明确“本地已保存”与“云端已同步”的区分、冲突返回值、请求频率与跨标签协调。相同账户多标签使用 Web Locks（可用时）协调本地队列，正确性仍依赖 IDB 事务和服务端 revision，不依赖锁必然存在。
@@ -162,7 +162,7 @@ GET `/api/reader/recent?cursor=...`：固定每页 12 条，按进度成功更�
 **Files:**
 - Create: `src/lib/reader/annotation-anchor.ts`、`src/lib/reader/annotation-layer.ts`
 - Modify: `src/lib/reader/epub-engine.ts`、`src/lib/reader/navigation-text.ts`、`src/lib/reader/types.ts`
-- Test: `tests/reader-annotations-browser.mjs`、`tests/helpers/reader-fixtures.mjs`
+- Test: `tests/browser/reader/reader-annotations-browser.mjs`、`tests/helpers/reader-fixtures.mjs`
 
 **Interfaces:**
 - Produces: `ReaderDocumentContext={doc:Document;frame:HTMLIFrameElement;pageElement:HTMLElement;sectionHref:string;sectionIndex:number;sectionLabel:string;cfiBase:string;pageIndex:number;pageWidth:number;pageHeight:number}`。
@@ -180,9 +180,9 @@ GET `/api/reader/recent?cursor=...`：固定每页 12 条，按进度成功更�
   assert.deepEqual(textAndCfisAfter, textAndCfisBefore);
   assert.ok(rects.every(r => r.x >= 0 && r.right <= pageWidth && r.y >= 0 && r.bottom <= pageHeight));
   ```
-- [ ] **Step 2: 执行红测。** `node tests/reader-annotations-browser.mjs`，缺失范围桥接/覆盖层导致 FAIL。
+- [ ] **Step 2: 执行红测。** `node tests/browser/reader/reader-annotations-browser.mjs`，缺失范围桥接/覆盖层导致 FAIL。
 - [ ] **Step 3: 实现锚点与绘制。** 先尝试范围 CFI，并验证摘录；失败只在同章匹配 quote+prefix+suffix，零或多个匹配均返回 null。覆盖层放在对应 pageElement 内、iframe 外，不改原文节点；根据静止帧内 Range rects 转换到页坐标并裁剪，pointer-events none。只缓存当前保留章节的文本索引，重排/字体就绪后重算，卷页期间不逐帧读布局。初始/恢复/重排事件输出正确 cause。
-- [ ] **Step 4: 运行绿测及引擎回归。** 验证夜读/三色/下划线、同页重叠标注确定性命中（最短包含范围优先，再按 id）、字号重排、单双页、旋转、来回翻页和重复显示帧。10次创建销毁后无遗留层/监听/RAF，已有帧缓存上限不增长。运行 `node tests/reader-annotations-browser.mjs`、`node tests/reader-turn-reuse-browser.mjs`、`node tests/reader-navigation-browser.mjs`，均 PASS。
+- [ ] **Step 4: 运行绿测及引擎回归。** 验证夜读/三色/下划线、同页重叠标注确定性命中（最短包含范围优先，再按 id）、字号重排、单双页、旋转、来回翻页和重复显示帧。10次创建销毁后无遗留层/监听/RAF，已有帧缓存上限不增长。运行 `node tests/browser/reader/reader-annotations-browser.mjs`、`node tests/browser/reader/reader-turn-reuse-browser.mjs`、`node tests/browser/reader/reader-navigation-browser.mjs`，均 PASS。
 - [ ] **Step 5: 记录引擎接口交付。** 特别记录矩形坐标、仅显示帧注册、跨独立 iframe 不能一次选区的首版边界；不向UI暴露 epubjs Section 实例。
 
 ### Task 5: 选字、菜单与卷页的统一交互仲裁
@@ -190,7 +190,7 @@ GET `/api/reader/recent?cursor=...`：固定每页 12 条，按进度成功更�
 **Files:**
 - Create: `src/lib/reader/interaction.ts`
 - Modify: `src/lib/reader/page-turner.ts`、`src/lib/reader/epub-engine.ts`
-- Test: `tests/reader/interaction.test.ts`、`tests/reader-annotation-input-browser.mjs`、`tests/reader-touch-gestures-browser.mjs`
+- Test: `tests/unit/reader/interaction.test.ts`、`tests/browser/reader/reader-annotation-input-browser.mjs`、`tests/browser/reader/reader-touch-gestures-browser.mjs`
 
 **Interfaces:**
 - Produces: `createReaderInteraction():ReaderInteraction`；`ReaderInteraction` 提供 `setSelection(active:boolean):void`、`setMenu(active:boolean):void`、`setEditor(active:boolean):void`、`setSelectionMode(active:boolean):void`、`canTurn(source:'gesture'|'wheel'|'keyboard'|'button'|'commit'):boolean`、`consumeDismissPointer(event:PointerEvent):boolean`、`subscribe(listener:()=>void):()=>void`、`reset():void`。
@@ -206,17 +206,17 @@ GET `/api/reader/recent?cursor=...`：固定每页 12 条，按进度成功更�
   expect(positionAfterDismiss).toEqual(positionBeforeDismiss);
   expect(positionAfterLongPressRelease).toEqual(positionBeforeLongPress);
   ```
-- [ ] **Step 2: 执行红测。** `npm test -- tests/reader/interaction.test.ts` 和 `node tests/reader-annotation-input-browser.mjs` 均应在新仲裁断言 FAIL。
+- [ ] **Step 2: 执行红测。** `npm test -- tests/unit/reader/interaction.test.ts` 和 `node tests/browser/reader/reader-annotation-input-browser.mjs` 均应在新仲裁断言 FAIL。
 - [ ] **Step 3: 接入仲裁与原生长按。** PC 保留现有中间选字/页边翻页。coarse 页边 pointerdown 记录候选，暂不 preventDefault/捕获，移动达到翻页阈值才捕获并开始拖动；350ms内静止长按让出原生选字，清理候选并抑制合成 click。longpress、contextmenu、selectionchange 和菜单打开均能取消待拖动；pointercancel/dispose 释放 timer/capture。文档级 capture 阶段先处理关闭菜单的点击，后执行翻页监听。引擎键盘、wheel、外侧按钮与动画 commit 统一询问 gate，不能用 DOM aria-modal 作为唯一依据。
-- [ ] **Step 4: 运行真实输入绿测。** PC 原生右键、拖页中右键、选区拖柄、Esc、菜单点外不穿透；CDP dispatchTouchEvent 覆盖中间/页边长按、快速拖、350ms边界、位移8px边界、旋转取消、不同pointer id、失焦/销毁；确认mouseup后无误翻。`npm test -- tests/reader/interaction.test.ts`、`node tests/reader-annotation-input-browser.mjs`、`node tests/reader-input-browser.mjs`、`node tests/reader-touch-gestures-browser.mjs`、`node tests/reader-turn-recovery-browser.mjs` 逐一 PASS。合成 DOM selection 不能代替全部原生触摸验证，实际平板手柄保留人工验收项。
+- [ ] **Step 4: 运行真实输入绿测。** PC 原生右键、拖页中右键、选区拖柄、Esc、菜单点外不穿透；CDP dispatchTouchEvent 覆盖中间/页边长按、快速拖、350ms边界、位移8px边界、旋转取消、不同pointer id、失焦/销毁；确认mouseup后无误翻。`npm test -- tests/unit/reader/interaction.test.ts`、`node tests/browser/reader/reader-annotation-input-browser.mjs`、`node tests/browser/reader/reader-input-browser.mjs`、`node tests/browser/reader/reader-touch-gestures-browser.mjs`、`node tests/browser/reader/reader-turn-recovery-browser.mjs` 逐一 PASS。合成 DOM selection 不能代替全部原生触摸验证，实际平板手柄保留人工验收项。
 - [ ] **Step 5: 记录交互交付。** 记录 PC 原动画650ms、touch420ms及近60Hz绘制上限未改，更新手势表和实际触摸测试证据。
 
 ### Task 6: 右键菜单、私人笔记与全屏/平板布局
 
 **Files:**
-- Create: `src/components/reader/{ReaderAnnotationMenu,ReaderNotes}.tsx`、`src/app/reader-annotations.css`
+- Create: `src/components/reader/{ReaderAnnotationMenu,ReaderNotes}.tsx`、`src/styles/reader-annotations.css`
 - Modify: `src/components/reader/RoomBookReader.tsx`、`src/components/reader/PaperBook.tsx`、`src/app/layout.tsx`
-- Test: `tests/reader-annotation-ui-browser.mjs`
+- Test: `tests/browser/reader/reader-annotation-ui-browser.mjs`
 
 **Interfaces:**
 - Consumes: 任务 3 controller.putAnnotation、任务 4 selection/layer，任务 5 ReaderInteraction。
@@ -232,18 +232,18 @@ GET `/api/reader/recent?cursor=...`：固定每页 12 条，按进度成功更�
   assert.equal(afterRemovingNote.value.mark, 'highlight');
   assert.equal(noteEditorExecutingScriptCount, 0);
   ```
-- [ ] **Step 2: 执行红测。** `node tests/reader-annotation-ui-browser.mjs` 因笔记入口/菜单缺失 FAIL。
+- [ ] **Step 2: 执行红测。** `node tests/browser/reader/reader-annotation-ui-browser.mjs` 因笔记入口/菜单缺失 FAIL。
 - [ ] **Step 3: 实现面板与选区桥接。** PC紧凑“笔记”入口、tablet More内入口；层/监听绑定显示帧生命周期，menu/editor gate在渲染前即生效。菜单使用与 reader 同一全屏根节点，边界钳制、键盘聚焦与Esc分层；Selection先快照再转移焦点，保存消费原选区。平板有效选区稳定150ms后显示工具条，调整手柄时重定位，不盖住选中文字；触控目标至少44px。选字模式置于阅读设置，设备本地保存。编辑器草稿持续本地保存，取消明确区分放弃/保留草稿，存储失败保留内存文本并提供导出，不展示虚假“已保存”。
-- [ ] **Step 4: 执行布局与生命周期绿测。** 1440×1000、2550×1334 PC及1400×1000、1000×1400、1120×800 coarse；菜单边缘/全屏底部/夜读不溢出、触控尺寸满足、选字不导致工具栏自动淡出；原生Esc退出全屏不会丢失草稿。切换账户无旧笔记闪现，关闭阅读器无监听残留。`node tests/reader-annotation-ui-browser.mjs`、`node tests/reader-complete-browser.mjs` PASS；允许新增笔记入口的局部变化，书页与原控件位置不得被挤压。
+- [ ] **Step 4: 执行布局与生命周期绿测。** 1440×1000、2550×1334 PC及1400×1000、1000×1400、1120×800 coarse；菜单边缘/全屏底部/夜读不溢出、触控尺寸满足、选字不导致工具栏自动淡出；原生Esc退出全屏不会丢失草稿。切换账户无旧笔记闪现，关闭阅读器无监听残留。`node tests/browser/reader/reader-annotation-ui-browser.mjs`、`node tests/browser/reader/reader-complete-browser.mjs` PASS；允许新增笔记入口的局部变化，书页与原控件位置不得被挤压。
 - [ ] **Step 5: 记录界面交付。** 保存菜单、笔记面板、选区与夜读的截图和测试日志到 artifacts；不上传截图中的用户正文。
 
 ### Task 7: 同步状态、阅读记忆与现有书签接入
 
 **Files:**
 - Create: `src/components/reader/useReaderState.ts`、`src/components/reader/ReaderSyncStatus.tsx`、`src/components/reader/RecentReading.tsx`
-- Modify: `src/components/reader/{RoomBookReader,PaperBook,SharedLibrary}.tsx`、`src/components/ReadingApp.tsx`（现有 URL library 参数接收与房间预选逻辑）
-- Modify: `src/app/reader-annotations.css`
-- Test: `tests/reader-memory-browser.mjs`、`tests/reader-sync-browser.mjs`
+- Modify: `src/components/reader/{RoomBookReader,PaperBook,SharedLibrary}.tsx`、`src/components/room/ReadingApp.tsx`（现有 URL library 参数接收与房间预选逻辑）
+- Modify: `src/styles/reader-annotations.css`
+- Test: `tests/browser/reader/reader-memory-browser.mjs`、`tests/browser/reader/reader-sync-browser.mjs`
 
 **Interfaces:**
 - `useReaderState({scope:ReaderAccountScope,registered:boolean,file:ReaderFile|null,interaction:ReaderInteraction})` 返回 `{ready:boolean;initialCfi?:string;state:LocalReaderState;status:ReaderSyncStatus;resume:ReaderPoint|null;controller:ReaderSyncController|null}`，生命周期变化销毁旧 controller。
@@ -260,23 +260,23 @@ GET `/api/reader/recent?cursor=...`：固定每页 12 条，按进度成功更�
   assert.equal(otherAccountAnnotations.length, 0);
   assert.equal(sharedUploadCountAfterLocalOpen, sharedUploadCountBeforeLocalOpen);
   ```
-- [ ] **Step 2: 执行红测。** 先构建所需隔离站点后 `node tests/reader-sync-browser.mjs`，应因云同步接线缺失 FAIL。
+- [ ] **Step 2: 执行红测。** 先构建所需隔离站点后 `node tests/browser/reader/reader-sync-browser.mjs`，应因云同步接线缺失 FAIL。
 - [ ] **Step 3: 接入阅读器与最近入口。** PaperBook等待hook确定初始位置但最多800ms；onPosition cause区分恢复与实际操作。移除旧重复位置保存路径，保留checkpoint即时恢复；书签 UI 转用 controller/store；同步状态在状态栏内占小块固定空间，不撑高书页。SharedLibrary显示最近阅读，ReadingApp读取并校验readerVersion后，与bookId一起保存在当前预选意图中、清理URL参数；将匹配hash传入RoomBookReader，不以最近文件代替。普通首页没有显式参数时维持原行为。切书/结束/后台触发 best-effort flush，pagehide保存checkpoint；身份失效取消请求/面板/草稿显示。移除本地文件新增范围说明及待同步导出路径。
-- [ ] **Step 4: 运行绿测。** `node tests/reader-memory-browser.mjs`、`node tests/reader-sync-browser.mjs` 使用隔离Worker/D1、两个独立context和自制EPUB逐一 PASS；模拟断网创建标注→刷新→恢复网络同步、云端修改同条笔记→冲突草稿选择、收到确认前再翻页不倒退。覆盖共享版本被撤下、无同hash文件提示、云服务慢但本地可立即阅读；普通首页刷新仍不强制选书/进入阅读。
+- [ ] **Step 4: 运行绿测。** `node tests/browser/reader/reader-memory-browser.mjs`、`node tests/browser/reader/reader-sync-browser.mjs` 使用隔离Worker/D1、两个独立context和自制EPUB逐一 PASS；模拟断网创建标注→刷新→恢复网络同步、云端修改同条笔记→冲突草稿选择、收到确认前再翻页不倒退。覆盖共享版本被撤下、无同hash文件提示、云服务慢但本地可立即阅读；普通首页刷新仍不强制选书/进入阅读。
 - [ ] **Step 5: 记录整合交付。** 更新用户帮助中的阅读记忆、私有范围、文件版本、离线状态与冲突说明，删掉“书签只有本机”的旧文案。
 
 ### Task 8: 完整回归、独立审查与既有分支发布
 
 **Files:**
-- Modify: `docs/room-epub-reader.md`、`docs/room-display.md`、`.planning/reader-sync/{task_plan,findings,progress}.md`
+- Modify: `docs/features/room-epub-reader.md`、`docs/features/room-display.md`、`.planning/reader-sync/{task_plan,findings,progress}.md`
 - Test: 新增全部测试与现有阅读器/共享库/管理回归；按需调整已有 fixture 选择器，不改变原断言语义。
-- 发布复用：`scripts/build-cloudflare.mjs`、`scripts/deploy-cloudflare.mjs`、`scripts/upload-reader.mjs`，不新增第二套部署。
+- 发布复用：`scripts/cloudflare/build-cloudflare.mjs`、`scripts/cloudflare/deploy-cloudflare.mjs`、`scripts/legacy/upload-reader.mjs`，不新增第二套部署。
 
 **Interfaces:** 消费任务1–7完整交付；输出可核实的测试日志、截图、独立审查结论、远端commit与Cloudflare构建状态。
 
 - [ ] **Step 1: 自审设计覆盖。** 按设计验收1–7建立命令对照，检查所有新store清理、所有翻页入口、标注隐藏列裁剪、分页一致性、文件版本和不自动上传；确认无凭证/用户样书/生产写入测试。检查Next相关变更前阅读安装版本的 `node_modules/next/dist/docs/` 相应指南。
 - [ ] **Step 2: 运行一次完整单测与构建。** PowerShell `$env:GOMAXPROCS='2'`，`npm test` 与 `npm run build:cloudflare` 均成功；构建日志包含TS检查成功。共享3121的本地Worker测试串行运行，随机Vite端口测试也避免与性能测试同时占CPU。
-- [ ] **Step 3: 完成兼容与UI/性能验证。** 新浏览器脚本全部PASS，再串行运行 `tests/reader-complete-browser.mjs`、`tests/reader-input-browser.mjs`、`tests/reader-tablet-workspace-browser.mjs`、`tests/room-desktop-tablet-browser.mjs`、`tests/reader-touch-gestures-browser.mjs`、`tests/reader-touch-performance-browser.mjs`、`tests/shared-library-browser.mjs`、`tests/admin-catalog-browser.mjs`。TinyML兼容测试只用既有本地文件与 `READER_TEST_TOUCH=true`，不得写入发布目录。保留原PC截图基线，不重写成新版本掩盖差异：书页几何/原控件位置保持，截图比较仅给新增笔记入口/同步状态明确小区域排除，其余维持原阈值。新增300条当前章标注的场景，触摸翻页提交延迟中位数不超过同环境无标注110%、样式计算次数不超过120%，无永久RAF；不达标先优化可见范围索引/矩形缓存，不关卷页规避。
+- [ ] **Step 3: 完成兼容与UI/性能验证。** 新浏览器脚本全部PASS，再串行运行 `tests/browser/reader/reader-complete-browser.mjs`、`tests/browser/reader/reader-input-browser.mjs`、`tests/browser/reader/reader-tablet-workspace-browser.mjs`、`tests/browser/rooms/room-desktop-tablet-browser.mjs`、`tests/browser/reader/reader-touch-gestures-browser.mjs`、`tests/browser/reader/reader-touch-performance-browser.mjs`、`tests/browser/bookshelf/shared-library-browser.mjs`、`tests/browser/admin/admin-catalog-browser.mjs`。TinyML兼容测试只用既有本地文件与 `READER_TEST_TOUCH=true`，不得写入发布目录。保留原PC截图基线，不重写成新版本掩盖差异：书页几何/原控件位置保持，截图比较仅给新增笔记入口/同步状态明确小区域排除，其余维持原阈值。新增300条当前章标注的场景，触摸翻页提交延迟中位数不超过同环境无标注110%、样式计算次数不超过120%，无永久RAF；不达标先优化可见范围索引/矩形缓存，不关卷页规避。
 - [ ] **Step 4: 独立审查并修复。** 使用 requesting-code-review 技能审查相对发布基线的实际文件变更，覆盖私有权限、并发/删除、手势与PC保持；解决P1/P2并重跑受影响检查。无法在无头模拟的OPD2407长按手柄表现，明确列入真机验收限制，不冒称已测硬件。
 - [ ] **Step 5: 发布并只读验收。** 先读GitHub确认private仓库、`cloudflare-rebuild`与main当前SHA；与既有基线不同时先检查远端变化，不能覆盖。通过上传脚本guarded non-force发布，CF部署脚本先加性迁移0011后发Worker。等待目标Workers Builds成功（自动重试尚未结束不报最终失败）；检查健康、受保护接口未登录拒绝和线上静态资源哈希。生产不创建账号/书/标注，不调用测试写入。最终报告交付范围、实际验证、commit、部署状态及真机限制。
 

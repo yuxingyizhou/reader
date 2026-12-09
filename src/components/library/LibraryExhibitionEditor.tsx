@@ -2,7 +2,7 @@
 
 import {useState} from 'react';
 import type {LibraryExhibition,LibraryPublication} from '@/lib/library/models';
-import Dialog from '../bookshelf/Dialog';
+import Dialog from '../shared/Dialog';
 import styles from './exhibit.module.css';
 
 export default function LibraryExhibitionEditor({publication,onSave,onClose}:{

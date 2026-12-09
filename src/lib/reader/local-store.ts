@@ -1,3 +1,4 @@
+import {sha256Hex} from '../digest';
 import {ReaderError,defaultReaderSettings,type ReaderKey,type ReaderFile,type ReaderLocation,type ReaderSettings,type ReaderBookmark} from './types';
 
 const id=(key:ReaderKey)=>JSON.stringify([key.userId,key.bookId]);
@@ -14,7 +15,6 @@ function validBookmark(value:unknown):value is ReaderBookmark {
  const bookmark=value as ReaderBookmark;
  return boundedString(bookmark.id,128,true)&&boundedString(bookmark.sectionLabel,512)&&boundedString(bookmark.excerpt,1000)&&Number.isFinite(bookmark.createdAt)&&bookmark.createdAt>0;
 }
-function bookmarks(value:unknown,hash:string):ReaderBookmark[]{return Array.isArray(value)?value.filter((item):item is ReaderBookmark=>validBookmark(item)&&item.hash===hash):[];}
 function checkpoint(key:ReaderKey):ReaderLocation|null{try{const value:unknown=JSON.parse(localStorage.getItem(checkpointKey(key))||'null');return validLocation(value)?value:null;}catch{return null;}}
 function clearCheckpoint(key:ReaderKey,expected?:ReaderLocation){try{const current=checkpoint(key);if(!expected||current?.hash===expected.hash&&current?.updatedAt===expected.updatedAt&&current?.cfi===expected.cfi)localStorage.removeItem(checkpointKey(key));}catch{/* IndexedDB remains available when synchronous storage is disabled. */}}
 function ownedBy(key:IDBValidKey|string,userId:string){try{return JSON.parse(String(key))[0]===userId;}catch{return false;}}
@@ -36,7 +36,7 @@ export function database(){
 }
 export const value=<T>(request:IDBRequest)=>new Promise<T|null>((resolve,reject)=>{request.onsuccess=()=>resolve(request.result??null);request.onerror=()=>reject(new ReaderError(request.error?.name==='QuotaExceededError'?'STORAGE_FULL':'STORAGE_UNAVAILABLE'));});
 export function finished(transaction:IDBTransaction){const promise=new Promise<void>((resolve,reject)=>{transaction.oncomplete=()=>resolve();transaction.onerror=transaction.onabort=()=>reject(new ReaderError(transaction.error?.name==='QuotaExceededError'?'STORAGE_FULL':'STORAGE_UNAVAILABLE'));});void promise.catch(()=>{});return promise;}
-// Account serialization also orders clearUser against saves already in flight.
+// 同一账户的写入按顺序执行，退出清理要等已开始的保存结束。
 export function serial<T>(userId:string,work:()=>Promise<T>){const next=(serials.get(userId)||Promise.resolve()).catch(()=>{}).then(work);serials.set(userId,next);void next.finally(()=>{if(serials.get(userId)===next)serials.delete(userId);}).catch(()=>{});return next;}
 async function get<T>(store:string,key:string){const db=await database();return value<T>(db.transaction(store,'readonly').objectStore(store).get(key));}
 export function normalizeReaderSettings(input:Partial<ReaderSettings>):ReaderSettings{const clamp=(value:unknown,fallback:number,min:number,max:number)=>typeof value==='number'&&Number.isFinite(value)?Math.min(max,Math.max(min,value)):fallback;return {fontSize:clamp(input.fontSize,19,14,30),lineHeight:clamp(input.lineHeight,1.9,1.4,2.4),theme:input.theme==='night'?'night':'paper',animation:input.animation!==false,pageMode:input.pageMode==='single'?'single':'double',...(['auto','single','double'].includes(input.tabletPageMode||'')?{tabletPageMode:input.tabletPageMode}:{}),margin:input.margin==='compact'||input.margin==='wide'?input.margin:'normal',...(typeof input.selectionMode==='boolean'?{selectionMode:input.selectionMode}:{}),...(['serif','sans'].includes(input.font||'')?{font:input.font}:{}),...(typeof input.paragraphSpacing==='number'&&Number.isFinite(input.paragraphSpacing)?{paragraphSpacing:clamp(input.paragraphSpacing,1,.3,2)}:{}),...(typeof input.indent==='boolean'?{indent:input.indent}:{})};}
@@ -46,7 +46,7 @@ export const readerStore={
  getFile(key:ReaderKey){return get<ReaderFile>('files',id(key));},
  saveFile(key:ReaderKey,file:File):Promise<ReaderFile>{return serial(key.userId,async()=>{
   if(file.size>30*1024*1024)throw new ReaderError('TOO_LARGE');
-  const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(n=>n.toString(16).padStart(2,'0')).join('');
+  const hash=await sha256Hex(await file.arrayBuffer());
   const db=await database(),transaction=db.transaction(['files','locations','bookmarks','readerLegacy'],'readwrite'),done=finished(transaction),files=transaction.objectStore('files');
   const old=await value<ReaderFile>(files.get(id(key))),record={...key,hash,name:file.name,size:file.size,blob:file,savedAt:Date.now()};
   if(old&&old.hash!==hash){const [location,items]=await Promise.all([value<ReaderLocation>(transaction.objectStore('locations').get(id(key))),value<ReaderBookmark[]>(transaction.objectStore('bookmarks').get(id(key)))]);transaction.objectStore('readerLegacy').put({location,bookmarks:items||[]},JSON.stringify([key.userId,key.bookId,old.hash]));}

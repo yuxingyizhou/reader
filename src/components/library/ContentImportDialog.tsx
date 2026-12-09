@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {libraryApi} from '@/lib/library/api';
 import type {ContentKind} from '@/lib/library/models';
 import {contentIdentity,parseContentImport,type ContentImportRow} from '@/lib/library/content-files';
-import Dialog from '../bookshelf/Dialog';
+import Dialog from '../shared/Dialog';
 export default function ContentImportDialog({kind,onClose,onImported}:{kind:ContentKind;onClose:()=>void;onImported:()=>void}){
  const [rows,setRows]=useState<(ContentImportRow&{requestId:string;skip:boolean})[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false),[completed,setCompleted]=useState(0),[added,setAdded]=useState(0),[done,setDone]=useState(false);const live=useRef(true);const run=useRef(false);const label=kind==='article'?'文章':'订阅';useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  async function preview(file:File){setError('');if(file.size>5*1024*1024){setError('文件不能超过 5 MB。');return;}setBusy(true);try{const input=parseContentImport(await file.text(),file.name,kind),seen=new Set<string>();if(!live.current)return;let page=await libraryApi.content(kind);for(const item of page.items)seen.add(contentIdentity(item));for(let p=2;p<=page.pages;p++){if(!live.current)return;page=await libraryApi.content(kind,p);for(const item of page.items)seen.add(contentIdentity(item));}if(!live.current)return;setRows(input.map(row=>{const key=contentIdentity(row.input),skip=seen.has(key);seen.add(key);return {...row,skip,requestId:crypto.randomUUID()};}));setCompleted(0);setAdded(0);setDone(false);}catch(e){if(live.current)setError(e instanceof Error?e.message:'文件读取失败。');}finally{if(live.current)setBusy(false);}}

@@ -1,7 +1,7 @@
 import type {WereadAnnualReport,LocalAnnualReadingReport} from '../../../lib/weread/annual';
 import {shanghaiYear} from '../../../lib/weread/annual';
 import {one,read,statement} from '../db';
-import {dailyPieces} from '../ledger';
+import {dailyPieces} from '../reading/ledger';
 import {MIN_READING_SECONDS} from '../../../lib/reading-policy';
 import {fail} from '../errors';
 import {canonical} from '../receipts';

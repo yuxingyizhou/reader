@@ -1,11 +1,11 @@
 import type {Actor,ApiRequest,Statement} from './protocol';
 import type {DiscussionPost} from '../../lib/types';
 import {one,read,statement,version} from './db';
-import {write} from './reading';
+import {write} from './reading/reading';
 import {fail} from './errors';
 import {canonical} from './receipts';
 import {iso} from './clock';
-import {hashInvite} from './rooms';
+import {hashInvite} from './rooms/rooms';
 import {rateStatement} from './rate-limits';
 type Identity={anonymous_id:string;alias:string};
 type Post={id:string;user_id:string;book_id:string;slot:number;kind:'summary'|'reflection';body:string;excerpt:string;withdrawn:number;deleted:number;created_at:number;updated_at:number};

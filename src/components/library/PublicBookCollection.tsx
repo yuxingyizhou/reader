@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import type {PublicLibraryBook} from '@/lib/library/models';
-import Dialog from '../bookshelf/Dialog';
+import Dialog from '../shared/Dialog';
 import styles from './public.module.css';
 
 import {Grid2X2, LibraryBig, Search, Shuffle} from 'lucide-react';

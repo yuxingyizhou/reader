@@ -4,7 +4,7 @@ import Link from 'next/link';
 import {ExternalLink} from 'lucide-react';
 import {libraryApi} from '@/lib/library/api';
 import {rssImageUrl,type SavedRssArticle} from '@/lib/library/rss';
-import OverflowMenu from '../OverflowMenu';
+import OverflowMenu from '../shared/OverflowMenu';
 import ContentCollection from './ContentCollection';
 import styles from './rss.module.css';
 

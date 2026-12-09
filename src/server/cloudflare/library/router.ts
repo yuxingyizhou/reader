@@ -1,23 +1,23 @@
-import {jevSettings} from './jev';
+import {jevSettings} from './jev/jev';
 import {routeWereadAnnual} from './weread-annual';
-import {routeRss,routeRssCacheClear,rssFeedCoordinator} from './rss';
-import {routeFeishu} from './rss-feishu';
-import {OPML_FILE_LIMIT,planRssImport,rssGroups} from './rss-opml';
+import {routeRss,routeRssCacheClear,rssFeedCoordinator} from './rss/rss';
+import {routeFeishu} from './rss/rss-feishu';
+import {OPML_FILE_LIMIT,planRssImport,rssGroups} from './rss/rss-opml';
 import {record} from './validation';
-import {previewRssDelete} from './rss-delete';
-import {generateBookProposal,organizerSettings,testOrganizer} from './book-organizer';
-import {fieldLocks} from './book-organizer-write';
-import {organizerActivity,organizerBooks,organizerReceipt,previewOrganizerBatch} from './book-organizer-jobs';
-import {rssMarks,rssSaved,rssSavedArticle,rssSettings} from './rss-state';
+import {previewRssDelete} from './rss/rss-delete';
+import {generateBookProposal,organizerSettings,testOrganizer} from './organizer/book-organizer';
+import {fieldLocks} from './organizer/book-organizer-write';
+import {organizerActivity,organizerBooks,organizerReceipt,previewOrganizerBatch} from './organizer/book-organizer-jobs';
+import {rssMarks,rssSaved,rssSavedArticle,rssSettings} from './rss/rss-state';
 import type {Env} from '../env';
-import {authRuntime,coordinator} from '../auth';
-import {registered} from '../reader-file-state';
+import {authRuntime,coordinator} from '../auth/auth';
+import {registered} from '../reader/reader-file-state';
 import {json,fail} from '../errors';
 import {body,assertOrigin} from '../security';
 import {libraryRead} from './service';
 import {publicLibrary,publicCover} from './publications';
 export async function routeLibrary(request:Request,env:Env):Promise<Response>{const u=new URL(request.url),path=u.pathname;
- if(path.startsWith('/api/public/library/')){const recommendation=/^\/api\/public\/library\/([a-f0-9-]{36})\/recommend$/.exec(path);if(recommendation){if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);return json(await coordinator(env).jevRecommend(new Request(request.url,{headers:request.headers}),recommendation[1],await body(request)));}if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);const cover=/^\/api\/public\/library\/([a-f0-9-]{36})\/covers\/(\d+)$/.exec(path);if(cover)return publicCover(request,env,cover[1],Number(cover[2]));const m=/^\/api\/public\/library\/([a-f0-9-]{36})$/.exec(path);if(!m)fail('NOT_FOUND',404);return json(await publicLibrary(env.DB,m[1]));}
+ if(path.startsWith('/api/public/library/')){const recommendation=/^\/api\/public\/library\/([a-f0-9-]{36})\/recommend$/.exec(path);if(recommendation){if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);return json(await coordinator(env).jevRecommend(new Request(request.url,{headers:request.headers}),recommendation[1],await body(request)));}if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);const cover=/^\/api\/public\/library\/([a-f0-9-]{36})\/covers\/(\d+)$/.exec(path);if(cover)return publicCover(env,cover[1],Number(cover[2]));const m=/^\/api\/public\/library\/([a-f0-9-]{36})$/.exec(path);if(!m)fail('NOT_FOUND',404);return json(await publicLibrary(env.DB,m[1]));}
  if(path==='/api/library/weread/annual')return routeWereadAnnual(request,env);
  const actor=registered(await authRuntime(env).resolveActor(new Request(request.url,{headers:request.headers})));
  if(request.method!=='GET')assertOrigin(request,env);

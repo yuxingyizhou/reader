@@ -2,7 +2,7 @@ import {libraryAvatar} from '../../../lib/library/avatar';
 import type {Actor} from '../protocol';
 import type {LibraryBook,LibraryOverview,LibraryProfile} from '../../../lib/library/models';
 import {read,one,version,statement} from '../db';
-import {SHELF_SELECT,shelfItem,type ShelfRow} from '../shelf-store';
+import {SHELF_SELECT,shelfItem,type ShelfRow} from '../shelf/shelf-store';
 import {detailsRow} from './metadata';
 import {libraryStats} from '../../../lib/library/stats';
 import {record,keys,text,url,revision} from './validation';

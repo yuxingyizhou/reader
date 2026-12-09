@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {libraryApi} from '@/lib/library/api';
 import type {ContentKind,LibraryContentItem,ContentInput} from '@/lib/library/models';
-import Dialog from '../bookshelf/Dialog';
+import Dialog from '../shared/Dialog';
 import styles from './showcase.module.css';
 import ContentImportDialog from './ContentImportDialog';
 export default function ContentCollection({kind,onChanged}:{kind:ContentKind;onChanged:()=>void}){

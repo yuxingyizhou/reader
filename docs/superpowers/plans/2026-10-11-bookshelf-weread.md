@@ -10,7 +10,7 @@
 
 **Spec:** [已确认设计](../specs/2026-10-11-bookshelf-weread-design.md)。执行前同时阅读两份 research 文档。
 
-**执行状态（2026-10-11）：** 用户已选择 Native；Tasks 1–7 的实现、部署准备、本地回归与一次独立审查完成，实际证据见 [verification](../../verification.md)。下方保留原计划验收项以便追溯。生产迁移、真实个人 Key 联调及正式发布仍由项目管理员按 [操作指南](../../weread-import.md) 完成；仓库上传在最终收尾步骤验证。
+**执行状态（2026-10-11）：** 用户已选择 Native；Tasks 1–7 的实现、部署准备、本地回归与一次独立审查完成，实际证据见 [verification](../../verification/verification.md)。下方保留原计划验收项以便追溯。生产迁移、真实个人 Key 联调及正式发布仍由项目管理员按 [操作指南](../../features/weread-import.md) 完成；仓库上传在最终收尾步骤验证。
 
 ## Global Constraints
 
@@ -37,9 +37,9 @@
 
 | 新增/修改 | 职责 |
 |---|---|
-| supabase/migrations/202610110008_personal_bookshelf.sql | 本人书架、旧书回填、公开登记与状态/隐藏 |
-| supabase/migrations/202610110009_bookshelf_import.sql | 来源匹配、批量原子写入、重试收据 |
-| supabase/migrations/202610110010_weread_preview_guard.sql | 正式账户检查、预览频率限制 |
+| legacy/supabase/migrations/202610110008_personal_bookshelf.sql | 本人书架、旧书回填、公开登记与状态/隐藏 |
+| legacy/supabase/migrations/202610110009_bookshelf_import.sql | 来源匹配、批量原子写入、重试收据 |
+| legacy/supabase/migrations/202610110010_weread_preview_guard.sql | 正式账户检查、预览频率限制 |
 | src/lib/bookshelf/types.ts, api.ts | 新域类型与本人 RPC 封装；保留旧 books.ts/types.ts 契约 |
 | src/lib/bookshelf/normalize.ts, files.ts, urls.ts | 字段/身份规范化、CSV/JSON、链接验证 |
 | src/lib/weread/client.ts, preview-handler.ts | 固定官方网关与可注入依赖的预览处理 |
@@ -48,9 +48,9 @@
 | src/components/bookshelf/BookshelfApp.tsx, BookCard.tsx, BookDetail.tsx | 私人列表、封面与详情 |
 | src/components/bookshelf/ImportDialog.tsx, ImportPreview.tsx | 导入三种来源、预览确认、结果/重试 |
 | src/lib/use-reading.ts, components/ReadingApp.tsx, DiscussionApp.tsx, JournalPanel.tsx | 导航、详情入口、活跃会话、按书历史 |
-| tests/bookshelf-db.test.ts, bookshelf-import.test.ts, weread.test.ts, bookshelf-browser.mjs | SQL、解析/重试、接口边界与浏览器验收 |
-| tests/books.test.ts, books-browser.mjs, account-browser.mjs | 更新迁移 fixture 与导航定位，保留原回归 |
-| src/app/api/readyz/route.ts, .env.example, .dev.vars.example, README.md, supabase/README.md, docs/cloudflare.md, docs/verification.md | readiness、开关、迁移、真实账号联调和部署 |
+| tests/integration/legacy/bookshelf-db.test.ts, bookshelf-import.test.ts, weread.test.ts, bookshelf-browser.mjs | SQL、解析/重试、接口边界与浏览器验收 |
+| tests/integration/legacy/books.test.ts, books-browser.mjs, account-browser.mjs | 更新迁移 fixture 与导航定位，保留原回归 |
+| src/app/api/readyz/route.ts, .env.example, .dev.vars.example, README.md, legacy/supabase/README.md, docs/archive/cloudflare.md, docs/verification/verification.md | readiness、开关、迁移、真实账号联调和部署 |
 
 ## 共享接口
 
@@ -86,7 +86,7 @@ type ImportPreviewData = {items:ImportCandidate[]; total:number;
 
 ### Task 1：私人书架存储与旧记录兼容
 
-**Files:** Create migration 008、src/lib/bookshelf/types.ts、api.ts、tests/bookshelf-db.test.ts；复用 tests/db-harness.ts。
+**Files:** Create migration 008、src/lib/bookshelf/types.ts、api.ts、tests/integration/legacy/bookshelf-db.test.ts；复用 tests/integration/legacy/db-harness.ts。
 
 **Interfaces:** RPC `my_personal_shelf(p_query text='',p_status text='all',p_sort text='added',p_page integer=1) -> ShelfPage`；`add_shelf_entry(p_metadata jsonb,p_status text='want') -> ShelfItem`；`update_shelf_entry(p_entry_id uuid,p_metadata jsonb,p_status text) -> ShelfItem`；`hide_shelf_entry(p_entry_id uuid) -> void`；`restore_shelf_entry(p_entry_id uuid) -> ShelfItem`；`register_shelf_book(p_entry_id uuid) -> Book`（沿用旧 Book）；`shelf_reading_context() -> {roomId:string;bookId:string|null}|null`；`bookshelf_service_ready() -> boolean`。
 
@@ -100,7 +100,7 @@ expect(await readOtherUserShelf()).not.toContainEqual(expect.objectContaining({i
 expect(await readExistingLedger()).toEqual(beforeLedger);
 ```
 
-- [ ] 运行 `npm test -- tests/bookshelf-db.test.ts`，确认缺少 RPC 的预期失败。
+- [ ] 运行 `npm test -- tests/integration/legacy/bookshelf-db.test.ts`，确认缺少 RPC 的预期失败。
 - [ ] 实现 reading_private.shelf_entries（含 user_id、可空 book_id、元数据、状态、hidden、日期）和 shelf_sources（user_id/provider/external_id 唯一，关联必须同一 user_id）。表不对客户端授予直接访问；security-definer RPC 的 search_path 为空、显式 auth.uid()、profile 行锁、本人校验、输入校验与有上限查询。状态/隐藏/来源不会被公共 RPC 输出。
 - [ ] 迁移时按本人旧 visit 的 book_id 去重回填；新增私有触发器响应后续 visit 的 book_id，幂等添加缺失条目，不覆盖状态或解除隐藏。登记动作才调用现有 add_book 并保存 book_id；确切书名/作者一致的旧 ID 复用，禁止迁移账本。多版本个人条目允许共用本站按书名/作者定义的 book ID，来源条目仍独立，不能静默把它们删除合并。
 - [ ] 实现 api.ts 对应方法 `list(query)`、`add(metadata,status)`、`update(id,metadata,status)`、`hide(id)`、`restore(id)`、`registerBook(id)`、`readingContext()`；SQL list 计算本人过滤后的 total 和未按搜索过滤的各状态 counts，始终稳定次序附 id，合并本站 seconds/amber，外部日期只影响显示。
@@ -108,7 +108,7 @@ expect(await readExistingLedger()).toEqual(beforeLedger);
 
 ### Task 2：文件和来源数据规范化
 
-**Files:** Create normalize.ts、files.ts、urls.ts、tests/bookshelf-import.test.ts；Modify package.json/lock；新建 public/templates/bookshelf.csv。
+**Files:** Create normalize.ts、files.ts、urls.ts、tests/unit/bookshelf-import.test.ts；Modify package.json/lock；新建 public/templates/bookshelf.csv。
 
 **Interfaces:** `normalizeCandidate(raw:unknown,source:ShelfSource,index:number):ImportCandidate`；`parseShelfFile(text:string,format:'csv'|'json'):ImportPreviewData`；`safeCoverUrl(value:unknown):string|null`；`safeSourceUrl(value:unknown):string|null`；`exportShelfCsv(items:ShelfItem[]):string`。
 
@@ -122,14 +122,14 @@ expect(exportShelfCsv([formulaTitleBook])).toContain("'=1+1");
 expect(safeSourceUrl('javascript:alert(1)')).toBeNull();
 ```
 
-- [ ] 运行 `npm test -- tests/bookshelf-import.test.ts` 确认 RED；核对官方 release 后仅添加精确锁定 Papa Parse 及所需类型。
+- [ ] 运行 `npm test -- tests/unit/bookshelf-import.test.ts` 确认 RED；核对官方 release 后仅添加精确锁定 Papa Parse 及所需类型。
 - [ ] 使用 Papa Parse `header:true,dynamicTyping:false,skipEmptyLines:'greedy'`，明确 CSV 列数/引号错误，不用 split(',')；文件 bytes 先检查，UTF-8 解码错误给出提示。规范化去重/日期/长度/ISBN，与 SQL 的决定保持一致。
 - [ ] 链接只允许 HTTPS、无用户名密码、无控制字符；来源跳转允许 weread.qq.com、goodreads.com、openlibrary.org；封面允许 covers.openlibrary.org、微信接口实际使用的可信 qpic.cn 图片子域或已核验 weread.qq.com 图片域。禁止任意服务端图片代理；不识别的封面提示缺失，提供文字封面，不拼微信跳转地址。模板只包含已支持字段，CSV 导出用 `escapeFormulae:true`；导出只本人书目、不含 Key、账本/笔记。
 - [ ] 运行解析测试和 typecheck，检查浏览器 bundle 不引入 Node-only API；记录检查点。
 
 ### Task 3：匹配、分批事务与安全重试
 
-**Files:** Create migration 009、src/lib/bookshelf/import-runner.ts；Modify api.ts、tests/bookshelf-db.test.ts、bookshelf-import.test.ts。
+**Files:** Create migration 009、src/lib/bookshelf/import-runner.ts；Modify api.ts、tests/integration/legacy/bookshelf-db.test.ts、bookshelf-import.test.ts。
 
 **Interfaces:** RPC `preview_shelf_import(p_rows jsonb) -> ImportMatch[]`（最多 500）；`import_shelf_batch(p_request_id uuid,p_rows jsonb) -> ImportBatchResult`（最多 50）；API `match(rows)`、`importBatch(id,rows)`；`runShelfImport(rows:ImportBatchRow[],pending:PendingImport|null,send:(id:string,rows:ImportBatchRow[])=>Promise<ImportBatchResult>,signal:AbortSignal,onProgress:(result:ImportProgress)=>void):Promise<ImportProgress>`。`PendingImport={requestId:string,rows:ImportBatchRow[],offset:number}`；`ImportProgress={added:number,updated:number,skipped:number,completed:number,total:number,pending:PendingImport|null}`。
 
@@ -150,7 +150,7 @@ expect(await countPublicBooks()).toBe(beforePublic);
 
 ### Task 4：微信官方一次性预览服务
 
-**Files:** Create client.ts、preview-handler.ts、src/app/api/bookshelf/weread/preview/route.ts、src/app/api/bookshelf/config/route.ts、migration 010、tests/weread.test.ts；Modify .env.example、.dev.vars.example。
+**Files:** Create client.ts、preview-handler.ts、src/app/api/bookshelf/weread/preview/route.ts、src/app/api/bookshelf/config/route.ts、migration 010、tests/unit/weread.test.ts；Modify .env.example、.dev.vars.example。
 
 **Interfaces:** `loadWereadPreview(apiKey:string,options:{fetcher:typeof fetch;signal:AbortSignal}):Promise<ImportPreviewData>`；`handleWereadPreview(request:Request,deps:{enabled:boolean;validateUser:(token:string)=>Promise<{id:string;isAnonymous:boolean}|null>;allowPreview:(token:string)=>Promise<void>;load:typeof loadWereadPreview}):Promise<Response>`。HTTP `POST /api/bookshelf/weread/preview`，header `Authorization: Bearer <本站访问令牌>`，JSON `{apiKey:string}`；成功 `{preview:ImportPreviewData}`，失败 `{error:{code:string,message:string}}`。`GET /api/bookshelf/config -> {wereadImportEnabled:boolean}` 仅返回可公开的布尔开关、no-store，不输出环境配置；server-only 开关 `WEREAD_IMPORT_ENABLED`，示例 false。
 
@@ -165,7 +165,7 @@ expect(recordedFetch.url).toBe('https://i.weread.qq.com/api/agent/gateway');
 expect(recordedFetch.body).toEqual({api_name:'/shelf/sync',skill_version:'1.0.5'});
 ```
 
-- [ ] 运行 `npm test -- tests/weread.test.ts` 确认 RED；用 rg 找当前 node_modules/next/dist/docs 的 Route Handler 指南并阅读，不重复旧 route.mdx 路径。
+- [ ] 运行 `npm test -- tests/unit/weread.test.ts` 确认 RED；用 rg 找当前 node_modules/next/dist/docs 的 Route Handler 指南并阅读，不重复旧 route.mdx 路径。
 - [ ] Route 实际依赖用 Supabase public publishable key 和客户端 token 调 `auth.getUser(token)`，用户身份来自验证结果；不启用服务端 session 持久化。migration 010 的 `claim_weread_preview() -> void` 对 auth.users 的 is_anonymous 检查后用 profile 行锁与现有 rate_guard，最多 3 次/分钟/本站账户；不能用进程内 Map 代替分布式限流，不能传用户 API Key 到该 RPC。同份迁移更新 bookshelf_service_ready 为只读 SQL，检查 008–010 的关键函数/表及 authenticated 执行权限，仅返回 boolean 并允许 anon/authenticated 调用；readiness 不实际调用 claim_weread_preview。
 - [ ] 网关用固定 URL、POST、redirect:error、缓存关闭、超时每请求 10 秒、整次预览总超时 20 秒，流式读 body 上限 8,000,000 bytes 后解析。只发文档参数平铺层；版本执行前复核主 SKILL，当前 1.0.5；upgrade_info 出现就停止、不自动忽略升级。
 - [ ] 从 books[] 规范化；对近期最多 5 本未完成电子书查询 getprogress，并发最多 2；0/1/99/100 与完成时间按设计映射，单本失败只给状态待确认的 warning，版本提示仍使整体停止。上游超过 500 本时允许完整预览（最多 10,000 个电子书条目/8 MB），显示实际 total，提交阶段最多选择 500；超过预览安全上限明确失败，禁止静默截断。检测 albums/mp 只报数，保留 secret 标记，不回传私人笔记。
@@ -173,12 +173,12 @@ expect(recordedFetch.body).toEqual({api_name:'/shelf/sync',skill_version:'1.0.5'
 
 ### Task 5：个人书架页面、卡片与详情
 
-**Files:** Create page.tsx、bookshelf.css、BookshelfApp.tsx、BookCard.tsx、BookDetail.tsx、tests/bookshelf-browser.mjs；Modify JournalPanel.tsx。
+**Files:** Create page.tsx、bookshelf.css、BookshelfApp.tsx、BookCard.tsx、BookDetail.tsx、tests/browser/legacy/bookshelf-browser.mjs；Modify JournalPanel.tsx。
 
 **Interfaces:** `BookCard({item,onOpen})`；`BookDetail({item,userId,onClose,onChanged,onStart,onDiscuss})`；`JournalPanel({userId,initialBook?:Book,bookOnly?:boolean})` 默认保持旧行为，bookOnly 只加载/显示该书五条分页历史及私人笔记，不展开整个书架。`BookshelfApp` 消费 Tasks 1–3 API，登记尚未进行阅读的条目后才出现对应 Book。
 
 - [ ] 浏览器 RED：新路由不存在；fixture 覆盖本人 25 本、另一人书单、无封面、长书名/简介、隐藏和原 ID 恢复、在读/已读计数/筛选、四种排序和 24+1 分页；一键返回上一页不追加。详情 Escape、独立滚动和焦点恢复；账本是 5 条，不误用封面分页。
-- [ ] 在独立 Worker 预览地址运行 `node tests/bookshelf-browser.mjs`，确认缺少页/组件的失败，不使用生产 Supabase 写操作。
+- [ ] 在独立 Worker 预览地址运行 `node tests/browser/legacy/bookshelf-browser.mjs`，确认缺少页/组件的失败，不使用生产 Supabase 写操作。
 - [ ] 页面使用当前账号的身份 epoch 和请求序列保护结果；切账户清空所有书架和选中详情，page/filter/sort 改变重新请求。列表控件忙时防重入，空/错误/迁移未安装有可重试提示。借用现有 AccountDialog 进行登录，访客可用自己书架/文件导入，在线微信导入限制正式账户。
 - [ ] 实现 CSS 固定 2:3 封面、lazy 图片、书名/作者行数限制与文字封面退路，少量书脊做装饰，不引入 Three/WebGL 场景。深色等新主题不在范围；prefers-reduced-motion 禁透视过渡。详情 native dialog 关闭复位；从 API 读取元数据纯文本，不执行 HTML。
 - [ ] 详情可手动修改状态/资料、隐藏条目、CSV 导出本人书目；长简介区域独立滚动。已有 bookId 才调用 JournalPanel/琥珀；未登记条目显示尚无本站记录。API/布局错误不自动创建公共书目。
@@ -199,7 +199,7 @@ expect(recordedFetch.body).toEqual({api_name:'/shelf/sync',skill_version:'1.0.5'
 
 ### Task 7：读书/讨论导航、完整验收与发布准备
 
-**Files:** Modify ReadingApp.tsx、use-reading.ts、DiscussionApp.tsx、JournalPanel.tsx、src/app/api/readyz/route.ts、books-browser.mjs、account-browser.mjs、books.test.ts、README/SQL README/Cloudflare/verification；Create docs/weread-import.md；更新此次 .planning 记录。
+**Files:** Modify ReadingApp.tsx、use-reading.ts、DiscussionApp.tsx、JournalPanel.tsx、src/app/api/readyz/route.ts、books-browser.mjs、account-browser.mjs、books.test.ts、README/SQL README/Cloudflare/verification；Create docs/features/weread-import.md；更新此次 .planning 记录。
 
 **Interfaces:** 路由 `/?shelf=<本人 entry UUID>` 是意图而非授权，入口再次校验本人；`/discussion?book=<本站 book UUID>` 只选已有公共书目，不泄漏 shelf entry ID 或微信状态。`BookshelfApp.onStart(item)`/`onDiscuss(item)` 先明确登记公共目录并调用 registerBook，再路由；没有 Key。
 

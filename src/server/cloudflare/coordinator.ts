@@ -1,31 +1,33 @@
-import {reserveJev,runJev,finishJev} from './library/jev';
+import {reserveJev,runJev,finishJev} from './library/jev/jev';
 import {libraryMutate} from './library/service';
-import {feedUrl,fetchFeed} from './library/rss';
-import {RssArchive,type RssArchivePage} from './library/rss-archive';
+import {feedUrl,fetchFeed} from './library/rss/rss';
+import {RssArchive,type RssArchivePage} from './library/rss/rss-archive';
 import type {RssFeed} from '../../lib/library/rss';
-import {summarizeDigestFeed} from './library/rss-feishu-card';
+import {summarizeDigestFeed} from './library/rss/rss-feishu-card';
 import {DurableObject} from 'cloudflare:workers';
 import type {Env} from './env';
 import {SerialQueue} from './queue';
-import {authRuntime,coordinator} from './auth';
+import {authRuntime,coordinator} from './auth/auth';
 import {one,statement} from './db';
-import {registered,mutateReaderFile,readerCleanupStatements} from './reader-file-state';
+import {registered,mutateReaderFile,readerCleanupStatements} from './reader/reader-file-state';
 import {fail,errorResponse,json} from './errors';
 import {assertOrigin,body} from './security';
 import {validateRpc} from './rpc-contracts';
 import type {ApiRequest,RoomEvent} from './protocol';
-import {executeReading} from './reading';
-import {RoomSockets} from './room-sockets';
-import {executeBooks} from './books';
-import {executeShelf} from './shelf';
-import {write} from './reading';
+import {executeReading} from './reading/reading';
+import {RoomSockets} from './rooms/room-sockets';
+import {executeBooks} from './catalog/books';
+import {executeShelf} from './shelf/shelf';
+import {write} from './reading/reading';
 import {rateStatement} from './rate-limits';
-import {handleWereadRequest,handleWereadSyncRequest} from './weread';
-import {reserveChange,releaseChange,revokeVisits} from './account-control';
-import {requireAdmin} from './auth-guard';
-import {deletePublicBook,deleteUserAccount} from './admin-delete';
-import {mutateReaderState} from './reader-state-store';
+import {handleWereadRequest,handleWereadSyncRequest} from './catalog/weread';
+import {reserveChange,releaseChange,revokeVisits} from './auth/account-control';
+import {requireAdmin} from './auth/auth-guard';
+import {deletePublicBook,deleteUserAccount} from './admin/admin-delete';
+import {mutateReaderState} from './reader/reader-state-store';
 import type {ReaderScope,ReaderOperation} from '../../lib/reader/state-types';
+const booksMethods=new Set(['catalog_books','catalog_books_page','add_book','get_book','my_book_shelf','my_reading_history','save_reading_note','delete_reading_note','delete_reading_record','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page','discussion_list','publish_summary','edit_summary','delete_summary']);
+const shelfMethods=new Set(['get_personal_shelf_entry','my_removed_shelf','my_personal_shelf','add_shelf_entry','update_shelf_entry','hide_shelf_entry','delete_shelf_entries','restore_shelf_entry','register_private_shelf_book','prepare_private_epub','register_shelf_book','shelf_reading_context','preview_shelf_import','import_shelf_batch','my_weread_sync_targets']);
 const RSS_CACHE_TTL=10*60_000;
 const RSS_MANUAL_INTERVAL=30_000;
 export class ReadingCoordinator extends DurableObject<Env>{
@@ -86,6 +88,7 @@ export class ReadingCoordinator extends DurableObject<Env>{
   await this.rssClearing;
  }
 
+ // 手动刷新和飞书简报共用同一次抓取，归档保留来源返回的全部文章。
  private async refreshRssFeed(archive:RssArchive,url:string,reserve?:()=>Promise<unknown>){
   if(this.rssClearing)await this.rssClearing;
   if(this.rssRefresh)return this.rssRefresh;
@@ -127,9 +130,7 @@ export class ReadingCoordinator extends DurableObject<Env>{
    const actor=await authRuntime(this.env).resolveActor(request);if(!actor)fail('UNAUTHENTICATED',401);
    const events:RoomEvent[]=[];
    try{
-    const books=new Set(['catalog_books','catalog_books_page','add_book','get_book','my_book_shelf','my_reading_history','save_reading_note','delete_reading_note','delete_reading_record','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page','discussion_list','publish_summary','edit_summary','delete_summary']);
-    const shelf=new Set(['get_personal_shelf_entry','my_removed_shelf','my_personal_shelf','add_shelf_entry','update_shelf_entry','hide_shelf_entry','delete_shelf_entries','restore_shelf_entry','register_private_shelf_book','prepare_private_epub','register_shelf_book','shelf_reading_context','preview_shelf_import','import_shelf_batch','my_weread_sync_targets']);
-    const result=shelf.has(input.method)?await executeShelf(this.env.DB,actor,input,Date.now()):books.has(input.method)?await executeBooks(this.env.DB,actor,input,Date.now()):await executeReading(this.env.DB,actor,input,Date.now(),e=>events.push(...e));
+    const result=shelfMethods.has(input.method)?await executeShelf(this.env.DB,actor,input,Date.now()):booksMethods.has(input.method)?await executeBooks(this.env.DB,actor,input,Date.now()):await executeReading(this.env.DB,actor,input,Date.now(),e=>events.push(...e));
     await this.emitAuthorized(events);return result;
    }catch(error){if(error instanceof Error&&error.message==='VERSION_CONFLICT'&&attempt<2)continue;throw error;}
   }

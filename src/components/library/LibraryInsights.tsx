@@ -3,7 +3,7 @@ import {lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react';
 import {libraryApi} from '@/lib/library/api';
 import type {LibraryOverview,LibraryBook} from '@/lib/library/models';
 import {completionYear,groupBooks,visibleBooks} from '@/lib/library/report';
-import Dialog from '../bookshelf/Dialog';
+import Dialog from '../shared/Dialog';
 import {Cover} from '@/components/bookshelf/BookCard';
 const ReadingWrappedDialog=lazy(()=>import('./ReadingWrappedDialog'));
 import styles from './report.module.css';

@@ -16,7 +16,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Keep text that communicates destructive consequences, privacy or permissions, synchronization/offline state, unsaved changes, recovery, errors or non-obvious constraints (including reading time rules).
 - Prefer direct labels such as “继续阅读”. Make an object or row a semantic link/button when it has one clear action; avoid nested interactive controls and redundant CTAs.
 - Use whitespace and typography before adding bordered rounded cards. Library is flat, rooms atmospheric, reading focused and admin functional.
-- Reuse semantic tokens from src/app/design-tokens.css for UI colors, radii, shadows and type sizes. Do not invent near-duplicate values. Book cover artwork, 3D/amber materials and EPUB paper/content have independent palettes and must retain their visual meaning.
+- Reuse semantic tokens from src/styles/design-tokens.css for UI colors, radii, shadows and type sizes. Do not invent near-duplicate values. Book cover artwork, 3D/amber materials and EPUB paper/content have independent palettes and must retain their visual meaning.
 - Reading navigation may recede only if return, account and session controls remain accessible. Preserve draft/exit guards, timing rules and fullscreen/touch behavior.
 - Review every new visible sentence: if removing it does not reduce comprehension, safety or recoverability, remove it.
 

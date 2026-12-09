@@ -22,11 +22,11 @@ export type OrganizerPreviewInput = {
 };
 export type OrganizerProposal = {
  token: string; pilotToken?: string;
- current: {intro: string | null; category: string | null; tags: string[]};
+ current: {intro: string | null; introSource?: 'epub'; category: string | null; tags: string[]};
  intro: string | null; category: OrganizerTerm | null; tags: OrganizerTerm[];
  status: 'matched' | 'needs_review'; reason: string | null; introReason: string | null;
  classificationReason: string | null;
- edition: OrganizerEdition | null; candidates: OrganizerEdition[];
+ edition: OrganizerEdition | null; candidates: (OrganizerEdition & {canConfirm?: boolean})[];
  facts: OrganizerFact[]; sources: OrganizerSource[];
 };
 export type OrganizerAcceptance = Record<OrganizerField,'skipped'|'conflict'|'saved'> & {auditId?: string};

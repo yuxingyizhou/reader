@@ -4,7 +4,7 @@ import {useState} from 'react';
 import {libraryApi} from '@/lib/library/api';
 import {libraryAvatar,LIBRARY_AVATAR_SIZE} from '@/lib/library/avatar';
 import type {LibraryProfile} from '@/lib/library/models';
-import Dialog from '../bookshelf/Dialog';
+import Dialog from '../shared/Dialog';
 import styles from './exhibit.module.css';
 
 async function prepareAvatar(file:File):Promise<string>{

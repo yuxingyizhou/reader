@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {listUploads,deleteUpload,sharedError} from '@/lib/reader/shared-api';
 import {subscribeIdentityInvalidation} from '@/lib/auth-client';
 import type {SharedUpload,UploadPage} from '@/lib/reader/shared-types';
-import Dialog from '../bookshelf/Dialog';
+import Dialog from '../shared/Dialog';
 
 export default function SharedUploads({bookId,preferredHash,revision=0,onOpen,onChanged,management=false}:{bookId?:string;preferredHash?:string;revision?:number;onOpen?:(upload:SharedUpload)=>void;onChanged?:()=>void;management?:boolean}){
  const [data,setData]=useState<UploadPage|null>(null),[page,setPage]=useState(1),[version,setVersion]=useState(0),[loading,setLoading]=useState(true),[error,setError]=useState(''),[removing,setRemoving]=useState<SharedUpload|null>(null),[confirmation,setConfirmation]=useState(''),[deleting,setDeleting]=useState(false);

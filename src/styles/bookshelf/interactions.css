@@ -1,0 +1,20 @@
+.book-cover-stage{position:relative;perspective:900px;isolation:isolate}
+.book-cover-stage .book-cover,.shelf-book:hover .book-cover{transform:rotateY(var(--cover-ry,0deg)) rotateX(var(--cover-rx,0deg)) translateY(var(--cover-lift,0px));transform-style:preserve-3d;transition:transform .5s cubic-bezier(.34,1.4,.64,1),box-shadow .4s ease}
+.book-cover-stage .book-cover::before{content:'';position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(90deg,#00000028 0%,#ffffff35 2.5%,#ffffff00 5%,#00000010 7%,transparent 9%),linear-gradient(115deg,#ffffff00 0%,#ffffff00 max(0%,calc(var(--cover-sheen,45%) - 18%)),#ffffff40 var(--cover-sheen,45%),#ffffff00 calc(var(--cover-sheen,45%) + 18%),#ffffff00 100%);mix-blend-mode:soft-light;opacity:.65;transition:opacity .4s ease}
+.book-reading-badge{position:absolute;top:8px;left:8px;z-index:3;display:inline-flex;align-items:center;gap:4px;height:23px;padding:0 7px;border:1px solid #dfdec1;border-radius:5px;background:linear-gradient(135deg,#fffbedf5,#e9eddbf5);box-shadow:0 2px 6px #182c2622,inset 0 1px 0 #ffffffb3;color:#526448;font:500 10px/1 var(--sans),sans-serif;letter-spacing:.6px;white-space:nowrap;pointer-events:none}
+.book-reading-badge svg{flex-shrink:0;color:#8a8857}
+.text-cover:has(~.book-reading-badge){padding-top:40px}
+.shelf-book-select{left:auto;right:9px}
+@media(max-width:800px){.shelf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.shelf-grid{grid-template-columns:minmax(0,1fr)}}
+@media(hover:hover) and (pointer:fine){
+ .book-cover-stage:hover{--cover-lift:-4px}
+ .book-cover-stage:hover .book-cover{box-shadow:0 1px 2px #00000020,6px 18px 26px -10px #3447344d,0 28px 42px -22px #21312459}
+ .book-cover-stage:hover .book-cover::before{opacity:1}
+}
+@media(prefers-reduced-motion:reduce){
+ .book-cover-stage .book-cover,.shelf-book:hover .book-cover{transition:none}
+ .book-cover-stage .book-cover::before{transition:none}
+}
+.book-cover-image{position:absolute;inset:0;opacity:0}
+.book-cover-image[data-loaded=true]{opacity:1}

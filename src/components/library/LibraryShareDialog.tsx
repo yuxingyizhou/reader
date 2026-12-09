@@ -4,7 +4,7 @@ import {useEffect,useState} from 'react';
 import {ExternalLink,Link2} from 'lucide-react';
 import {libraryApi} from '@/lib/library/api';
 import type {LibraryExhibition,LibraryPublication,PublicationScope} from '@/lib/library/models';
-import Dialog from '../bookshelf/Dialog';
+import Dialog from '../shared/Dialog';
 import LibraryExhibitionEditor from './LibraryExhibitionEditor';
 import styles from './share.module.css';
 

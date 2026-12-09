@@ -5,7 +5,7 @@ import {shelfApi,shelfError} from '@/lib/bookshelf/api';
 import type {WereadTarget,WereadSyncPreview} from '@/lib/weread/types';
 import {planWereadBatches} from '@/lib/weread/client';
 import {duration} from '@/lib/format';
-import Dialog from './Dialog';
+import Dialog from '../shared/Dialog';
 import {statusLabel} from './BookCard';
 function syncError(e:unknown){const s=String(e);if(s.includes('SYNC_PREVIEW_EXPIRED'))return '预览已过期，请重新输入 Key 获取最新数据。';if(s.includes('SYNC_PREVIEW_CHANGED'))return '书架在预览后发生了变化，请重新预览。';if(s.includes('SYNC_PREVIEW_INVALID')||s.includes('UNAUTHENTICATED'))return '登录已变化，请关闭后重新打开同步。';if(s.includes('KEY_REJECTED'))return '个人 Key 已失效或没有访问权限，请在微信读书检查。';if(s.includes('UPGRADE_REQUIRED'))return '微信接口版本已更新，请联系管理员。';if(s.includes('TOO_MANY_EDITIONS'))return '同一本书选择了超过 20 个微信版本，请减少版本数量后预览。';if(s.includes('UPSTREAM'))return '微信读书请求暂未成功，请稍后重试。';return shelfError(e);}
 export default function WereadSyncDialog({userId,onClose,onSynced}:{userId:string;onClose:()=>void;onSynced:()=>void}){

@@ -14,9 +14,9 @@ import {textLength} from '@/lib/writing';
 import type {Book} from '@/lib/types';
 import RoomBookReader from './RoomBookReader';
 import ReadingStart from './ReadingStart';
-import ApplicationNav from '../ApplicationNav';
-import AccountDialog from '../AccountDialog';
-import Dialog from '../bookshelf/Dialog';
+import ApplicationNav from '../shared/ApplicationNav';
+import AccountDialog from '../account/AccountDialog';
+import Dialog from '../shared/Dialog';
 type Intent={book:string;hash?:string;upload?:string;chooseVersions?:boolean};
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export default function DirectReader(){

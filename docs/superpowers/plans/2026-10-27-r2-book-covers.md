@@ -20,7 +20,7 @@ Reuse READER_FILES, covers/ prefix, private access; no public bucket. Preserve r
 - List/search pagination and busy/errors must survive navigation, logout and viewport changes.
 
 ### Task 1: Storage and guarded downloads
-Files: cloudflare/migrations/0013_book_covers.sql, src/server/cloudflare/book-covers/{download,store}.ts, tests/cloudflare/book-covers.test.ts.
+Files: cloudflare/migrations/0013_book_covers.sql, src/server/cloudflare/book-covers/{download,store}.ts, tests/integration/cloudflare/book-covers.test.ts.
 - [x] Write failing tests for allowlist/size/magic, storage reuse, source changes, delete races and cleanup.
 - [x] Add per-entry registry, queue/cleanup triggers and bounded state transitions. fetchCover(source) validates every redirect and bytes; saveCover(env,id) leases a generation, conditionally publishes and cleans losers.
 - [x] Verify unit/Miniflare tests.

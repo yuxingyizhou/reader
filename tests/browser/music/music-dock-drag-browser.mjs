@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {expect} from '@playwright/test';
+import {readerBrowser} from '../../helpers/reader-browser.mjs';
+const f=await readerBrowser(`<html><head>${['globals','design-tokens','music','music-panel'].map(name=>'<link rel="stylesheet" href="/src/styles/'+name+'.css"/>').join('')}<link rel="stylesheet" href="/src/styles/ui-usability.css"/></head><body><div id="root"></div><script type="module">import React from 'react';import{createRoot}from'react-dom/client';import MusicProvider from '/src/components/music/MusicProvider.tsx';createRoot(document.querySelector('#root')).render(React.createElement(MusicProvider,null));</script></body></html>`);
+try{
+ await f.page.route('**/api/**',route=>route.fulfill({json:{enabled:false,connected:false,requiresLogin:true}}));await f.page.reload();
+ const dock=f.page.getByRole('complementary',{name:'音乐播放器'}),handle=dock.getByRole('button',{name:'移动音乐播放器',exact:true});await handle.waitFor({timeout:4000});const start=await dock.boundingBox(),grip=await handle.boundingBox();
+ await f.page.mouse.move(grip.x+22,grip.y+22);await f.page.mouse.down();await f.page.mouse.move(300,200,{steps:8});await f.page.mouse.up();const moved=await dock.boundingBox();assert.ok(moved.x<start.x-100&&moved.y<start.y-100);assert.equal(await f.page.getByRole('dialog').count(),0,'Dragging cannot open music panel');
+ await f.page.reload();await handle.waitFor();await expect.poll(async()=>Math.abs((await dock.boundingBox()).x-moved.x)).toBeLessThan(3);
+ await handle.focus();const before=await dock.boundingBox();await handle.press('ArrowLeft');assert.ok((await dock.boundingBox()).x<before.x);
+ await f.page.setViewportSize({width:800,height:1120});await expect.poll(async()=>{const r=await dock.boundingBox();return r.x>=0&&r.x+r.width<=800&&r.y>=0&&r.y+r.height<=1120;}).toBe(true);
+ await dock.getByRole('button',{name:'恢复音乐浮窗默认位置',exact:true}).click();await expect(dock.getByRole('button',{name:'恢复音乐浮窗默认位置',exact:true})).toHaveCount(0);
+ const cdp=await f.page.context().newCDPSession(f.page);await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true});const t=await handle.boundingBox(),touchBefore=await dock.boundingBox();await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:t.x+22,y:t.y+22}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:260,y:200}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await expect.poll(async()=>(await dock.boundingBox()).y).toBeLessThan(touchBefore.y-100);await handle.press('Home');await dock.getByRole('button',{name:'打开音乐面板',exact:true}).click();await f.page.getByRole('dialog').waitFor();console.log('PASS drag without music click, saved placement, keyboard move, rotation bounds, reset and music open.');
+}finally{await f.close();}

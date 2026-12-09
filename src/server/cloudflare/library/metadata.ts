@@ -1,7 +1,7 @@
-import type {LibraryDetails,LibraryDetailsPatch} from '../../../lib/library/models';
+import type {LibraryDetails} from '../../../lib/library/models';
 import type {Actor} from '../protocol';
 import {one,statement} from '../db';
-import {ownEntry} from '../shelf-store';
+import {ownEntry} from '../shelf/shelf-store';
 import {record,keys,integer,date,text,tags,revision} from './validation';
 export const emptyDetails:LibraryDetails={rating:null,pages:null,publicationYear:null,completedDate:null,startedDate:null,category:null,tags:[],revision:0,updatedAt:null};
 export function detailsRow(r:Record<string,unknown>|null):LibraryDetails{return r?{rating:r.rating as number|null,pages:r.pages as number|null,publicationYear:r.publication_year as number|null,completedDate:r.completed_date as string|null,startedDate:r.started_date as string|null,category:r.category as string|null,tags:JSON.parse(String(r.tags_json)),revision:Number(r.revision),updatedAt:Number(r.updated_at)}:{...emptyDetails,tags:[]};}

@@ -57,12 +57,12 @@ Actor只由AuthRuntime验证cookie生成，内部DO RPC不会暴露HTTP路由；
 
 ## Task 1：D1事务基础、协议与真实Worker测试架
 
-**Files:** Create `src/server/cloudflare/{env,protocol,rpc-contracts,errors,db,queue,auth-options,coordinator}.ts`、`cloudflare/migrations/{0001_auth,0002_core}.sql`、`tests/cloudflare/{harness,worker,db.test}.ts`、`scripts/{build-worker-tests,generate-auth-schema}.mjs`；Modify `package.json`、lock、tsconfig、vitest。
+**Files:** Create `src/server/cloudflare/{env,protocol,rpc-contracts,errors,db,queue,auth-options,coordinator}.ts`、`cloudflare/migrations/{0001_auth,0002_core}.sql`、`tests/integration/cloudflare/{harness,worker,db.test}.ts`、`scripts/{build-worker-tests,generate-auth-schema}.mjs`；Modify `package.json`、lock、tsconfig、vitest。
 
 **Interfaces:** `read<T>(db:D1Database,statement:Statement):Promise<T[]>`；`commit<T>(db:D1Database,mutation:Mutation<T>):Promise<T>`；`enqueue<T>(work:()=>Promise<T>):Promise<T>`；Coordinator内部 `reserveAccountChange(request:Request):Promise<{userId:string;nonce:string;expiresAt:number}>` / `finishAccountChange(userId:string,nonce:string):Promise<void>` / `verifyAccountChange(userId:string,nonce:string):Promise<boolean>` 由Task2认证验证接入，Task3加入join检查。测试 `createHarness():Promise<{fetch:typeof fetch;db:D1Database;dispose:()=>Promise<void>}>`，只测试进程取得DB，生产无注入时间 / 执行SQL端点。
 
 - [ ] 写 `db.test.ts`：迁移重放不重复默认十席房；bind参数与SQL注入；同人同席唯一；batch第二语句失败全部回滚；两个同version并发仅一个成功、另一个零副作用；await悬挂时后续写不能插队，队列上限64返回BUSY。
-- [ ] 跑 `npm test -- tests/cloudflare/db.test.ts`，确认缺新模块 / migration 的RED；然后安装Tech Stack中所需精确依赖。提取auth-options（D1/匿名/admin/UUID配置）供固定auth1.7.7生成0001，Task2复用同份配置，不手工猜schema。
+- [ ] 跑 `npm test -- tests/integration/cloudflare/db.test.ts`，确认缺新模块 / migration 的RED；然后安装Tech Stack中所需精确依赖。提取auth-options（D1/匿名/admin/UUID配置）供固定auth1.7.7生成0001，Task2复用同份配置，不手工猜schema。
 - [ ] 创建SQLite表：UTC毫秒INTEGER、秒计数允许毫秒精度、不以本地日期字符串作时钟。guard表 + BEFORE INSERT触发器 `RAISE(ABORT,'VERSION_CONFLICT')`，batch先guard后所有变更，末尾增加版本并移除guard；scope版本存D1，不是内存。绑定参数统一、SQL错误映射领域码，限制语句数和payload。
 - [ ] 实现真实Miniflare harness：esbuild构建测试Worker，配套兼容日期2026-09-29及nodejs_compat，阶段一只绑定已有Coordinator、D1和临时测试secret，执行0001/0002。Task2加入AuthRuntime，后续迁移存在时再纳入。不得偷用父node_modules；await dispose清理owned进程，不导入生产env/Resend/微信Key。
 - [ ] 同时跑db测试与typecheck，检查D1 meta能统计rows_read/rows_written；保存检查点及迁移结构，Task2只核对生成schema是否覆盖实际认证配置。
@@ -77,7 +77,7 @@ expect(await countSegments(db)).toBe(1); // 整批回滚
 
 ## Task 2：标准认证、管理员API与一次性建号
 
-**Files:** Create `src/server/cloudflare/{auth,auth-runtime,auth-guard,auth-rate,admin,mail}.ts`、`scripts/bootstrap-admin.mjs`、`tests/cloudflare/auth.test.ts`、`tests/admin-bootstrap.test.ts`；Modify harness、auth-options、0001生成结果与Coordinator内部会话验证。
+**Files:** Create `src/server/cloudflare/{auth,auth-runtime,auth-guard,auth-rate,admin,mail}.ts`、`scripts/cloudflare/bootstrap-admin.mjs`、`tests/integration/cloudflare/auth.test.ts`、`tests/unit/admin-bootstrap.test.ts`；Modify harness、auth-options、0001生成结果与Coordinator内部会话验证。
 
 **Interfaces:** `createAuth(env:Env):ReturnType<typeof betterAuth>`；`AuthRuntime.fetch(request:Request):Promise<Response>`；内部 `resolveActor(request:Request):Promise<Actor|null>`、`session(request:Request):Promise<SessionView>`、`adminAction(request:Request):Promise<Response>`；`assertNoActiveVisit(db,actor):Promise<void>`；`sendAccountEmail(env,mail:{to:string;subject:string;html:string}):Promise<void>`。
 
@@ -91,7 +91,7 @@ expect(await countSegments(db)).toBe(1); // 整批回滚
 
 ## Task 3：房间、确认计时、恢复与原子收据
 
-**Files:** Create `src/server/cloudflare/{reading,rooms,clock,ledger,receipts,rate-limits}.ts`、`tests/cloudflare/reading.test.ts`、`tests/cloudflare/ledger.test.ts`；ModifyCoordinator、core迁移 / RpcContracts。
+**Files:** Create `src/server/cloudflare/{reading,rooms,clock,ledger,receipts,rate-limits}.ts`、`tests/integration/cloudflare/reading.test.ts`、`tests/integration/cloudflare/ledger.test.ts`；ModifyCoordinator、core迁移 / RpcContracts。
 
 **Interfaces:** `ReadingCoordinator.execute(request:Request,input:ApiRequest):Promise<unknown>`；内部 `reserveAccountChange(request:Request):Promise<{userId:string;nonce:string;expiresAt:number}>` / `finishAccountChange(userId:string,nonce:string):Promise<void>` 供Task2，不能映射外部HTTP。`executeReading(db,actor,input,nowMs:number):Promise<Mutation<Snapshot>|Snapshot>`、`bootstrapProfile(db,actor,nowMs):Promise<Bootstrap>`、`splitShanghai(startMs:number,endMs:number):{day:string;seconds:number}[]`；now仅服务端内部Date.now，不来自HTTP。
 
@@ -112,7 +112,7 @@ expect(await activeVisits(actor)).toHaveLength(1);
 
 ## Task 4：Hibernation实时订阅与撤销权限
 
-**Files:** Create `src/server/cloudflare/{room-sockets,room-permissions}.ts`、`src/lib/realtime.ts`、`tests/cloudflare/realtime.test.ts`；ModifyCoordinator/AuthRuntime内部通知。
+**Files:** Create `src/server/cloudflare/{room-sockets,room-permissions}.ts`、`src/lib/realtime.ts`、`tests/integration/cloudflare/realtime.test.ts`；ModifyCoordinator/AuthRuntime内部通知。
 
 **Interfaces:** `acceptRoomSocket(request:Request,roomId:string):Promise<Response>`；`emitAuthorized(events:RoomEvent[]):Promise<void>`；`closeSessions(sessionIds:string[]):Promise<void>`；客户端 `roomChannel(roomId,onChange,onPageTurn,onStatus):{close:()=>void}` 保留hook需要的状态名SUBSCRIBED/CHANNEL_ERROR/CLOSED。
 
@@ -124,7 +124,7 @@ expect(await activeVisits(actor)).toHaveLength(1);
 
 ## Task 5：公共书籍、私人一句话与匿名讨论
 
-**Files:** Create `cloudflare/migrations/0003_books.sql`、`src/server/cloudflare/{books,journal,discussion}.ts`、`tests/cloudflare/books.test.ts`、`tests/cloudflare/discussion.test.ts`；Modifyledger/协议。
+**Files:** Create `cloudflare/migrations/0003_books.sql`、`src/server/cloudflare/{books,journal,discussion}.ts`、`tests/integration/cloudflare/books.test.ts`、`tests/integration/cloudflare/discussion.test.ts`；Modifyledger/协议。
 
 **Interfaces:** `executeBooks(db,actor,input,nowMs):Promise<unknown|Mutation<unknown>>` 对应当前booksApi名称；`get_book({p_book_id:string}):Promise<Book|null>`；`finish_book_session` 返回Snapshot并可附50字body，调用Task3同一事务；分页返回现有JournalPage / Discussion。
 
@@ -136,7 +136,7 @@ expect(await activeVisits(actor)).toHaveLength(1);
 
 ## Task 6：私人书架、来源匹配与D1导入批次
 
-**Files:** Create `cloudflare/migrations/0004_shelf.sql`、`src/server/cloudflare/{shelf,shelf-import,import-limits}.ts`、`tests/cloudflare/shelf.test.ts`；Modify `src/lib/bookshelf/{import-runner,types}.ts`、原import测试。
+**Files:** Create `cloudflare/migrations/0004_shelf.sql`、`src/server/cloudflare/{shelf,shelf-import,import-limits}.ts`、`tests/integration/cloudflare/shelf.test.ts`；Modify `src/lib/bookshelf/{import-runner,types}.ts`、原import测试。
 
 **Interfaces:** `executeShelf(db,actor,input,nowMs):Promise<unknown|Mutation<unknown>>` 对应现有shelfApi；`planImportBatch(rows:ImportBatchRow[]):{count:number;queryCount:number;maxBindings:number;bytes:number}`；runner沿用PendingImport但按新预算预先决定rows/id，`getLimits()->{maxRows:50,maxBytes:500000,maxStatements:35,maxBindings:100}`。
 
@@ -148,7 +148,7 @@ expect(await activeVisits(actor)).toHaveLength(1);
 
 ## Task 7：微信一次性预览适配新会话
 
-**Files:** Create `src/server/cloudflare/weread.ts`、`tests/cloudflare/weread.test.ts`；Modify `src/lib/weread/{preview-handler,config}.ts` 和原weread测试；保留client官方网关算法。
+**Files:** Create `src/server/cloudflare/catalog/weread.ts`、`tests/integration/cloudflare/weread.test.ts`；Modify `src/lib/weread/{preview-handler,config}.ts` 和原weread测试；保留client官方网关算法。
 
 **Interfaces:** `handleWereadPreview(request,deps:{enabled:boolean;resolveActor:(request)=>Promise<Actor|null>;allowPreview:(actor)=>Promise<void>;load:typeof loadWereadPreview}):Promise<Response>`；auth来自cookie，取消Bearer识别，Origin守卫由同源dispatcher调用；GETconfig仍公开bool。
 
@@ -159,7 +159,7 @@ expect(await activeVisits(actor)).toHaveLength(1);
 
 ## Task 8：前端同源接口、账号界面与十账号管理
 
-**Files:** Create `src/lib/{api,auth-client}.ts`、`src/components/AdminUsers.tsx`、`src/app/admin/users/page.tsx`、`src/app/auth/callback/page.tsx`、`tests/cloudflare-client.test.ts`、`tests/cloudflare-account-browser.mjs`；Modify `books.ts`、`bookshelf/api.ts`、`use-reading.ts`、ReadingApp/AccountDialog/DiscussionApp/BookshelfApp/ImportDialog、原browser脚本；Remove旧 `src/lib/supabase.ts`。
+**Files:** Create `src/lib/{api,auth-client}.ts`、`src/components/admin/AdminUsers.tsx`、`src/app/admin/users/page.tsx`、`src/app/auth/callback/page.tsx`、`tests/unit/cloudflare-client.test.ts`、`tests/browser/cloudflare/cloudflare-account-browser.mjs`；Modify `books.ts`、`bookshelf/api.ts`、`use-reading.ts`、ReadingApp/AccountDialog/DiscussionApp/BookshelfApp/ImportDialog、原browser脚本；Remove旧 `src/lib/supabase.ts`。
 
 **Interfaces:** `rpc<T>(method:RpcName,args?:Record<string,unknown>):Promise<T>`；`initialize():Promise<Bootstrap>`；`getSession():Promise<SessionView>`、`signIn(email,password):Promise<void>`、`signOut():Promise<void>`、`changePassword(old,new):Promise<void>`、`subscribeIdentity(listener:(session)=>void):()=>void`、`resetIdentity():void`；configured改为服务端health/config状态，不依赖NEXT_PUBLIC_SUPABASE。
 
@@ -172,7 +172,7 @@ expect(await activeVisits(actor)).toHaveLength(1);
 
 ## Task 9：静态导出、Worker入口与切换配置
 
-**Files:** Create `src/server/cloudflare/{worker,router,security,health}.ts`、`public/_headers`、`scripts/{verify-cloudflare-config,build-cloudflare}.mjs`、`tests/cloudflare/router.test.ts`、`docs/cloudflare-rebuild.md`；Modify next.config/package/.env.example/.dev.vars.example/.gitignore/wrangler/README/docs；Remove `open-next.config.ts`、旧src/app/api四个RouteHandler和auth/callback/route.ts；取消Supabase/OpenNext依赖。
+**Files:** Create `src/server/cloudflare/{worker,router,security,health}.ts`、`public/_headers`、`scripts/{verify-cloudflare-config,build-cloudflare}.mjs`、`tests/integration/cloudflare/router.test.ts`、`docs/operations/cloudflare-rebuild.md`；Modify next.config/package/.env.example/.dev.vars.example/.gitignore/wrangler/README/docs；Remove `open-next.config.ts`、旧src/app/api四个RouteHandler和auth/callback/route.ts；取消Supabase/OpenNext依赖。
 
 **Interfaces:** Worker `fetch(request,env,ctx):Promise<Response>` +导出两个DO类；配置绑定DB/AUTH_RUNTIME/READING_COORDINATOR；`verifyConfig(config,{remote:boolean}):void` 在remote拒绝空ID或local占位、错误dbname/APP_ORIGIN。平台AUTH_SECRET不写wrangler文件，remote通过secret list核对名称、上线readyz核对有效配置；无法读secret时提示管理员步骤，不能要求把正式secret复制到本地才允许部署。
 
@@ -185,7 +185,7 @@ expect(await activeVisits(actor)).toHaveLength(1);
 
 ## Task 10：真实集成、免费预算、独立审查与仓库交付
 
-**Files:** Create `tests/cloudflare-live-browser.mjs`、`scripts/cloudflare-load-test.mjs`、`scripts/cloudflare-backup.mjs`、`scripts/upload-reader.mjs`；Modify docs/verification、cloudflare-rebuild、README、planning；旧测试/负载/备份脚本标注Supabase历史。
+**Files:** Create `tests/browser/cloudflare/cloudflare-live-browser.mjs`、`scripts/testing/cloudflare-load-test.mjs`、`scripts/cloudflare/cloudflare-backup.mjs`、`scripts/legacy/upload-reader.mjs`；Modify docs/verification、cloudflare-rebuild、README、planning；旧测试/负载/备份脚本标注Supabase历史。
 
 **Interfaces:** 负载脚本参数BASE_URL、LOAD_TEST_ISOLATED_PROJECT=yes、LOAD_TEST_SECONDS默认120/长测7200，只隔离环境；backup默认D1导出到ignored backups，记录schema/时间不含secret。上传脚本显式branch/expectedHead允许新branch，tree校验含cloudflare目录与已授权删除的旧运行文件。
 

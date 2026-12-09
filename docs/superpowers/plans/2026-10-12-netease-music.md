@@ -36,35 +36,35 @@
 - `src/server/cloudflare/music/router.ts`：站内认证、Origin、参数与限流；不加入阅读串行队列。
 - `src/lib/music/api.ts`：客户端同源接口，不能传 cookie/uid/任意 endpoint。
 - `src/components/music/MusicProvider.tsx`：唯一 audio、队列与身份生命周期。
-- `src/components/music/{MusicDock,MusicPanel,NeteaseLogin,PlaylistView,SearchView}.tsx`：分工清楚的播放器界面；`src/app/music.css` 为样式。
+- `src/components/music/{MusicDock,MusicPanel,NeteaseLogin,PlaylistView,SearchView}.tsx`：分工清楚的播放器界面；`src/styles/music.css` 为样式。
 - 现有 `src/app/layout.tsx`、导航页面组件和声音模块集成；`Env`、配置样例、部署说明随接口任务更新。
 
 ### Task 1：上游适配与信息过滤
 
-**Files:** 新增 `src/lib/music/types.ts`、`src/server/cloudflare/music/upstream.ts`、`tests/cloudflare/music-upstream.test.ts`；修改 `src/server/cloudflare/env.ts`。
+**Files:** 新增 `src/lib/music/types.ts`、`src/server/cloudflare/music/upstream.ts`、`tests/integration/cloudflare/music-upstream.test.ts`；修改 `src/server/cloudflare/env.ts`。
 
 **Interfaces:** `netease(env:Env,action:NeteaseAction,params:Record<string,string|number>,cookie?:string):Promise<unknown>` 是唯一上游请求入口；`toTrack(raw:unknown):MusicTrack|null`、`toPlaylist(raw:unknown):MusicPlaylist|null` 和 `toPlayback(raw:unknown):Playback` 提供精简数据。
 
 - [ ] 写红测：搜索和播放映射正确；原始 cookie/profile 字段被丢弃；拒绝非白名单路径、任意代理参数、非 HTTPS/未知媒体主机、重定向、超时和大响应。
-- [ ] 运行 `npm test -- tests/cloudflare/music-upstream.test.ts --pool=forks`，确认在缺适配实现时失败。
+- [ ] 运行 `npm test -- tests/integration/cloudflare/music-upstream.test.ts --pool=forks`，确认在缺适配实现时失败。
 - [ ] 实现明确动作映射；POST 体传 Cookie，8 秒超时，最大响应 2 MiB，搜索最多 30 项、歌单歌曲每页最多 50 项；`song/url/v1` 固定 standard 音质且不给 unblock 参数。
 - [ ] 运行同一测试至通过；匿名只读核验 `/cloudsearch`、`/search` 与可能的 `/api/` 前缀，记录实际可用上游地址。已知 404 未解决时保留配置接口、清楚报告问题，不把不通的路径写成已验证。
 
 ### Task 2：安全扫码与连接存储
 
-**Files:** 新增 `cloudflare/migrations/0008_music.sql`、`src/server/cloudflare/music/vault.ts`、`tests/cloudflare/music-vault.test.ts`；修改 `src/server/cloudflare/env.ts`、`.dev.vars.example`、`.env.example`。
+**Files:** 新增 `cloudflare/migrations/0008_music.sql`、`src/server/cloudflare/music/vault.ts`、`tests/integration/cloudflare/music-vault.test.ts`；修改 `src/server/cloudflare/env.ts`、`.dev.vars.example`、`.env.example`。
 
 **Interfaces:** `sealMusic(key:string,userId:string,purpose:string,value:unknown):Promise<string>` / `openMusic<T>(...):Promise<T>`；`createChallenge(env:Env,actor:Actor,upstreamKey:string,image:string,now:number):Promise<QrChallenge>`；`claimPoll(db:D1Database,actor:Actor,id:string,now:number):Promise<string>`；`saveConnection(env:Env,actor:Actor,id:string,cookie:string,neteaseUid:string,now:number):Promise<boolean>`；`disconnectMusic(db:D1Database,userId:string):Promise<void>`。
 
 - [ ] 写红测：数据库不可搜索到明文 Cookie/uid；改 userId 或用途不能解密；别的账号/会话不能轮询；超时、旧挑战、并发轮询、断开后迟到成功、注销后迟到成功不可写入。
-- [ ] 运行 `npm test -- tests/cloudflare/music-vault.test.ts --pool=forks`，确认失败。
+- [ ] 运行 `npm test -- tests/integration/cloudflare/music-vault.test.ts --pool=forks`，确认失败。
 - [ ] 新建连接表（本站 user_id 主键、密文、更新时间）和挑战表（随机 id、本站 user_id/session_id、加密 unikey、期限、最近轮询）；挑战 5 分钟有效，轮询间隔至少 2 秒。新挑战使旧挑战失效。
 - [ ] 使用独立 Secret `MUSIC_CREDENTIAL_KEY` 和随机 12 字节 IV 的 AES-GCM；AAD 绑定 userId/用途。凭证写入用 SQL 条件检查挑战仍有效、发起 session 仍存在且未过期，和取消操作在 D1 batch 中完成；不能只依赖请求开始时检查。
 - [ ] 同一测试通过；新增迁移可重放；文档写明密钥更换后需重新扫码。
 
 ### Task 3：同源音乐接口与权限
 
-**Files:** 新增 `src/server/cloudflare/music/router.ts`、`src/lib/music/api.ts`、`tests/cloudflare/music-routes.test.ts`；修改 `src/server/cloudflare/router.ts`、`tests/cloudflare/harness.ts`、`wrangler.jsonc` 和本地配置样例。
+**Files:** 新增 `src/server/cloudflare/music/router.ts`、`src/lib/music/api.ts`、`tests/integration/cloudflare/music-routes.test.ts`；修改 `src/server/cloudflare/router.ts`、`tests/integration/cloudflare/harness.ts`、`wrangler.jsonc` 和本地配置样例。
 
 **Interfaces:** `routeMusic(request:Request,env:Env):Promise<Response>`；客户端 `musicApi.connection()`, `.createQr()`, `.checkQr(id)`, `.disconnect()`, `.search(q,page)`, `.playlists(page)`, `.tracks(id,page)`, `.details(ids)`, `.playback(id)`；响应采用现有固定 error 格式。
 
@@ -75,7 +75,7 @@
 
 ### Task 4：播放器状态与扫码面板
 
-**Files:** 新增上述音乐组件、`src/app/music.css`、`tests/music-player.test.ts`、`tests/music-browser.mjs`；修改根布局。
+**Files:** 新增上述音乐组件、`src/styles/music.css`、`tests/unit/music-player.test.ts`、`tests/browser/music/music-browser.mjs`；修改根布局。
 
 **Interfaces:** Context 暴露 `connection,queue,currentTrack,playing,volume,currentTime,duration,mode,error` 与 `play(track,queue)`, `pause()`, `next()`, `previous()`, `seek(seconds)`, `setVolume(n)`, `setMode(mode)`, `clear()`。UI 不维护第二份 audio，不读取凭证。
 
@@ -86,7 +86,7 @@
 
 ### Task 5：跨页连续播放与声音协调
 
-**Files:** 修改 `ReadingApp.tsx`、`BookshelfApp.tsx`、`DiscussionApp.tsx`、`JournalPanel.tsx`、现有跳转组件及 `src/lib/audio.ts`；新增小型 `src/lib/music/audio-focus.ts`；扩展 `tests/music-browser.mjs`、`tests/reading-home-browser.mjs`。
+**Files:** 修改 `ReadingApp.tsx`、`BookshelfApp.tsx`、`DiscussionApp.tsx`、`JournalPanel.tsx`、现有跳转组件及 `src/lib/audio.ts`；新增小型 `src/lib/music/audio-focus.ts`；扩展 `tests/browser/music/music-browser.mjs`、`tests/browser/rooms/reading-home-browser.mjs`。
 
 **Interfaces:** `requestAudioFocus(source:'music'|'ambient'|'mute'):void` / `subscribeAudioFocus(listener):()=>void`。站内路由使用 `next/link` 或 `useRouter().push`；阅读结束后的目标路径继续通过原有确认流程保存。
 
@@ -97,7 +97,7 @@
 
 ### Task 6：配置、真实联调、审查和发布
 
-**Files:** 新增 `docs/netease-music.md`；修改 README 和验证记录；测试与必要修复归相应模块。
+**Files:** 新增 `docs/features/netease-music.md`；修改 README 和验证记录；测试与必要修复归相应模块。
 
 - [ ] 文档给出上游路径检查、禁止共享个人默认 Cookie、Secret 生成和 Cloudflare 填写方法、可选私有上游配置、二维码操作和断开/密钥更换行为。密钥不要求用户贴到聊天。
 - [ ] `npm run typecheck`、全量 `npm test -- --pool=forks --reporter=dot`、`npm run build:cloudflare`；隔离真实 Worker 音乐/身份/导航浏览器回归通过。

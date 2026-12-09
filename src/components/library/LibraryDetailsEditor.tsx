@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {libraryApi} from '@/lib/library/api';
 import type {LibraryDetails} from '@/lib/library/models';
 import {editableDetailsPatch} from '@/lib/library/detail-patch';
-export default function LibraryDetailsEditor({entryId,title,onChanged}:{entryId:string;title:string;onChanged:()=>void}){
+export default function LibraryDetailsEditor({entryId,onChanged}:{entryId:string;onChanged:()=>void}){
  const [draft,setDraft]=useState<LibraryDetails|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[saved,setSaved]=useState(false),[tagsText,setTagsText]=useState(''),[retry,setRetry]=useState(0);const live=useRef(true);
  useEffect(()=>{live.current=true;void libraryApi.details(entryId).then(v=>{if(live.current){setDraft(v);setTagsText(v.tags.join(', '));}}).catch(()=>{if(live.current)setError('阅读资料加载失败，请重试。');});return()=>{live.current=false;};},[entryId,retry]);
  if(!draft)return <p role="status">{error||'正在加载阅读资料…'}{error&&<button onClick={()=>{setError('');setRetry(v=>v+1);}}>重试</button>}</p>;

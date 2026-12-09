@@ -1,0 +1,21 @@
+import {startLocalCloudflare} from '../../helpers/cloudflare-local.mjs';
+import {spawnSync} from 'node:child_process';
+import {readdir,readFile,mkdir,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import assert from 'node:assert/strict';
+const server=await startLocalCloudflare();
+const run=args=>{const r=spawnSync(process.execPath,args,{encoding:'utf8'});if(r.status)throw Error(r.stderr||r.stdout);return r.stdout;};
+try{
+ const bootstrap=await fetch(server.base+'/api/admin/bootstrap',{method:'POST',headers:{origin:server.base,'content-type':'application/json','x-bootstrap-secret':'isolated-browser-bootstrap'},body:JSON.stringify({email:'recovery@example.com',name:'恢复测试',password:'Recovery-test-password-123'})});assert.equal(bootstrap.status,201);
+ const login=await fetch(server.base+'/api/auth/sign-in/email',{method:'POST',headers:{origin:server.base,'content-type':'application/json'},body:JSON.stringify({email:'recovery@example.com',password:'Recovery-test-password-123'})});assert.equal(login.status,200);const cookie=login.headers.getSetCookie().filter(v=>v.startsWith('better-auth.session_token=')).at(-1).split(';')[0];
+ const rpc=async(method,args={})=>{const r=await fetch(server.base+'/api/rpc',{method:'POST',headers:{origin:server.base,cookie,'content-type':'application/json',connection:'close'},body:JSON.stringify({method,args})});assert.equal(r.status,200,await r.clone().text());return (await r.json()).data;};
+ await rpc('bootstrap_profile');const book=await rpc('add_book',{p_title:'恢复测试书',p_author:'测试'}),joined=await rpc('join_book_session',{p_room_id:'00000000-0000-4000-8000-000000000001',p_client_id:'recover-tab',p_book_id:book.id});await rpc('finish_book_session',{p_visit_id:joined.visit.id,p_epoch:joined.visit.epoch,p_seq:1,p_body:'备份恢复一句话',p_activity:false});
+ // A completed ten-minute fixture verifies private notes under the new record policy.
+ const owner=(await rpc('bootstrap_profile')).profile.id,at=Date.now(),fixtureId='recovery-qualified-visit';
+ const statements=[`INSERT INTO reading_visits(id,user_id,room_id,book_id,client_id,epoch,seat_no,state,started_at,ended_at,last_tick,last_activity,lease_until,seconds) VALUES('${fixtureId}','${owner}','00000000-0000-4000-8000-000000000001','${book.id}','fixture','fixture',1,'reading',${at-600000},${at},${at},${at},${at},600)`];
+ for(let n=0;n<30;n++)statements.push(`INSERT INTO reading_segments VALUES('recovery-piece-${n}','${fixtureId}','${owner}','${book.id}',${at-600000+n*20000},${at-600000+(n+1)*20000},20)`);
+ const fixtureFile=resolve(server.root,'recovery-fixture.sql');await writeFile(fixtureFile,statements.join(';\n')+';');run(['node_modules/wrangler/bin/wrangler.js','d1','execute','DB','--local','--config',server.config,'--persist-to',server.persist,'--file',fixtureFile]);
+ await rpc('save_reading_note',{p_visit_id:fixtureId,p_body:'备份恢复一句话'});
+ const before=new Set(await readdir('backups').catch(()=>[]));run(['scripts/cloudflare/cloudflare-backup.mjs','--local','--config',server.config]);const name=(await readdir('backups')).find(n=>n.endsWith('.sql')&&!before.has(n));assert.ok(name);const file=resolve('backups',name),sql=await readFile(file,'utf8');assert.ok(sql.includes('reading_command_receipts'));assert.ok(sql.includes('CREATE TABLE'));const restored=resolve(server.root,'restored');await mkdir(restored);
+ const bin='node_modules/wrangler/bin/wrangler.js';run([bin,'d1','execute','DB','--local','--config',server.config,'--persist-to',restored,'--file',file]);const result=JSON.parse(run([bin,'d1','execute','DB','--local','--config',server.config,'--persist-to',restored,'--command',"SELECT (SELECT COUNT(*) FROM account WHERE password IS NOT NULL) AS passwords,(SELECT COUNT(*) FROM session) AS sessions,(SELECT COUNT(*) FROM reading_command_receipts) AS receipts,(SELECT COUNT(*) FROM reading_notes) AS notes,(SELECT MAX(version) FROM schema_version) AS version",'--json']));const row=result[0].results[0];assert.equal(row.passwords,1);assert.ok(row.sessions>=1);assert.equal(row.receipts,1);assert.equal(row.notes,1);assert.equal(row.version,6);console.log('Isolated full D1 export and restore passed: passwords, sessions, receipts, private notes and schema v6.');
+}finally{await server.stop();}

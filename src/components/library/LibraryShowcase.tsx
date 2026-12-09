@@ -6,7 +6,7 @@ import {coverImageUrl} from '@/lib/bookshelf/cover-image';
 import LibraryShareDialog from './LibraryShareDialog';
 import JevSettingsDialog from './JevSettingsDialog';
 import PublicBookCollection from './PublicBookCollection';
-import OverflowMenu from '../OverflowMenu';
+import OverflowMenu from '../shared/OverflowMenu';
 import LibraryProfileEditor from './LibraryProfileEditor';
 import exhibit from './exhibit.module.css';
 import styles from './showcase.module.css';
