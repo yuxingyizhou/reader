@@ -6,25 +6,35 @@ type Pending=Pick<SeriesProgress,'position'|'complete'>;
 
 export function seriesProgressWriter(chapter:string,kind:SeriesMediaKind,initial:SeriesProgress,onError:(error:unknown)=>void){
  const epoch=identityVersion();
- let current=initial,pending:Pending|null=null,timer:ReturnType<typeof setTimeout>|null=null,busy=false,conflict=false;
+ let current=initial,pending:Pending|null=null,sending:Pending|null=null,timer:ReturnType<typeof setTimeout>|null=null,conflict=false;
  function clearTimer(){if(timer!==null){clearTimeout(timer);timer=null;}}
  async function flush(){
   clearTimer();
-  if(busy||conflict||!pending||identityVersion()!==epoch)return;
+  if(sending||conflict||!pending||identityVersion()!==epoch)return;
   const next=pending;
   pending=null;
   if(next.position===current.position&&next.complete===current.complete)return;
-  busy=true;
+  sending=next;
   try{current=await seriesApi.progress(chapter,kind,{...next,revision:current.revision});}
   catch(error){
    conflict=error instanceof ApiError&&error.code==='REVISION_CONFLICT';
    pending=pending??next;
    if(epoch===identityVersion())onError(error);
    return;
-  }finally{busy=false;}
+  }finally{sending=null;}
   if(pending)void flush();
  }
  return {
+  positionForPlayback(incoming:SeriesProgress){
+   if(!sending&&!pending&&!conflict&&incoming.revision>current.revision)current=incoming;
+   return pending??sending??current;
+  },
+  recover(incoming:SeriesProgress){
+   if(!conflict||identityVersion()!==epoch||incoming.revision<=current.revision)return false;
+   clearTimer();current=incoming;pending=null;conflict=false;
+   return true;
+  },
+  get hasConflict(){return conflict;},
   update(position:number,complete:boolean,immediate=false){
    if(conflict||identityVersion()!==epoch)return;
    pending={position,complete};

@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import {useRouter,useSearchParams} from 'next/navigation';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {BookOpen,Headphones,List,Plus,RefreshCw} from 'lucide-react';
 import ApplicationNav from '@/components/shared/ApplicationNav';
 import AccountDialog from '@/components/account/AccountDialog';
@@ -9,7 +9,8 @@ import Dialog from '@/components/shared/Dialog';
 import {LibraryAppearance,LibraryFooter} from '@/components/library/LibraryChrome';
 import {getSession,subscribeIdentity,subscribeIdentityInvalidation,type SessionView} from '@/lib/auth-client';
 import {seriesApi,seriesError} from '@/lib/series/api';
-import type {SeriesChapter,SeriesDetail,SeriesSummary} from '@/lib/series/types';
+import type {SeriesDetail,SeriesSummary} from '@/lib/series/types';
+import SeriesChapterDirectory,{chapterNumber} from './SeriesChapterDirectory';
 import SeriesImport from './SeriesImport';
 import SeriesPdf from './SeriesPdf';
 import {useSeriesPlayer,type SeriesTrack} from './SeriesPlayer';
@@ -21,10 +22,6 @@ function href(id:string,chapter?:string){
  return '/series?series='+id+(chapter?'&chapter='+chapter:'');
 }
 
-function chapterNumber(chapter:SeriesChapter){
- return chapter.number===null?'':String(chapter.number).padStart(3,'0');
-}
-
 export default function SeriesPage(){
  const parameters=useSearchParams(),router=useRouter();
  const id=contentId(parameters.get('series')),selectedId=contentId(parameters.get('chapter'));
@@ -33,9 +30,11 @@ export default function SeriesPage(){
  const [record,setRecord]=useState<{key:string;value:SeriesDetail}|null>(null),[error,setError]=useState('');
  const [revision,reload]=useState(0),[modal,setModal]=useState<'import'|'scan'|'chapters'|null>(null);
  const player=useSeriesPlayer();
+ const chapterHeading=useRef<HTMLDivElement>(null);
  const owner=session?.user&&!session.user.isAnonymous?session.user.id:null;
  const key=[id,selectedId,revision].join(':');
  const detail=record?.key===key?record.value:null;
+ const catalog=record?.value.id===id?record.value:null;
 
  useEffect(()=>{
   let live=true;
@@ -64,7 +63,8 @@ export default function SeriesPage(){
   return()=>controller.abort();
  },[owner,id,key]);
 
- const chapter=detail?.chapters.find(item=>item.id===selectedId)??detail?.chapters.find(item=>item.pdf?.available||item.audio?.available)??detail?.chapters[0];
+ const current=catalog?.chapters.find(item=>item.id===selectedId)??catalog?.chapters.find(item=>item.pdf?.available||item.audio?.available)??catalog?.chapters[0];
+ const chapter=detail?current:null;
  const tracks:SeriesTrack[]=detail?.chapters.flatMap(item=>item.audio?.available?
   [{seriesId:detail.id,chapterId:item.id,title:item.title,asset:item.audio}]:[])??[];
  function play(){
@@ -74,20 +74,10 @@ export default function SeriesPage(){
  function saved(nextId:string){
   setModal(null);reload(value=>value+1);router.replace(href(nextId));
  }
- function chapterList(){
-  if(!detail)return null;
-  return <ol className={styles.chapters}>{detail.chapters.map(item=><li key={item.id}>
-   <Link href={href(detail.id,item.id)} aria-current={chapter?.id===item.id?'page':undefined}
-    onClick={()=>setModal(null)} prefetch={false}>
-    {chapterNumber(item)&&<span className={styles.chapterNumber}>{chapterNumber(item)}</span>}
-    <span>{item.title}</span>
-    <span className={styles.chapterIcons}>
-     {item.pdf?.available&&<BookOpen size={15} aria-label="PDF"/>}
-     {item.audio?.available&&<Headphones size={15} aria-label="音频"/>}
-     {!item.pdf?.available&&!item.audio?.available&&<small>文件失联</small>}
-    </span>
-   </Link>
-  </li>)}</ol>;
+ function openChapter(){
+  setModal(null);
+  const heading=chapterHeading.current;
+  if(heading&&heading.getBoundingClientRect().top<0)heading.scrollIntoView({block:'start',behavior:'instant'});
  }
  return <div className={'site '+styles.site} data-mode="library">
   <header className="site-header">
@@ -108,34 +98,41 @@ export default function SeriesPage(){
    {owner&&!id&&(items?items.length>0?<ul className={styles.collections}>
     {items.map(item=><li key={item.id}><Link href={href(item.id)}><BookOpen size={24}/><span><strong>{item.title}</strong><small>{[item.author,item.chapters+' 讲','已完成 '+item.completed+' 讲'].filter(Boolean).join(' · ')}</small></span></Link></li>)}
    </ul>:<div className={styles.empty}><p>{origins.length?'还没有专栏。':'站点暂未配置 OpenList。'}</p></div>:!error&&<p role="status">正在读取专栏…</p>)}
-   {owner&&id&&!detail&&!error&&<p role="status">正在读取章节…</p>}
-   {owner&&detail&&<>
-    <header className={styles.heading}><div><h1>{detail.title}</h1>{detail.author&&<p>{detail.author}</p>}</div>
+   {owner&&id&&!catalog&&!error&&<p role="status">正在读取章节…</p>}
+   {owner&&catalog&&<>
+    <header className={styles.heading}><div><h1>{catalog.title}</h1>{catalog.author&&<p>{catalog.author}</p>}</div>
      <div className={styles.headingActions}><LibraryAppearance/><button type="button" className="button secondary" onClick={()=>setModal('scan')}><RefreshCw size={16}/>重新扫描</button></div>
     </header>
     <div className={styles.workspace}>
-     <aside className={styles.desktopChapters} aria-label="全部章节">{chapterList()}</aside>
+     <aside className={styles.desktopChapters} aria-label="全部章节">
+      <SeriesChapterDirectory key={catalog.id} seriesId={catalog.id} chapters={catalog.chapters} currentId={current?.id} onNavigate={openChapter}/>
+     </aside>
      <article className={styles.chapter}>
       <button type="button" className={'button secondary '+styles.mobileChapters} onClick={()=>setModal('chapters')}><List size={16}/>全部章节</button>
-      {chapter?<><div className={styles.chapterHeading}>
+      <div ref={chapterHeading} className={styles.chapterHeading}>
+       {chapter&&<>
        <h2>{chapterNumber(chapter)&&<span className={styles.chapterNumber}>{chapterNumber(chapter)} </span>}{chapter.title}</h2>
        {chapter.audio?.available&&<button className="button primary" type="button" onClick={play}>
         <Headphones size={17}/>{player.track?.chapterId===chapter.id?'继续播放':'播放音频'}
        </button>}
+       </>}
       </div>
+      {chapter?<>
       {chapter.pdf?.available&&<SeriesPdf key={chapter.id+':'+revision} chapter={chapter.id} asset={chapter.pdf} reload={()=>reload(value=>value+1)}/>}
       {!chapter.pdf?.available&&!chapter.audio?.available&&<p>原文件已找不到，可重新扫描专栏。</p>}
       {chapter.pdf&&!chapter.pdf.available&&chapter.audio?.available&&<p>PDF 文件已找不到，音频仍可播放。</p>}
       {chapter.audio&&!chapter.audio.available&&chapter.pdf?.available&&<p>音频文件已找不到，可继续阅读 PDF。</p>}
-      </>:<p>还没有可阅读的章节。</p>}
+      </>:!error&&<p role={detail?undefined:'status'}>{detail?'还没有可阅读的章节。':'正在读取章节…'}</p>}
      </article>
     </div>
    </>}
   </main>
   <LibraryFooter/>
   {login&&<AccountDialog onClose={()=>setLogin(false)} onChanged={()=>void getSession().then(setSession).catch(()=>{})}/>}
-  {owner&&(modal==='import'||modal==='scan')&&<SeriesImport origins={origins} rescanId={modal==='scan'?detail?.id:undefined}
+  {owner&&(modal==='import'||modal==='scan')&&<SeriesImport origins={origins} rescanId={modal==='scan'?catalog?.id:undefined}
    onClose={()=>setModal(null)} onSaved={saved}/>}
-  {owner&&modal==='chapters'&&<Dialog label="全部章节" header={<h2>全部章节</h2>} onClose={()=>setModal(null)}>{chapterList()}</Dialog>}
+  {owner&&catalog&&modal==='chapters'&&<Dialog label="全部章节" header={<h2>全部章节</h2>} onClose={()=>setModal(null)}>
+   <SeriesChapterDirectory seriesId={catalog.id} chapters={catalog.chapters} currentId={current?.id} onNavigate={openChapter}/>
+  </Dialog>}
  </div>;
 }

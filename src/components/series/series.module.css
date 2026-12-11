@@ -13,22 +13,35 @@
 .collections a:hover,.chapters a:hover,.chapters a[aria-current=page]{background:var(--color-hover)}
 .collections strong,.collections small{display:block}
 .collections small{margin-top:4px;color:var(--color-text-muted)}
-.workspace{display:grid;grid-template-columns:minmax(210px,290px) minmax(0,1fr);gap:24px}
-.desktopChapters{align-self:start;max-height:min(72dvh,860px);overflow:auto;border-right:1px solid var(--color-border);padding-right:12px}
-.chapters a{display:flex;align-items:center;gap:8px;min-height:48px;padding:8px;overflow-wrap:anywhere;color:var(--color-text);border-bottom:1px solid var(--color-border)}
-.chapterNumber{color:var(--color-text-muted);font-variant-numeric:tabular-nums}
-.chapterIcons{display:inline-flex;gap:6px;align-items:center;margin-left:auto;color:var(--color-text-muted);flex-shrink:0}
+.workspace{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:24px}
+.desktopChapters{position:sticky;top:12px;align-self:start;border-right:1px solid var(--color-border);padding-right:12px;min-width:0}
+.chapterDirectory{display:flex;flex-direction:column;gap:8px;max-height:min(72dvh,760px)}
+.chapterSearch{display:flex;align-items:center;gap:8px;min-height:44px;margin:0 4px;padding:0 10px;color:var(--color-text-muted);background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-sm)}
+.chapterSearch svg{flex:none}
+.chapterSearch input{flex:1;min-width:0;padding:8px 0;border:0;background:transparent;color:var(--color-text)}
+.chapterScroller{min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-gutter:stable;overscroll-behavior:contain;padding:4px}
+.chapters a{display:grid;grid-template-columns:6ch minmax(0,1fr) 36px;align-items:center;gap:8px;min-height:48px;padding:8px;color:var(--color-text);border-bottom:1px solid var(--color-border)}
+.chapters a:focus-visible{outline-offset:-2px}
+.chapters a[aria-current=page]{box-shadow:inset 2px 0 var(--color-accent);font-weight:600}
+.chapterNumber{color:var(--color-text-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.chapterTitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:1.45}
+.chapterIcons{display:flex;gap:6px;align-items:center;justify-content:flex-end;color:var(--color-text-muted)}
+.chapterIcons svg{flex:none}
+.chapterEmpty{padding:12px 8px;color:var(--color-text-muted)}
 .chapter{min-width:0}
 .chapterHeading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}
 .chapterHeading h2{font-size:var(--font-section);font-weight:500;overflow-wrap:anywhere;margin:0}
 .chapterHeading button{flex:none}
 .mobileChapters{display:none!important}
 .pdfToolbar,.pdfToolbar form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.pdfToolbar{padding:10px 0;border-block:1px solid var(--color-border);margin-bottom:12px}
+.pdfToolbar{position:sticky;top:0;z-index:2;padding:10px 0;border-block:1px solid var(--color-border);margin-bottom:12px;background:var(--color-bg)}
 .pdfToolbar button,.pdfToolbar input,.pdfToolbar select,.playerControl select{border:1px solid var(--color-border);background:var(--color-surface);color:var(--color-text);border-radius:var(--radius-sm);min-height:40px;padding:4px 8px}
-.pdfToolbar input{width:5ch}
-.pdfView{overflow:auto;background:var(--color-surface-subtle);min-width:0}
-.pdfView canvas:not([hidden]){display:block;margin:8px auto}
+.pdfToolbar input[type=number]{width:5ch}
+.pdfPosition{flex:1 1 126px;min-width:0;display:flex;align-items:center;gap:8px;margin-inline-start:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pdfPosition input[type=range]{min-width:40px;width:100%;padding:0;background:transparent;border:0;accent-color:var(--color-accent)}
+.pdfView{overflow-x:auto;background:var(--color-surface-subtle);min-width:0;padding:8px}
+.pdfPage{position:relative;background:#fff;margin-inline:auto}
+.pdfPage canvas{display:block;position:absolute;inset-inline-start:0}
 .folderList,.previewList{max-height:min(38dvh,350px);overflow:auto;overscroll-behavior:contain}
 .importForm{display:grid;gap:12px}
 .importForm p{margin:0;color:var(--color-text-muted)}

@@ -1,10 +1,11 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
-import type {PDFDocumentProxy,PDFDocumentLoadingTask,RenderTask} from 'pdfjs-dist';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import type {PDFDocumentProxy,PDFDocumentLoadingTask,PDFPageProxy} from 'pdfjs-dist';
 import type {SeriesAsset} from '@/lib/series/types';
 import {ApiError} from '@/lib/auth-client';
 import {seriesError} from '@/lib/series/api';
 import {seriesProgressWriter} from '@/lib/series/progress';
+import SeriesPdfSurface,{pdfReadingPosition,scrollPdfTo} from './SeriesPdfSurface';
 import styles from './series.module.css';
 
 async function readRange(url:string,start:number,end:number,signal:AbortSignal){
@@ -19,11 +20,21 @@ async function readRange(url:string,start:number,end:number,signal:AbortSignal){
 }
 
 export default function SeriesPdf({chapter,asset,reload}:{chapter:string;asset:SeriesAsset;reload:()=>void}){
- const container=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),writer=useRef<ReturnType<typeof seriesProgressWriter>|null>(null);
+ const container=useRef<HTMLDivElement>(null),surface=useRef<HTMLDivElement>(null),toolbar=useRef<HTMLElement>(null);
+ const writer=useRef<ReturnType<typeof seriesProgressWriter>|null>(null),zoomAnchor=useRef<number|null>(null);
  const [document,setDocument]=useState<PDFDocumentProxy|null>(null),[error,setError]=useState(''),[syncError,setSyncError]=useState('');
+ const [loadedPage,setLoadedPage]=useState<{document:PDFDocumentProxy;page:PDFPageProxy}|null>(null);
  const [page,setPage]=useState(Math.max(1,asset.progress.position)),[jump,setJump]=useState(String(Math.max(1,asset.progress.position)));
- const [complete,setComplete]=useState(asset.progress.complete),[zoom,setZoom]=useState(1),[width,setWidth]=useState(0),[rendering,setRendering]=useState(false);
+ const [complete,setComplete]=useState(asset.progress.complete),[zoom,setZoom]=useState(1),[width,setWidth]=useState(0),[position,setPosition]=useState(0);
  const [attempt,retry]=useState(0);
+ const pdfPage=loadedPage?.document===document&&loadedPage?.page.pageNumber===page?loadedPage.page:null;
+ const viewport=useMemo(()=>{
+  if(!pdfPage||!width)return null;
+  const original=pdfPage.getViewport({scale:1});
+  return pdfPage.getViewport({scale:Math.max(.001,(width-16)/original.width*zoom)});
+ },[pdfPage,width,zoom]);
+ const longPage=!!viewport&&viewport.height/viewport.width>2.5;
+ const renderError=useCallback((cause:unknown)=>setError(seriesError(cause,'本页无法渲染。')),[]);
 
  useEffect(()=>{
   const element=container.current;
@@ -48,12 +59,13 @@ export default function SeriesPdf({chapter,asset,reload}:{chapter:string;asset:S
    void task?.destroy().catch(()=>{});
   }
   void (async()=>{
-   const pdf=await import('pdfjs-dist');
+   const [pdf,initial]=await Promise.all([
+    import('pdfjs-dist'),readRange(asset.url,0,Math.min(asset.bytes,65536),controller.signal)
+   ]);
+   if(controller.signal.aborted)return;
    const base='/vendor/pdfjs/'+pdf.version+'/';
    pdf.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
    pdf.GlobalWorkerOptions.rendererSrc=base+'pdf.renderer.min.mjs';
-   const initial=await readRange(asset.url,0,Math.min(asset.bytes,65536),controller.signal);
-   if(controller.signal.aborted)return;
    class Transport extends pdf.PDFDataRangeTransport{
     override requestDataRange(start:number,end:number){
      void readRange(asset.url,start,end,controller.signal).then(bytes=>{
@@ -73,36 +85,44 @@ export default function SeriesPdf({chapter,asset,reload}:{chapter:string;asset:S
   return()=>{controller.abort();void task?.destroy().catch(()=>{});};
  },[asset.url,asset.bytes,attempt]);
  useEffect(()=>{
-  if(!document||!width||!canvas.current)return;
-  const target=canvas.current;
-  let task:RenderTask|undefined,cancelled=false;
-  setRendering(true);
+  if(!document)return;
+  let cancelled=false;
   void document.getPage(page).then(pdfPage=>{
-   if(cancelled)return;
-   const original=pdfPage.getViewport({scale:1});
-   const scale=Math.min(1.7,(width-16)/original.width)*zoom;
-   const viewport=pdfPage.getViewport({scale:Math.max(.1,scale)});
-   const resolution=Math.min(window.devicePixelRatio||1,2);
-   target.width=Math.floor(viewport.width*resolution);target.height=Math.floor(viewport.height*resolution);
-   target.style.width=viewport.width+'px';target.style.height=viewport.height+'px';
-   task=pdfPage.render({canvas:target,viewport,transform:[resolution,0,0,resolution,0,0]});
-   return task.promise;
-  }).catch(cause=>{if(!cancelled)setError(seriesError(cause,'本页无法渲染。'));}).finally(()=>{if(!cancelled)setRendering(false);});
-  return()=>{cancelled=true;task?.cancel();};
- },[document,page,width,zoom]);
+   if(!cancelled)setLoadedPage({document,page:pdfPage});
+  }).catch(cause=>{if(!cancelled)renderError(cause);});
+  return()=>{cancelled=true;};
+ },[document,page,renderError]);
+ useLayoutEffect(()=>{
+  const anchor=zoomAnchor.current;
+  if(anchor!==null&&viewport&&surface.current&&toolbar.current){
+   scrollPdfTo(surface.current,toolbar.current,anchor);
+   zoomAnchor.current=null;
+  }
+ },[viewport]);
 
  useEffect(()=>setJump(String(page)),[page]);
 
  function go(next:number){
   if(!document||!Number.isSafeInteger(next)||next<1||next>document.numPages){setJump(String(page));return;}
+  if(next!==page&&surface.current&&toolbar.current&&pdfReadingPosition(surface.current,toolbar.current).offset>0)
+   scrollPdfTo(surface.current,toolbar.current,0);
+  setError('');setPosition(0);
   setPage(next);setJump(String(next));writer.current?.update(next,complete,true);
+ }
+ function changeZoom(next:number){
+  if(next!==zoom&&surface.current&&toolbar.current){
+   const {offset,length}=pdfReadingPosition(surface.current,toolbar.current);
+   if(offset>0&&length)zoomAnchor.current=Math.min(1,offset/length);
+  }
+  setZoom(next);
  }
  function mark(){
   setComplete(!complete);
   writer.current?.update(page,!complete,true);
  }
  return <section className={styles.pdf}>
-  <header className={styles.pdfToolbar} aria-label="PDF 阅读操作">
+  <header ref={toolbar} className={styles.pdfToolbar} aria-label="PDF 阅读操作">
+   {document&&document.numPages>1&&<>
    <button type="button" disabled={!document||page<=1} onClick={()=>go(page-1)}>上一页</button>
    <form onSubmit={event=>{event.preventDefault();go(Number(jump));}}>
     <label>页码 <input aria-label="PDF 页码" type="number" inputMode="numeric" min={1} max={document?.numPages} disabled={!document}
@@ -111,16 +131,25 @@ export default function SeriesPdf({chapter,asset,reload}:{chapter:string;asset:S
     <button type="submit" disabled={!document}>跳转</button>
    </form>
    <button type="button" disabled={!document||page>=document.numPages} onClick={()=>go(page+1)}>下一页</button>
-   <label>缩放 <select value={zoom} onChange={event=>setZoom(Number(event.currentTarget.value))}>
+   </>}
+   <label>缩放 <select value={zoom} onChange={event=>changeZoom(Number(event.currentTarget.value))}>
     <option value={.75}>75%</option><option value={1}>适应宽度</option><option value={1.25}>125%</option><option value={1.5}>150%</option>
    </select></label>
    <button type="button" disabled={!document} aria-pressed={complete} onClick={mark}>{complete?'已读完':'标为读完'}</button>
+   {longPage&&!error&&<label className={styles.pdfPosition}>
+    <span>本页 {position}%</span>
+    <input type="range" min={0} max={100} step={1} value={position} aria-label="本页阅读位置"
+     aria-valuetext={position+'%'} onChange={event=>{
+      if(surface.current&&toolbar.current)scrollPdfTo(surface.current,toolbar.current,Number(event.currentTarget.value)/100);
+     }}/>
+   </label>}
   </header>
   {syncError&&<p role="alert">{syncError} <button onClick={reload}>重新载入进度</button></p>}
   {error&&<p role="alert">{error} <button onClick={()=>retry(value=>value+1)}>重试</button></p>}
   {!document&&!error&&<p role="status">正在打开 PDF…</p>}
-  <div ref={container} className={styles.pdfView} aria-busy={rendering}>
-   <canvas ref={canvas} role="img" aria-label={'PDF 第 '+page+' 页'} hidden={!document||!!error}/>
+  <div ref={container} className={styles.pdfView} aria-busy={!!document&&!pdfPage&&!error}>
+   {pdfPage&&viewport&&!error&&<SeriesPdfSurface key={page+':'+attempt} page={pdfPage} viewport={viewport} toolbar={toolbar} surface={surface}
+    longPage={longPage} onPosition={setPosition} onError={renderError}/>}
   </div>
  </section>;
 }

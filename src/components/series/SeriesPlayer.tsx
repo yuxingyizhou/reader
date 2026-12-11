@@ -4,13 +4,14 @@ import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 
 import {Play,Pause,X} from 'lucide-react';
 import {ApiError,subscribeIdentity,subscribeIdentityInvalidation} from '@/lib/auth-client';
 import {requestAudioFocus,subscribeAudioFocus} from '@/lib/music/audio-focus';
-import {seriesError} from '@/lib/series/api';
+import {seriesApi,seriesError} from '@/lib/series/api';
 import {seriesProgressWriter} from '@/lib/series/progress';
-import type {SeriesAsset} from '@/lib/series/types';
+import type {SeriesAsset,SeriesProgress} from '@/lib/series/types';
 import styles from './series.module.css';
 
 export type SeriesTrack={seriesId:string;chapterId:string;title:string;asset:SeriesAsset};
 type Context={track:SeriesTrack|null;play:(track:SeriesTrack,queue:SeriesTrack[])=>void};
+type ProgressWriter=ReturnType<typeof seriesProgressWriter>;
 const SeriesContext=createContext<Context|null>(null);
 
 export function useSeriesPlayer(){
@@ -26,8 +27,10 @@ function timestamp(seconds:number){
 
 export default function SeriesPlayer({children}:{children:ReactNode}){
  const audio=useRef<HTMLAudioElement>(null),queue=useRef<SeriesTrack[]>([]),current=useRef<SeriesTrack|null>(null);
- const writer=useRef<ReturnType<typeof seriesProgressWriter>|null>(null),finished=useRef(false),continuous=useRef(false);
+ const writers=useRef(new Map<string,ProgressWriter>()),writer=useRef<ProgressWriter|null>(null);
+ const startAt=useRef(0),finished=useRef(false),continuous=useRef(false);
  const [track,setTrack]=useState<SeriesTrack|null>(null),[playing,setPlaying]=useState(false),[error,setError]=useState('');
+ const [progressError,setProgressError]=useState(''),[conflict,setConflict]=useState(false),[syncing,setSyncing]=useState(false);
  const [position,setPosition]=useState(0),[duration,setDuration]=useState(0),[speed,setSpeed]=useState(1),[auto,setAuto]=useState(false);
  function save(immediate=false){
   const element=audio.current;
@@ -37,9 +40,10 @@ export default function SeriesPlayer({children}:{children:ReactNode}){
  function clear(persist:boolean){
   const element=audio.current;
   if(persist)save(true);
+  else writers.current.clear();
   current.current=null;writer.current=null;queue.current=[];
   if(element){element.pause();element.removeAttribute('src');element.load();}
-  setTrack(null);setPlaying(false);setError('');
+  setTrack(null);setPlaying(false);setError('');setProgressError('');setConflict(false);setSyncing(false);
  }
  useEffect(()=>{
   const off=subscribeAudioFocus(source=>{if(source!=='series')audio.current?.pause();});
@@ -64,14 +68,45 @@ export default function SeriesPlayer({children}:{children:ReactNode}){
   queue.current=tracks;
   if(current.current?.chapterId===item.chapterId){resume();return;}
   save(true);
-  current.current=item;finished.current=item.asset.progress.complete;
-  writer.current=seriesProgressWriter(item.chapterId,'audio',item.asset.progress,cause=>{
-   if(current.current===item)setError(seriesError(cause,'播放进度保存失败。'));
-  });
-  setTrack(item);setPosition(item.asset.progress.position);setDuration(0);setPlaying(false);
+  let sink=writers.current.get(item.chapterId);
+  if(!sink){
+   sink=seriesProgressWriter(item.chapterId,'audio',item.asset.progress,cause=>{
+    if(current.current?.chapterId!==item.chapterId)return;
+    setConflict(cause instanceof ApiError&&cause.code==='REVISION_CONFLICT');
+    setProgressError(seriesError(cause,'播放进度保存失败。'));
+   });
+   writers.current.set(item.chapterId,sink);
+  }else if(sink.hasConflict){
+   // The chapter view may already have fetched a newer revision since the conflict.
+   sink.recover(item.asset.progress);
+  }
+  const saved=sink.positionForPlayback(item.asset.progress);
+  current.current=item;writer.current=sink;startAt.current=saved.position;finished.current=saved.complete;
+  setConflict(sink.hasConflict);setProgressError(sink.hasConflict?'云端进度已更新。':'');setSyncing(false);
+  setTrack(item);setPosition(saved.position);setDuration(0);setPlaying(false);
   element.src=item.asset.url;
   element.playbackRate=speed;
   resume();
+ }
+ function applyPosition(element:HTMLAudioElement,saved:Pick<SeriesProgress,'position'>){
+  element.currentTime=saved.position>=element.duration?0:saved.position;
+  setPosition(element.currentTime);
+ }
+ async function syncProgress(){
+  const item=current.current,sink=writer.current,element=audio.current;
+  if(!item||!sink||!element)return;
+  setSyncing(true);
+  try{
+   const detail=await seriesApi.detail(item.seriesId);
+   if(current.current!==item)return;
+   const remote=detail.chapters.find(chapter=>chapter.id===item.chapterId)?.audio?.progress;
+   if(!remote||!sink.recover(remote)){setProgressError('暂时无法同步云端进度，请重试。');return;}
+   startAt.current=remote.position;finished.current=remote.complete;
+   if(element.readyState>=1&&Number.isFinite(element.duration))applyPosition(element,remote);
+   setProgressError('');setConflict(false);
+  }catch{
+   if(current.current===item)setProgressError('暂时无法同步云端进度，请重试。');
+  }finally{if(current.current===item)setSyncing(false);}
  }
  async function reportMediaError(){
   const item=current.current;
@@ -101,9 +136,7 @@ export default function SeriesPlayer({children}:{children:ReactNode}){
    onLoadedMetadata={event=>{
     const element=event.currentTarget,item=current.current;
     if(!item||!Number.isFinite(element.duration))return;
-    const saved=item.asset.progress.position;
-    element.currentTime=saved>=element.duration?0:Math.min(saved,element.duration);
-    setPosition(element.currentTime);setDuration(element.duration);
+    applyPosition(element,{position:startAt.current});setDuration(element.duration);
    }}
    onTimeUpdate={event=>{if(current.current){setPosition(event.currentTarget.currentTime);save();}}}
    onSeeked={()=>save(true)} onEnded={ended}
@@ -127,6 +160,8 @@ export default function SeriesPlayer({children}:{children:ReactNode}){
    <label className={styles.playerControl}><input type="checkbox" checked={auto} onChange={event=>{continuous.current=event.currentTarget.checked;setAuto(event.currentTarget.checked);}}/>连续播放</label>
    <button type="button" className={styles.playerControl} aria-label="关闭专栏播放器" onClick={()=>clear(true)}><X size={18}/></button>
    {error&&<p role="alert">{error}</p>}
+   {progressError&&<p role="alert">{progressError} {conflict&&<button type="button" className="quiet-link"
+    disabled={syncing} onClick={()=>void syncProgress()}>{syncing?'正在同步…':'同步云端进度'}</button>}</p>}
   </aside>}
  </SeriesContext.Provider>;
 }

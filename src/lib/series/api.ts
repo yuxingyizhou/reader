@@ -33,7 +33,7 @@ const messages:Record<string,string>={
  SERIES_PREVIEW_EXPIRED:'预览已过期或已更新，请重新扫描。',
  SERIES_RECONNECT:'请重新连接 OpenList。',
  SERIES_UPSTREAM:'暂时无法连接 OpenList，请稍后重试。',
- REVISION_CONFLICT:'其他设备更新了进度，请重新打开本讲。'
+ REVISION_CONFLICT:'云端进度已更新。'
 };
 export function seriesError(error:unknown,fallback='操作失败，请重试。'){
  return error instanceof ApiError?messages[error.code]||fallback:fallback;
