@@ -72,7 +72,7 @@ export default function ReadingApp({about}:{about?:React.ReactNode}){
  useEffect(()=>{const t=setInterval(()=>setTick(n=>n+1),1000);return()=>clearInterval(t);},[]);
  useEffect(()=>{const saved=Number(localStorage.getItem('reading-volume')??'.25');setVolume(saved);setAudioVolume(saved);setLowPower(localStorage.getItem('reading-low-power')==='true');setPageSound(currentAudioFocus()!=='music'&&localStorage.getItem('reading-page-sound')==='true');},[]);
  useEffect(()=>{const q=new URLSearchParams(location.search);if(q.has('auth_error'))setNotice(q.get('auth_error')==='unconfigured'?'邮箱服务尚未配置。':'验证链接已失效，请重新申请，并在发起验证的浏览器打开邮件。');else if(q.has('auth_finish')&&emailEnabled){sessionStorage.setItem('auth-set-password','yes');setModal('auth');}if(q.has('auth_error')||q.has('auth_finish')){q.delete('auth_error');q.delete('auth_finish');history.replaceState(null,'',`${location.pathname}${q.size?'?'+q.toString():''}`);}return()=>closeAudio();},[emailEnabled]);
- useEffect(()=>subscribeAudioFocus(source=>{if(source==='music'){setAudio('off');setPageSound(false);}}),[]);
+ useEffect(()=>subscribeAudioFocus(source=>{if(source==='music'||source==='series'){setAudio('off');setPageSound(false);}}),[]);
  useEffect(()=>{app.setPageSound(pageSound);},[pageSound,app]);
  useEffect(()=>{let live=true;const update=(s:Awaited<ReturnType<typeof getSession>>)=>{if(live)setAccountEmail(s&&!s.user.isAnonymous?s.user.email:null);};void getSession().then(update).catch(()=>{});const unsub=subscribeIdentity(update);return()=>{live=false;unsub();};},[]);
  const confirmed=snap?.visitSeconds||0,elapsed=leaseValid&&visit?.state==='reading'&&app.reading?.connection==='connected'?Math.min(15,Math.max(0,(Date.now()-(app.reading?.receivedAt||Date.now()))/1000)):0;

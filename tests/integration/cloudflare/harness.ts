@@ -3,7 +3,7 @@ import {build} from 'esbuild';
 import {readFile,readdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 
-export async function createHarness(options:{wereadEnabled?:boolean;musicEnabled?:boolean;readerEnabled?:boolean;isbnAppcode?:string;outbound?:(request:Request)=>Promise<Response>}={}){
+export async function createHarness(options:{wereadEnabled?:boolean;musicEnabled?:boolean;readerEnabled?:boolean;isbnAppcode?:string;seriesOrigins?:string;seriesRedirectOrigins?:string;outbound?:(request:Request)=>Promise<Response>}={}){
  const bundled=await build({
   entryPoints:[resolve('tests/integration/cloudflare/worker.ts')],bundle:true,write:false,format:'esm',
   platform:'neutral',mainFields:['module','main'],external:['cloudflare:workers'],target:'es2022'
@@ -22,6 +22,7 @@ export async function createHarness(options:{wereadEnabled?:boolean;musicEnabled
    AUTH_SECRET:'test-only-not-a-production-secret-012345678901',
    WEREAD_IMPORT_ENABLED:options.wereadEnabled&&!options.musicEnabled?'true':'false',
    ...(options.isbnAppcode?{ISBN_JISU_APPCODE:options.isbnAppcode}:{}),
+   ...(options.seriesOrigins?{SERIES_OPENLIST_ORIGINS:options.seriesOrigins,SERIES_MEDIA_REDIRECT_ORIGINS:options.seriesRedirectOrigins||''}:{}),
    ...(options.musicEnabled?{
     MUSIC_ENABLED:'true',MUSIC_CREDENTIAL_KEY:btoa('a'.repeat(32)),NETEASE_API_BASE:'https://music-api.yuxingyizhou.top'
    }:{})

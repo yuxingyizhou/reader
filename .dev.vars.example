@@ -2,6 +2,9 @@ APP_ORIGIN=http://localhost:3121
 AUTH_SECRET=replace-with-a-random-secret-at-least-32-characters
 ADMIN_BOOTSTRAP_SECRET=replace-with-a-different-random-bootstrap-secret
 MAIL_ENABLED=false
+# Optional, comma-separated HTTPS origins. Enter WebDAV credentials in Reader.
+# SERIES_OPENLIST_ORIGINS=https://openlist.example
+# SERIES_MEDIA_REDIRECT_ORIGINS=https://media.example
 WEREAD_IMPORT_ENABLED=false
 # Optional Aliyun/Jisu ISBN fallback, server-only Secret; never NEXT_PUBLIC:
 # ISBN_JISU_APPCODE=replace-with-your-appcode

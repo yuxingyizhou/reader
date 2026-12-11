@@ -13,3 +13,5 @@ out/
 !.dev.vars.example
 
 .superpowers/
+
+/public/vendor/pdfjs/

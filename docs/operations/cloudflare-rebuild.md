@@ -51,6 +51,7 @@ PowerShell 调用方法：
 | 邮件 | RESEND_API_KEY、EMAIL_FROM、MAIL_ENABLED。邮箱与发信域名配置见 [Resend 说明](resend.md)。现行后台建号流程无需邮件。 |
 | 音乐 | MUSIC_ENABLED、NETEASE_API_BASE、MUSIC_CREDENTIAL_KEY。加密密钥需为随机 32 字节的 Base64。若音乐服务要求 Cloudflare Access，再设置对应访问凭据。 |
 | Jev 和书目整理 | 站内分别配置。可选 JEV_CREDENTIAL_KEY 为随机 32 字节的 Base64。书目整理连接自定义 OpenAI 兼容服务需在 BOOK_ORGANIZER_HOSTS 配置允许的 HTTPS 主机。 |
+| 私人专栏 | SERIES_OPENLIST_ORIGINS 允许 WebDAV 站点，SERIES_MEDIA_REDIRECT_ORIGINS 允许媒体跳转。详见 [私人专栏配置](../features/private-series.md)。 |
 | 飞书 | 每个账户在订阅源管理配置 Webhook、签名密钥、时区和时间。发布后可运行站内测试推送。 |
 
 ## 备份与回滚

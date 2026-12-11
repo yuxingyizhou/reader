@@ -1,5 +1,6 @@
 import {wereadEnabled} from '../../lib/weread/config';
 import {routeLibrary} from './library/router';
+import {routeSeries} from './series/router';
 import type {Env} from './env';
 import {json,fail,errorResponse} from './errors';
 import {authRuntime,coordinator} from './auth/auth';
@@ -18,6 +19,7 @@ export async function route(request:Request,env:Env):Promise<Response>{try{
  if(path==='/api/healthz'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);return json({status:'ok'});}
  if(path==='/api/readyz'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);return await ready(env);}
  if(!configuredEnv(env))fail('UNCONFIGURED',503);
+ if(path==='/api/series'||path.startsWith('/api/series/'))return await routeSeries(request,env);
  if(path.startsWith('/api/library/')||path.startsWith('/api/public/library/'))return await routeLibrary(request,env);
  if(path.startsWith('/api/book-covers/')||path==='/api/admin/covers'||path.startsWith('/api/admin/covers/'))return await routeBookCovers(request,env);
  if(['/api/reader/state','/api/reader/sync','/api/reader/recent'].includes(path))return await routeReaderState(request,env);

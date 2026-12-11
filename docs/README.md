@@ -3,6 +3,7 @@
 | 想找什么 | 文档 |
 | --- | --- |
 | 书架、阅读、公开书库、RSS 和飞书 | [使用说明](usage.md) |
+| OpenList、PDF 和音频 | [私人专栏](features/private-series.md) |
 | 工程结构、运行边界、测试入口 | [开发指南](development.md) |
 | 部署、数据库迁移、备份及回滚 | [Cloudflare 运维](operations/cloudflare-rebuild.md) |
 | 请求、响应和数据约定 | [接口合约](contracts.md) |

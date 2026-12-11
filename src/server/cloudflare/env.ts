@@ -6,6 +6,8 @@ export interface Env{
  ASSETS:Fetcher;
  APP_ORIGIN:string;
  AUTH_SECRET:string;
+ SERIES_OPENLIST_ORIGINS?:string;
+ SERIES_MEDIA_REDIRECT_ORIGINS?:string;
  JEV_CREDENTIAL_KEY?:string;
  BOOK_ORGANIZER_HOSTS?:string;
  ADMIN_BOOTSTRAP_SECRET?:string;

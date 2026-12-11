@@ -1,6 +1,6 @@
 import {currentAudioFocus,requestAudioFocus,subscribeAudioFocus} from './music/audio-focus';
 type Mode='off'|'rain'|'white';
-subscribeAudioFocus(source=>{if(source==='music'||source==='mute'){generation++;stopVoices();}});
+subscribeAudioFocus(source=>{if(source==='music'||source==='series'||source==='mute'){generation++;stopVoices();}});
 let context:AudioContext|null=null,master:GainNode|null=null,level=.25,generation=0,timer:ReturnType<typeof setInterval>|null=null;
 const voices=new Set<{source:AudioBufferSourceNode;gain:GainNode}>(),cache=new Map<string,Promise<AudioBuffer>>();
 function audioContext(){if(!context||context.state==='closed'){context=new AudioContext();master=context.createGain();master.gain.value=Math.pow(level,1.4);master.connect(context.destination);}return context;}
