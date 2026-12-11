@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
-import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
-import {Play,Pause,X} from 'lucide-react';
+import {createContext,useContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import {Play,Pause} from 'lucide-react';
+import OverflowMenu from '@/components/shared/OverflowMenu';
 import {ApiError,subscribeIdentity,subscribeIdentityInvalidation} from '@/lib/auth-client';
 import {requestAudioFocus,subscribeAudioFocus} from '@/lib/music/audio-focus';
 import {seriesApi,seriesError} from '@/lib/series/api';
@@ -10,7 +11,8 @@ import type {SeriesAsset,SeriesProgress} from '@/lib/series/types';
 import styles from './series.module.css';
 
 export type SeriesTrack={seriesId:string;chapterId:string;title:string;asset:SeriesAsset};
-type Context={track:SeriesTrack|null;play:(track:SeriesTrack,queue:SeriesTrack[])=>void};
+type Lesson={track:SeriesTrack;queue:SeriesTrack[]};
+type Context={setLesson:(lesson:Lesson|null)=>void;dockSpace:number};
 type ProgressWriter=ReturnType<typeof seriesProgressWriter>;
 const SeriesContext=createContext<Context|null>(null);
 
@@ -27,11 +29,23 @@ function timestamp(seconds:number){
 
 export default function SeriesPlayer({children}:{children:ReactNode}){
  const audio=useRef<HTMLAudioElement>(null),queue=useRef<SeriesTrack[]>([]),current=useRef<SeriesTrack|null>(null);
+ const dock=useRef<HTMLElement>(null);
  const writers=useRef(new Map<string,ProgressWriter>()),writer=useRef<ProgressWriter|null>(null);
  const startAt=useRef(0),finished=useRef(false),continuous=useRef(false);
  const [track,setTrack]=useState<SeriesTrack|null>(null),[playing,setPlaying]=useState(false),[error,setError]=useState('');
+ const [lesson,setLesson]=useState<Lesson|null>(null),[dockSpace,setDockSpace]=useState(0);
  const [progressError,setProgressError]=useState(''),[conflict,setConflict]=useState(false),[syncing,setSyncing]=useState(false);
  const [position,setPosition]=useState(0),[duration,setDuration]=useState(0),[speed,setSpeed]=useState(1),[auto,setAuto]=useState(false);
+ const visible=track??lesson?.track;
+ const hasDock=!!visible;
+ useLayoutEffect(()=>{
+  const element=dock.current;
+  if(!hasDock||!element){setDockSpace(0);return;}
+  const measure=()=>setDockSpace(Math.ceil(window.innerHeight-element.getBoundingClientRect().top)+6);
+  const observer=new ResizeObserver(measure);
+  observer.observe(element);window.addEventListener('resize',measure);measure();
+  return()=>{observer.disconnect();window.removeEventListener('resize',measure);};
+ },[hasDock]);
  function save(immediate=false){
   const element=audio.current;
   if(element&&current.current&&element.readyState>=1&&Number.isFinite(element.currentTime))
@@ -40,7 +54,7 @@ export default function SeriesPlayer({children}:{children:ReactNode}){
  function clear(persist:boolean){
   const element=audio.current;
   if(persist)save(true);
-  else writers.current.clear();
+  else{writers.current.clear();setLesson(null);}
   current.current=null;writer.current=null;queue.current=[];
   if(element){element.pause();element.removeAttribute('src');element.load();}
   setTrack(null);setPlaying(false);setError('');setProgressError('');setConflict(false);setSyncing(false);
@@ -130,7 +144,12 @@ export default function SeriesPlayer({children}:{children:ReactNode}){
   const next=index>=0?queue.current.slice(index+1).find(candidate=>candidate.asset.available):null;
   if(next)play(next,queue.current);
  }
- return <SeriesContext.Provider value={{track,play}}>
+ function togglePlayback(){
+  if(playing)audio.current?.pause();
+  else if(track)resume();
+  else if(lesson)play(lesson.track,lesson.queue);
+ }
+ return <SeriesContext.Provider value={{setLesson,dockSpace}}>
   {children}
   <audio ref={audio} preload="metadata" data-series-audio="" onPlay={()=>setPlaying(true)} onPause={()=>{setPlaying(false);save(true);}}
    onLoadedMetadata={event=>{
@@ -141,24 +160,28 @@ export default function SeriesPlayer({children}:{children:ReactNode}){
    onTimeUpdate={event=>{if(current.current){setPosition(event.currentTarget.currentTime);save();}}}
    onSeeked={()=>save(true)} onEnded={ended}
    onError={()=>void reportMediaError()}/>
-  {track&&<aside className={styles.player} aria-label="专栏播放器">
-   <button type="button" className={styles.playButton} aria-label={playing?'暂停专栏':'继续播放专栏'} onClick={()=>playing?audio.current?.pause():resume()}>
+  {visible&&<aside ref={dock} className={styles.player} aria-label="专栏播放器">
+   <button type="button" className={styles.playButton} aria-label={playing?'暂停专栏':track?'继续播放专栏':'播放音频'} onClick={togglePlayback}>
     {playing?<Pause size={18}/>:<Play size={18}/>}
    </button>
-   <Link className={styles.nowPlaying} href={'/series?series='+track.seriesId+'&chapter='+track.chapterId}>{track.title}</Link>
+   <Link className={styles.nowPlaying} href={'/series?series='+visible.seriesId+'&chapter='+visible.chapterId}>{visible.title}</Link>
    <div className={styles.audioTimeline}>
-    <span>{timestamp(position)}</span>
+    <span>{timestamp(track?position:visible.asset.progress.position)}</span>
     <input aria-label="音频进度" type="range" min={0} max={duration||1} step={.1} value={Math.min(position,duration||1)} disabled={!duration}
      onChange={event=>{if(audio.current)audio.current.currentTime=Number(event.currentTarget.value);}}/>
-    <span>{timestamp(duration)}</span>
+    <span>{duration?timestamp(duration):'—'}</span>
    </div>
    <label className={styles.playerControl}><span className={styles.visuallyHidden}>播放倍速</span>
     <select aria-label="播放倍速" value={speed} onChange={event=>{const next=Number(event.currentTarget.value);setSpeed(next);if(audio.current)audio.current.playbackRate=next;}}>
      {[.75,1,1.25,1.5,1.75,2].map(value=><option key={value} value={value}>{value}×</option>)}
     </select>
    </label>
-   <label className={styles.playerControl}><input type="checkbox" checked={auto} onChange={event=>{continuous.current=event.currentTarget.checked;setAuto(event.currentTarget.checked);}}/>连续播放</label>
-   <button type="button" className={styles.playerControl} aria-label="关闭专栏播放器" onClick={()=>clear(true)}><X size={18}/></button>
+   <div className={styles.playerMenu}><OverflowMenu label="音频更多操作" items={[
+    {label:'连续播放',selected:auto,action:()=>{continuous.current=!auto;setAuto(!auto);}},
+    ...(track?[{label:lesson?'停止播放':'关闭专栏播放器',action:()=>clear(true)}]:[])
+   ]}/></div>
+   {lesson&&track&&lesson.track.chapterId!==track.chapterId&&<button type="button" className={styles.switchAudio}
+    onClick={()=>play(lesson.track,lesson.queue)}>播放本讲</button>}
    {error&&<p role="alert">{error}</p>}
    {progressError&&<p role="alert">{progressError} {conflict&&<button type="button" className="quiet-link"
     disabled={syncing} onClick={()=>void syncProgress()}>{syncing?'正在同步…':'同步云端进度'}</button>}</p>}

@@ -1,5 +1,16 @@
 .site{min-height:100dvh;color:var(--color-text)}
 .main{width:min(100% - 48px,1260px);min-height:65dvh;margin:32px auto 0;padding-bottom:102px}
+.readingViewport{height:calc(100dvh - var(--series-dock-space,0px));overflow:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable}
+.detailSite{min-height:100%}
+.detailSite :global(.site-header){height:64px}
+.detailSite .main{margin-top:10px;min-height:0;padding-bottom:24px}
+.detailHeading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;padding-bottom:8px;border-bottom:1px solid var(--color-border)}
+.courseName{display:flex;align-items:baseline;gap:10px;min-width:0}
+.courseName a{flex:none;color:var(--color-text-muted)}
+.courseName a::after{content:'/';padding-inline-start:10px;color:var(--color-border-strong)}
+.courseName h1{font-size:var(--font-control);font-weight:500;line-height:1.4;overflow-wrap:anywhere}
+.musicAction{justify-content:center;color:var(--color-text-muted);width:44px;border-radius:var(--radius-sm)}
+.musicAction:hover{background:var(--color-hover)}
 .breadcrumb{display:flex;gap:12px;color:var(--color-text-muted);font-size:var(--font-control);margin-bottom:24px}
 .breadcrumb>*+*::before{content:'/';margin-inline-end:12px;color:var(--color-border-strong)}
 .heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin:0 0 24px;padding-bottom:18px;border-bottom:1px solid var(--color-border)}
@@ -15,28 +26,30 @@
 .collections small{margin-top:4px;color:var(--color-text-muted)}
 .workspace{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:24px}
 .desktopChapters{position:sticky;top:12px;align-self:start;border-right:1px solid var(--color-border);padding-right:12px;min-width:0}
-.chapterDirectory{display:flex;flex-direction:column;gap:8px;max-height:min(72dvh,760px)}
+.chapterDirectory{display:flex;flex-direction:column;gap:8px;max-height:min(72dvh,calc(100dvh - var(--series-dock-space,0px) - 24px),760px)}
 .chapterSearch{display:flex;align-items:center;gap:8px;min-height:44px;margin:0 4px;padding:0 10px;color:var(--color-text-muted);background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-sm)}
 .chapterSearch svg{flex:none}
 .chapterSearch input{flex:1;min-width:0;padding:8px 0;border:0;background:transparent;color:var(--color-text)}
 .chapterScroller{min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-gutter:stable;overscroll-behavior:contain;padding:4px}
-.chapters a{display:grid;grid-template-columns:6ch minmax(0,1fr) 36px;align-items:center;gap:8px;min-height:48px;padding:8px;color:var(--color-text);border-bottom:1px solid var(--color-border)}
+.chapters a{display:grid;grid-template-columns:6ch minmax(0,1fr) 36px;align-items:center;gap:8px;min-height:44px;padding:8px;color:var(--color-text);border-radius:var(--radius-sm)}
 .chapters a:focus-visible{outline-offset:-2px}
-.chapters a[aria-current=page]{box-shadow:inset 2px 0 var(--color-accent);font-weight:600}
+.chapters a[aria-current=page]{font-weight:600}
 .chapterNumber{color:var(--color-text-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .chapterTitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:1.45}
 .chapterIcons{display:flex;gap:6px;align-items:center;justify-content:flex-end;color:var(--color-text-muted)}
 .chapterIcons svg{flex:none}
 .chapterEmpty{padding:12px 8px;color:var(--color-text-muted)}
 .chapter{min-width:0}
-.chapterHeading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}
-.chapterHeading h2{font-size:var(--font-section);font-weight:500;overflow-wrap:anywhere;margin:0}
+.chapterHeading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px}
+.chapterHeading h2{font-size:var(--font-section);font-weight:500;overflow-wrap:anywhere;margin:0;min-width:0}
 .chapterHeading button{flex:none}
 .mobileChapters{display:none!important}
 .pdfToolbar,.pdfToolbar form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.pdfToolbar{position:sticky;top:0;z-index:2;padding:10px 0;border-block:1px solid var(--color-border);margin-bottom:12px;background:var(--color-bg)}
+.pdfToolbar{position:sticky;top:0;z-index:2;padding:5px 0;border-bottom:1px solid var(--color-border);margin-bottom:8px;background:var(--color-bg)}
 .pdfToolbar button,.pdfToolbar input,.pdfToolbar select,.playerControl select{border:1px solid var(--color-border);background:var(--color-surface);color:var(--color-text);border-radius:var(--radius-sm);min-height:40px;padding:4px 8px}
 .pdfToolbar input[type=number]{width:5ch}
+.pdfMenu{margin-inline-start:auto}
+.pdfMenu :global(.overflow-trigger){width:44px;justify-content:center;display:grid;place-items:center}
 .pdfPosition{flex:1 1 126px;min-width:0;display:flex;align-items:center;gap:8px;margin-inline-start:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pdfPosition input[type=range]{min-width:40px;width:100%;padding:0;background:transparent;border:0;accent-color:var(--color-accent)}
 .pdfView{overflow-x:auto;background:var(--color-surface-subtle);min-width:0;padding:8px}
@@ -56,23 +69,30 @@
 .previewRow h3{margin:0 0 6px;font-size:var(--font-body)}
 .previewRow p{font-size:var(--font-meta)}
 .error{color:var(--color-danger)}
-.player{position:fixed;inset:auto max(16px,calc((100% - 1150px) / 2)) calc(16px + env(safe-area-inset-bottom)) max(16px,calc((100% - 1150px) / 2));z-index:45;
- display:grid;grid-template-columns:auto minmax(120px,1fr) minmax(180px,2fr) auto auto auto;align-items:center;gap:10px;padding:8px 12px;background:var(--color-float);color:var(--color-text);border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-float)}
+.player{position:fixed;inset:auto max(12px,calc((100% - 1150px) / 2)) calc(8px + env(safe-area-inset-bottom)) max(12px,calc((100% - 1150px) / 2));z-index:45;
+ display:grid;grid-template-columns:auto minmax(100px,1fr) minmax(150px,2fr) auto auto;align-items:center;gap:8px;padding:5px 10px;background:var(--color-float);color:var(--color-text);border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-float)}
 .player p{grid-column:1/-1;margin:0;font-size:var(--font-meta);color:var(--color-danger)}
-.playButton,.playerControl{min-height:40px;color:inherit}
-.playButton,.player button.playerControl{border:0;background:transparent;display:grid;place-items:center;min-width:40px}
+.playButton,.playerControl{min-height:44px;color:inherit}
+.playButton{border:0;background:var(--color-hover);border-radius:var(--radius-sm);display:grid;place-items:center;min-width:44px}
 .playerControl{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:var(--font-meta)}
+.playerMenu :global(.overflow-popover){top:auto;bottom:calc(100% + 7px)}
+.switchAudio{grid-column:1/-1;justify-self:start;padding:4px 8px;color:var(--color-accent);text-decoration:underline;min-height:32px}
 .nowPlaying{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:inherit}
 .audioTimeline{min-width:0;display:flex;align-items:center;gap:6px;font-size:var(--font-meta);font-variant-numeric:tabular-nums}
 .audioTimeline input{min-width:0;width:100%;accent-color:var(--color-accent)}
 .visuallyHidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(max-width:720px){
  .main{width:calc(100% - 24px);margin-top:18px;padding-bottom:154px}
- .heading,.chapterHeading{flex-wrap:wrap}
+ .heading{flex-wrap:wrap}
+ .detailSite{padding-inline:12px}
+ .detailSite .main{width:100%}
+ .detailHeading .headingActions{gap:0}
+ .detailHeading .courseName h1{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
  .workspace{display:block}
  .desktopChapters{display:none}
- .mobileChapters{display:inline-flex!important;margin-bottom:14px}
+ .mobileChapters{display:inline-flex!important;justify-content:center;width:44px;border:1px solid var(--color-border);border-radius:var(--radius-sm)}
  .pdfToolbar button,.pdfToolbar input,.pdfToolbar select{min-height:44px}
- .player{inset-inline:8px;grid-template-columns:auto minmax(0,1fr) auto auto auto;gap:6px}
+ .player{inset-inline:8px;grid-template-columns:auto minmax(0,1fr) auto auto;column-gap:6px;row-gap:0}
  .audioTimeline{grid-column:1/-1;grid-row:2}
+ .audioTimeline input{min-height:28px}
 }
