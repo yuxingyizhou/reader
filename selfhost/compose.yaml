@@ -23,6 +23,7 @@ services:
     environment:
       DB_PASSWORD: ${DB_PASSWORD:?}
       AUTH_SECRET: ${AUTH_SECRET:?}
+      READER_LAB_FIXTURES: "1"
       APP_ORIGIN: http://localhost:17840
     depends_on:
       db: {condition: service_healthy}

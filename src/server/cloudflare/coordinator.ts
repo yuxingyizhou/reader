@@ -30,6 +30,7 @@ const booksMethods=new Set(['catalog_books','catalog_books_page','add_book','get
 const shelfMethods=new Set(['get_personal_shelf_entry','my_removed_shelf','my_personal_shelf','add_shelf_entry','update_shelf_entry','hide_shelf_entry','delete_shelf_entries','restore_shelf_entry','register_private_shelf_book','prepare_private_epub','register_shelf_book','shelf_reading_context','preview_shelf_import','import_shelf_batch','my_weread_sync_targets']);
 const RSS_CACHE_TTL=10*60_000;
 const RSS_MANUAL_INTERVAL=30_000;
+type ArchivePort={ [K in 'metadata'|'store'|'invalidate'|'page'|'article']: (...args:Parameters<RssArchive[K]>)=>ReturnType<RssArchive[K]>|Promise<ReturnType<RssArchive[K]>> };
 export class ReadingCoordinator extends DurableObject<Env>{
  readonly queue=new SerialQueue();
  private sockets=new RoomSockets(this.ctx,this.env);
@@ -38,7 +39,7 @@ export class ReadingCoordinator extends DurableObject<Env>{
  private rssRefresh:Promise<RssFeed>|null=null;
  private rssArchive:Promise<RssArchive>|null=null;
 
- private archive(){
+ protected archive():Promise<ArchivePort>{
   return this.rssArchive??=new RssArchive(this.ctx.storage).migrate().catch(error=>{
    this.rssArchive=null;
    throw error;
@@ -50,7 +51,7 @@ export class ReadingCoordinator extends DurableObject<Env>{
   registered(await authRuntime(this.env).resolveActor(request));
   const archive=await this.archive();
   if(this.rssClearing)await this.rssClearing;
-  const cached=archive.metadata();
+  const cached=await archive.metadata();
   const age=cached&&!cached.refreshDue?Date.now()-Date.parse(cached.feed.fetchedAt):Infinity;
   const archiveOnly=options.before||options.cacheOnly&&cached;
   let stale=false;
@@ -64,9 +65,9 @@ export class ReadingCoordinator extends DurableObject<Env>{
    }
   }
   registered(await authRuntime(this.env).resolveActor(request));
-  const current=archive.metadata();
+  const current=await archive.metadata();
   if(!current)fail('NOT_FOUND',404);
-  return {...archive.page(current.feed,options),...(stale?{stale}:{})};
+  return {...await archive.page(current.feed,options),...(stale?{stale}:{})};
  }
 
  async rssDigestFeed(url:string,end:number){
@@ -82,20 +83,20 @@ export class ReadingCoordinator extends DurableObject<Env>{
    const pending=this.rssRefresh;
    this.rssClearing=(async()=>{
     await pending?.catch(()=>{});
-    (await this.archive()).invalidate();
+    await (await this.archive()).invalidate();
    })().finally(()=>{this.rssClearing=null;});
   }
   await this.rssClearing;
  }
 
  // 手动刷新和飞书简报共用同一次抓取，归档保留来源返回的全部文章。
- private async refreshRssFeed(archive:RssArchive,url:string,reserve?:()=>Promise<unknown>){
+ private async refreshRssFeed(archive:ArchivePort,url:string,reserve?:()=>Promise<unknown>){
   if(this.rssClearing)await this.rssClearing;
   if(this.rssRefresh)return this.rssRefresh;
   this.rssRefresh=(async()=>{
    if(reserve)await reserve();
    const fetched=await fetchFeed(url);
-   archive.store(fetched);
+   await archive.store(fetched);
    return fetched;
   })().finally(()=>{this.rssRefresh=null;});
   return this.rssRefresh;

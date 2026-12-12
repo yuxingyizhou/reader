@@ -1,6 +1,6 @@
 # Reader 服务器版 · 隔离演练
 
-基线为 cloudflare-rebuild 的 0c5be8f。这里只验证首轮样本，禁止接正式域名或真实库。前端直接使用项目的 out 静态导出。Node 复用现有路由、Better Auth、阅读协调器和房间权限检查。仅放行样本所需的 API 和 RPC。无真实邮件、飞书和定时任务。
+基线为 cloudflare-rebuild 的 0c5be8f。本环境只使用合成样本，禁止接正式域名或真实库。前端直接使用项目的 out 静态导出。Node 复用现有路由、Better Auth、阅读协调器和房间权限检查。Node 转发同源 API 和 RPC，并处理共读 WebSocket。演练镜像拦截外部 fetch，Compose 显式启用本地 RSS、WebDAV 和飞书模拟响应。不会真实发送邮件或简报。关闭 READER_LAB_FIXTURES 后仍禁止外部请求。
 
 ## 三处数据清单
 
@@ -9,7 +9,7 @@
 | D1 reader-rebuild | [74 张表和 21 个触发器](inventory.md)，包括用户、凭证、书目、书架、阅读账本、书签笔记、RSS、公开快照、专栏、任务和审计 | 以原主键导入，逐表核行数、关联、唯一键、空值及时间。用户密码哈希原样保留，认证日期转 UTC DATETIME(3)，业务时间保留毫秒。旧会话不导入，要求重新登录。 |
 | R2 reader-epub-library | reader_uploads.object_key 对应 epub/，book_covers.object_key 对应 covers/ | 本地 /data 以对象键的 SHA-256 命名，DB 保留键。内容另算 SHA-256 并比对字节数。仅经鉴权 API 读取。全量需双向核对清单，单列 pending、uploading、缺件、孤儿和两张 cleanup 表，不在演练中清理。 |
 | AuthRuntime / auth-v1 | auth_rate 限流计数 | 可重建。本机以进程内临时计数运行，重启会清空。 |
-| ReadingCoordinator / reading-v1 | WebSocket、串行队列和在途请求 | 连接重建，账本、租约、幂等回执和权限以 D1 为准。停写时先排空任务。仅单 Node 实例，未验证多人共读。 |
+| ReadingCoordinator / reading-v1 | WebSocket、串行队列和在途请求 | 连接重建，账本、租约、幂等回执和权限以 D1 为准。停写时先排空任务。仅单 Node 实例，已用两名测试读者验证事件与人数。 |
 | ReadingCoordinator / rss-feed:规范化 URL | rss_archive_feed、rss_archive_articles，以及旧 KV rss-feed:metadata 和 rss-feed:items:N | 可能是历史文章唯一副本。每源保留 sequence、article_id、URL、published_at、summary_json、body_json、refresh_due 和旧分块。日期未知和正文为空都必须保留。 |
 | OpenList | 专栏 PDF 和 MP3 | 不搬原件。迁移连接、章节、媒体映射和进度，核验授权与 Range。 |
 
@@ -23,7 +23,7 @@ rss-export.mjs 只读遍历单个冻结对象，保留原始 JSON，并对旧分
 
 OpenList、飞书等密文依赖旧 AUTH_SECRET。真实迁移时须在隔离密钥环境验证解密并重封装，同时核查 JEV_CREDENTIAL_KEY、MUSIC_CREDENTIAL_KEY 等。禁止将正式密钥写入样本或仓库。
 
-001.sql 是 MySQL 独立建表脚本。inventory.mjs 比较列名、表及外键数量。索引列长度、排序规则、SQLite CHECK、触发器和全部查询语义仍需逐项验证。DB 适配只覆盖本轮路径，版本守卫在事务中加锁。不要直接开放其余写接口。样本导入仅接受指定表、一份 EPUB 与一张合成封面，逐行比较，冲突即回滚数据库。磁盘文件不在 MySQL 事务内，失败时可能留下未引用文件。重试先验哈希。
+001.sql 是 MySQL 独立建表脚本。inventory.mjs 比较列名、表及外键数量。索引列长度、排序规则、SQLite CHECK、触发器和全部查询语义仍需逐项验证。DB 适配只覆盖本轮路径，版本守卫在事务中加锁。migrate.mjs 追加 MySQL 归档表、索引和业务触发器。jobs.mjs 每分钟尝试取得 MySQL 任务锁，检查每日简报，每十分钟处理清理、封面和整理任务。异常后下一轮重试调度，发出结果不明的简报不能盲目重发。管理员、外部服务和未测试的写操作仍需验证。样本导入仅接受指定表、一份 EPUB 与一张合成封面，逐行比较，冲突即回滚数据库。磁盘文件不在 MySQL 事务内，失败时可能留下未引用文件。重试先验哈希。
 
 ## 本机复现
 
@@ -42,7 +42,13 @@ docker compose -f selfhost/compose.yaml up -d --wait
 Get-Content -Raw -Encoding utf8 selfhost/sample/test.json | docker compose -f selfhost/compose.yaml exec -T api node check.js
 node selfhost/smoke.mjs
 node selfhost/browser.mjs
+node selfhost/home.mjs
+node selfhost/business.mjs
 ~~~
+
+home.mjs 在独立浏览器上下文通过 IP 入口进入公共与个人书房。business.mjs 会修改样本资料、创建书目和文章、导入 56 篇测试 RSS、测试公开与撤回、检查专栏分段读取和进度冲突、测试双人入座和离座。首次绑定飞书时只向本地模拟接收器发送测试卡。仅在合成库执行。fresh-lab.mjs 另建空库验证首次导入、重复导入、冲突、文件哈希和重启。演练脚本停止独立项目后保留数据卷。
+
+浏览器默认用 Edge。若系统下载工具截走本机 HTTP 请求，可能出现 Nginx 返回 206 而浏览器收到 204。安装 Playwright Chromium headless shell 后可设 $env:BROWSER_CHANNEL='headless-shell' 对照。设 $env:READER_TEST_MEDIA_RELAY='1' 时，仅在测试浏览器内通过 Playwright 转发媒体请求，仍走本站鉴权和 Nginx。转发成功不代表本机直连成功。
 
 在 PowerShell 7 使用 UTF-8。打开 http://localhost:17840/bookshelf/ 。仅 Web 映射到回环地址。测试登录用下面命令在本机查看，第一位有书，第二位用于隔离检查。
 
@@ -55,6 +61,6 @@ node selfhost/browser.mjs
 ## 上线前仍需完成
 
 - 全库对账、真实 R2 分页清单、DO 导出覆盖证明。生产库保持唯一写入方。
-- 补齐 RSS、简报的任务锁、重试与发送去重，验证账本跨日、多人共读、安卓和专栏。测试副本关闭外发。
+- 实测 RSS 和简报在中断后的恢复与去重，验证账本跨日、安卓和真实 OpenList。测试副本关闭外发。
 - 在目标 2 核 2 GB Ubuntu 上拉取预构建镜像，限制测试域访问。负载重叠运行至少 24 小时，核验 OOM、异常重启、重复通知和整机重启。短时容器内存快照不能作为容量结论。
 - 先演练停写、最终全量导入和回滚。增量必须覆盖新增、修改和删除。正式写入前可切回旧入口，写入后先冻结并保全新库和文件，验证回补后才回切。保留旧站和备份。

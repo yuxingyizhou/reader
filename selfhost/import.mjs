@@ -25,6 +25,8 @@ export async function importSample({tables,object,cover,coverHash}){
  const bytes=Buffer.from(object,'base64')
  if(upload.status!=='ready'||upload.bytes!==bytes.length||digest(bytes)!==upload.sha256)throw Error('Incorrect source file')
  return transaction(async c=>{
+  await c.query('SET @reader_import=1')
+  try{
   let inserted=0
   for(const [table,pk] of Object.entries(keys)){
    const [schema]=await c.query('SHOW COLUMNS FROM '+quote(table))
@@ -50,5 +52,6 @@ export async function importSample({tables,object,cover,coverHash}){
    if(saved.size!==data.length||digest(Buffer.from(await saved.arrayBuffer()))!==hash)throw Error('Incorrect stored file')
   }
   return inserted
+  }finally{await c.query('SET @reader_import=NULL')}
  })
 }

@@ -4,13 +4,20 @@ import {createServer} from 'node:http'
 import {Readable} from 'node:stream'
 import {DatabaseSync} from 'node:sqlite'
 import worker,{AuthRuntime,ReadingCoordinator} from '../src/server/cloudflare/worker.ts'
+import {startJobs} from './jobs.mjs'
+import {FeedArchive} from './feeds.mjs'
+import {installLabNetwork} from './lab.mjs'
 import {DB,migrate} from './db.mjs'
 import {files,FixedLengthStream} from './files.mjs'
 
 globalThis.FixedLengthStream=FixedLengthStream
 await migrate()
 const {APP_ORIGIN,AUTH_SECRET}=process.env
-const env={APP_ORIGIN,AUTH_SECRET,DB,READER_FILES:files,MAIL_ENABLED:'false'}
+const env={APP_ORIGIN,AUTH_SECRET,DB,READER_FILES:files,MAIL_ENABLED:'false',
+ SERIES_OPENLIST_ORIGINS:process.env.SERIES_OPENLIST_ORIGINS,
+ SERIES_MEDIA_REDIRECT_ORIGINS:process.env.SERIES_MEDIA_REDIRECT_ORIGINS,
+ JEV_CREDENTIAL_KEY:process.env.JEV_CREDENTIAL_KEY,BOOK_ORGANIZER_HOSTS:process.env.BOOK_ORGANIZER_HOSTS}
+installLabNetwork(env)
 // Ephemeral abuse counters only. No application data stored here.
 const rates=new DatabaseSync(':memory:')
 const storage={sql:{exec(sql,...args){const rows=rates.prepare(sql).all(...args);return {toArray:()=>rows}}},transactionSync:fn=>fn()}
@@ -18,19 +25,26 @@ const singleton=instance=>({get:()=>instance,idFromName:n=>n})
 env.AUTH_RUNTIME=singleton(new AuthRuntime({storage},env))
 const ws=new WebSocketServer({noServer:true,maxPayload:1024})
 const reading=new ReadingCoordinator({getWebSockets:()=>Array.from(ws.clients)},env)
-env.READING_COORDINATOR=singleton(reading)
-
-const routes=/^\/api\/(book-covers\/entries\/[^/]+|music\/netease\/connection|healthz|readyz|session|auth\/(sign-in\/email|sign-in\/anonymous|sign-out)|bookshelf\/config|reader\/(uploads(\/[a-f0-9-]+\/(body|content))?|state|recent|sync)|rpc)$/
+class FeedCoordinator extends ReadingCoordinator{
+ constructor(name){super({},env);this.feed=new FeedArchive(name)}
+ async archive(){return this.feed}
+}
+const feeds=new Map()
+env.READING_COORDINATOR={...singleton(reading),getByName(name){
+ if(!name.startsWith('rss-feed:'))throw Error('Invalid feed')
+ const instance=feeds.get(name)??new FeedCoordinator(name)
+ feeds.delete(name)
+ feeds.set(name,instance)
+ if(feeds.size>1024)feeds.delete(feeds.keys().next().value)
+ return instance
+}}
 const server=createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,APP_ORIGIN)
-  if(url.origin!==APP_ORIGIN||!routes.test(url.pathname)){res.writeHead(503);res.end();return}
+  if(url.origin!==APP_ORIGIN||!url.pathname.startsWith('/api/')||url.pathname.startsWith('/api/ws/')){res.writeHead(503);res.end();return}
   const headers=new Headers(req.headers)
   headers.set('cf-connecting-ip',headers.get('x-real-ip')||'local')
   const request=new Request(url,{headers,method:req.method,...(['GET','HEAD'].includes(req.method)?{}:{body:Readable.toWeb(req),duplex:'half'})})
-  if(url.pathname==='/api/rpc'&&!['bootstrap_profile','list_open_rooms','list_my_rooms','reading_summary','join_book_session','book_room_snapshot','reading_command','finish_book_session','page_turn','my_personal_shelf','get_personal_shelf_entry','shelf_reading_context','prepare_private_epub','my_book_shelf','catalog_books_page','get_book'].includes((await request.clone().json()).method)){
-   res.writeHead(503);res.end();return
-  }
   const response=await worker.fetch(request,env)
   res.statusCode=response.status
   for(const [key,v] of response.headers)if(key!=='set-cookie')res.setHeader(key,v)
@@ -56,4 +70,4 @@ server.on('upgrade',async(req,socket,head)=>{
   })
  }catch{socket.destroy()}
 })
-server.listen(3000)
+server.listen(3000,()=>startJobs(env))
