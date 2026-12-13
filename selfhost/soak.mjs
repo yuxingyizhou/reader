@@ -30,7 +30,8 @@ function client({email,password}){
 const api=client(logins[0]),other=client(logins[1])
 const base='library/rss',url='https://reader-feed.example.org/soak',path=base+'/feishu'
 async function setup(){
- const opml='<opml version="2.0"><body><outline text="Soak" type="rss" xmlUrl="'+url+'"/></body></opml>'
+ const sources=Array.from({length:6},(_,i)=>'<outline text="Soak '+i+'" type="rss" xmlUrl="'+(i?url+'/'+i:url)+'"/>')
+ const opml='<opml version="2.0"><body>'+sources.join('')+'</body></opml>'
  await api(base+'/opml',{opml,keepGroups:true})
  const settings=await api(path)
  const time=new Date(start+8*3600000+120000).toISOString().slice(11,16)
@@ -85,7 +86,7 @@ try{
  summary.maxGap=Math.max(summary.maxGap,Date.now()-prev)
  const digest=summary.digest
  summary.passed=!summary.failed&&summary.maxGap<90000&&summary.cycles>=Math.floor(duration/60000)&&
-  (duration<240000||digest?.status==='sent'&&digest.failed===0&&digest.sources>=35)
+  (duration<240000||digest?.status==='sent'&&digest.failed===0&&digest.sources>=40)
  if(!summary.passed)process.exitCode=1
 }finally{
  summary.finished=new Date()

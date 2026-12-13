@@ -84,9 +84,11 @@ fresh-lab.mjs 在临时 MySQL 使用原 RssArchive 和内存 SQLite 生成 61 �
 
 在仓库根目录运行 node selfhost/import-local.mjs 书架.csv 订阅.opml --apply，将 CSV 和 OPML 送入 localhost:17840 第一个演练账号。省略 --apply 仅检查书架。另用 --weread --apply 从标准输入读取临时 Key，直接调用微信读书官方网关，通过本机 RPC 预览和导入未匹配书目，跳过缺少状态的条目。原站 CSV 优先，同一身份的不同记录按内容摘要分开保留。没有导入远程 EPUB、原站密码或阅读账本。
 
-使用 node selfhost/start-soak.mjs 1440 启动独立的 Docker Compose 项目。它要求当前演练库包含测试账号及 EPUB、至少 130 条书目、35 个订阅和第二个账号可读的 OpenAI 归档。源库仅使用事务快照和只读 tar，小样本操作期间避免修改文件。新卷与演练站分开，禁用外网和宿主机映射。副本的订阅改为内部模拟源，邮件不发送，飞书卡片只在进程内验签。应用、数据库和代理合计限制为 2 核，探针另计。此测试不能代替真实 Ubuntu 主机验收。
+使用 node selfhost/start-soak.mjs 1440 启动独立的 Docker Compose 项目。它要求当前演练库包含测试账号及 EPUB、至少 130 条书目、35 个订阅和第二个账号可读的 OpenAI 归档。源库仅使用事务快照和只读 tar，小样本操作期间避免修改文件。新卷与演练站分开，禁用外网和宿主机映射。副本的订阅改为内部模拟源并增设六个测试订阅，验收要求至少 40 个来源全部刷新成功，邮件不发送，飞书卡片只在进程内验签。应用、数据库和代理合计限制为 2 核，探针另计。此测试不能代替真实 Ubuntu 主机验收。
 
 每分钟并发执行进度读写、文件哈希验证、跨账户拒绝、缓存读取和 RSS 刷新，每十分钟检查一次书架。每天一次的简报在启动约两分钟后首次触发。维持电脑唤醒和 Docker 运行，日志在 selfhost/sample/项目名 下。用 node selfhost/soak-status.mjs 项目名 核对报告，追加 --wait 则等待探针结束再生成。探针结束后如需停止副本，使用 docker compose -p 项目名 -f selfhost/compose.yaml stop，并保留数据卷。不要对 reader-rehearsal 执行清理。
+
+feed-race.mjs 是一次性并发回归入口。只允许在可丢弃的副本里运行。每轮 4 个新源同时写入，每源 56 篇，共 12 轮。归档写入先锁定该源的元数据行，使用单次 READ COMMITTED 事务减少不同源之间的间隙锁冲突。仅在 MySQL 明确返回死锁并已回滚时重试，最多 3 次。
 
 ## 上线前仍需完成
 

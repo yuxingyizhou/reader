@@ -15,7 +15,9 @@ export class FeedArchive {
  }
  async invalidate(){await pool.execute('UPDATE rss_feeds SET refresh_due=1 WHERE id=?',[this.key])}
  async store({items,...feed}){
-  await transaction(async c=>{
+  // The metadata upsert serializes updates for this feed. Avoid locking empty
+  // index gaps shared with other feeds when looking for replaced article URLs.
+  const store=async c=>{
    await c.execute('INSERT INTO rss_feeds(id,metadata) VALUES(?,?) ON DUPLICATE KEY UPDATE metadata=VALUES(metadata),refresh_due=0',[this.key,JSON.stringify(feed)])
    for(let i=items.length-1;i>=0;i--){
     const {content,...item}=items[i],url=digest(item.url)
@@ -25,7 +27,14 @@ export class FeedArchive {
      summary_json=VALUES(summary_json),body_json=COALESCE(VALUES(body_json),body_json)`,
      [this.key,item.id,url,item.publishedAt?Date.parse(item.publishedAt):-8640000000000001,JSON.stringify(item),content?JSON.stringify(content):null])
    }
-  })
+  }
+  for(let attempt=0;;attempt++){
+   try{return await transaction(store,{readCommitted:true})}
+   catch(e){
+    if(e.code!=='ER_LOCK_DEADLOCK'||attempt>=3)throw e
+    await new Promise(resolve=>setTimeout(resolve,25*2**attempt+Math.random()*25))
+   }
+  }
  }
  async page(feed,{dates,before,summaries}){
   const args=[this.key]

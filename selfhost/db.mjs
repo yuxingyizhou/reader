@@ -7,9 +7,10 @@ export const pool=mysql.createPool({
  host:'db',user:'reader',database:'reader',password:process.env.DB_PASSWORD,
  connectionLimit:4,queueLimit:32,decimalNumbers:true,jsonStrings:true,timezone:'Z',charset:'utf8mb4_0900_bin'
 })
-export async function transaction(fn){
+export async function transaction(fn,{readCommitted=false}={}){
  const c=await pool.getConnection()
  try{
+  if(readCommitted)await c.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED')
   await c.beginTransaction()
   const result=await fn(c)
   await c.commit()
