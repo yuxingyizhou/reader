@@ -1,0 +1,33 @@
+services:
+  db:
+    cpus: 0.8
+    restart: "no"
+  api:
+    cpus: 1
+    restart: "no"
+    environment:
+      APP_ORIGIN: http://localhost:17840
+      READER_RSS_URLS: ""
+      SERIES_OPENLIST_ORIGINS: ""
+      SERIES_MEDIA_REDIRECT_ORIGINS: ""
+  web:
+    cpus: 0.2
+    restart: "no"
+    ports: !reset []
+  probe:
+    image: reader-api:lab
+    restart: "no"
+    mem_limit: 128m
+    cpus: 0.25
+    command: ["node","/probe/soak.mjs"]
+    volumes:
+      - ./soak.mjs:/probe/soak.mjs:ro
+      - ./sample/test.json:/probe/sample.json:ro
+      - ./sample/${SOAK_NAME:?}:/results
+    environment:
+      DURATION_MINUTES: ${DURATION_MINUTES:-1440}
+    depends_on:
+      web: {condition: service_started}
+networks:
+  default:
+    internal: true
