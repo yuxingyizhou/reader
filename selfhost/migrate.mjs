@@ -52,6 +52,14 @@ const triggers={
 }
 
 export async function extend(c){
+ await archives(c)
+ const [[done]]=await c.query('SELECT version FROM server_migrations WHERE version=3')
+ if(done)return
+ const [columns]=await c.query("SHOW COLUMNS FROM rss_articles LIKE 'source_sequence'")
+ if(!columns.length)await c.query('ALTER TABLE rss_articles ADD source_sequence BIGINT NULL, ADD UNIQUE KEY(feed_id,source_sequence)')
+ await c.query('INSERT INTO server_migrations VALUES(3)')
+}
+async function archives(c){
  const [[done]]=await c.query('SELECT version FROM server_migrations WHERE version=2')
  if(done)return
  await c.query(`CREATE TABLE IF NOT EXISTS rss_feeds(id CHAR(64) PRIMARY KEY,metadata LONGTEXT NOT NULL,refresh_due TINYINT NOT NULL DEFAULT 0)`)

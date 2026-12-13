@@ -1,4 +1,5 @@
 // Isolated fixtures. Keep all real third party traffic off during rehearsals.
+import {createHmac,createHash} from 'node:crypto'
 function pdfSample(){
  const content='BT /F1 24 Tf 50 730 Td (Reader sample) Tj ET\n'
  const objects=['<< /Type /Catalog /Pages 2 0 R >>',
@@ -26,6 +27,7 @@ export function installLabNetwork(env){
  const media={pdf:pdfSample(),mp3:silentAudio()}
  const upstream=globalThis.fetch
  const origins=value=>new Set((value||'').split(',').map(item=>item.trim()).filter(item=>item.startsWith('https://')))
+ const feeds=origins(process.env.READER_RSS_URLS)
  const dav=origins(env.SERIES_OPENLIST_ORIGINS)
  const mediaHosts=origins(env.SERIES_MEDIA_REDIRECT_ORIGINS)
  env.SERIES_OPENLIST_ORIGINS=[...dav,'https://dav.reader.test'].join(',')
@@ -52,10 +54,16 @@ export function installLabNetwork(env){
   if(u.href==='https://open.feishu.cn/open-apis/bot/v2/hook/reader-local-fixture'){
    const payload=await request.json()
    if(payload.msg_type!=='interactive'||!payload.card||!payload.sign)throw Error('INVALID_TEST_CARD')
+   const expected=createHmac('sha256',payload.timestamp+'\nlab').digest('base64')
+   if(payload.sign!==expected||Math.abs(Date.now()/1000-Number(payload.timestamp))>300)return Response.json({code:19021})
+   const card=JSON.stringify(payload.card)
+   console.log('LOCAL_DIGEST_RECEIVED',Buffer.byteLength(card),createHash('sha256').update(card).digest('hex'))
    return Response.json({code:0})
   }
   // Only allow the private series adapter's read operations. Never follow redirects implicitly.
   if(request.redirect==='manual'&&u.protocol==='https:'&&!request.headers.has('cookie')){
+   if(feeds.has(u.href)&&request.method==='GET'&&!request.headers.has('authorization')&&
+      request.headers.get('user-agent')==='ReadingRoom-RSS/1.0')return upstream(request)
    const range=request.method==='GET'&&/^bytes=\d+-\d+$/.test(request.headers.get('range')||'')
    const auth=request.headers.get('authorization')
    if(dav.has(u.origin)&&u.pathname.startsWith('/dav/')&&auth?.startsWith('Basic ')&&

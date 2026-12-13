@@ -4,9 +4,14 @@ import {installLabNetwork} from './lab.mjs'
 
 test('OpenList fixture network isolates credentials, hosts and methods',async t=>{
  const original=globalThis.fetch
+ const savedUrls=process.env.READER_RSS_URLS
+ const feed='https://feeds.example.org/news.xml'
+ process.env.READER_RSS_URLS=feed
  const fixtures=process.env.READER_LAB_FIXTURES
  t.after(()=>{
   globalThis.fetch=original
+  if(savedUrls===undefined)delete process.env.READER_RSS_URLS
+  else process.env.READER_RSS_URLS=savedUrls
   if(fixtures===undefined)delete process.env.READER_LAB_FIXTURES
   else process.env.READER_LAB_FIXTURES=fixtures
  })
@@ -21,7 +26,13 @@ test('OpenList fixture network isolates credentials, hosts and methods',async t=
  await fetch(dav+'/dav/',{...manual,headers,method:'PROPFIND'})
  await fetch(dav+'/dav/book.pdf',{...manual,headers})
  await fetch(media+'/file',{...manual,headers:range})
+ const rss={'user-agent':'ReadingRoom-RSS/1.0'}
+ await fetch(feed,{...manual,headers:rss})
  for(const [url,init] of [
+  [feed+'?other',{headers:rss}],
+  [feed,{headers:{...rss,authorization:'Basic test'}}],
+  [feed,{headers:rss,method:'POST'}],
+  [feed,{headers:rss,redirect:'follow'}],
   [media+'/file',{headers}],
   [media+'/file',{headers:{...range,cookie:'session=test'}}],
   [dav+'/dav/',{method:'DELETE',headers}],
@@ -30,6 +41,6 @@ test('OpenList fixture network isolates credentials, hosts and methods',async t=
   ['https://blocked.example.org/file',{headers:range}],
   ['https://open.feishu.cn/open-apis/bot/v2/hook/other',{method:'POST'}]
  ])await assert.rejects(fetch(url,{...manual,...init}),/EXTERNAL_REQUEST_DISABLED/)
- assert.equal(sent.length,3)
+ assert.equal(sent.length,4)
  assert.equal(sent[2].headers.has('authorization'),false)
 })

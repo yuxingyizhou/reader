@@ -56,7 +56,21 @@ home.mjs 在独立浏览器上下文通过 IP 入口进入公共与个人书房�
 (Get-Content -Raw selfhost/sample/test.json | ConvertFrom-Json).logins | Select-Object email,password
 ~~~
 
-恢复演练用 node selfhost/restore-lab.mjs。只适用于小型合成样本。暂停本机演练站写入，内存中保存 SQL 和 tar，在随机新项目恢复，核对六表计数、原密码、文件哈希、书签笔记和阅读位置，Edge 打开正文后切回原样本站。保留隔离卷。仅在未修改原始样本进度时运行。停止本地站用 docker compose -f selfhost/compose.yaml stop。
+恢复演练用 node selfhost/restore-lab.mjs。只适用于小型合成样本。暂停本机演练站写入，内存中保存 SQL 和 tar，在随机新项目恢复，用 manifest.mjs 比较每张表的行数和排序后的行哈希，核对私有文件字节数、哈希、原密码、书签笔记和阅读位置，Edge 打开正文后切回原样本站。保留隔离卷。仅在未修改原始样本进度时运行。停止本地站用 docker compose -f selfhost/compose.yaml stop。
+
+## 真实 RSS 与本地简报
+
+在 selfhost/.env 添加以下配置，随后用 Compose 重新创建 API。演练环境仅允许指定完整 URL 的匿名 GET，发生跳转时目标也需要单独列入。其他外部服务继续隔离。
+
+~~~dotenv
+READER_RSS_URLS=https://www.johndcook.com/blog/feed/,https://openai.com/news/rss.xml,https://eli.thegreenplace.net/feeds/all.atom.xml,https://blog.cloudflare.com/rss/
+~~~
+
+node selfhost/live-rss.mjs 使用第二个样本账号，抓取四个公开源，对照缓存并导入订阅。追加 --schedule 会占用该账号当天的一次简报名额，拒绝替换现有绑定。脚本安排下一分钟左右的定时任务，验证签名卡片、本次更新和同日去重，最后解除临时绑定。只在未绑定机器人且当天未发送的测试账号使用。若强行中断，检查账号的简报设置。日志 LOCAL_DIGEST_RECEIVED 仅输出卡片长度和摘要。测试任务显示 sent 仅表示本地接收成功，外部飞书未参与。运行 node selfhost/live-rss.mjs --verify-restored 可在演练站重启后分页查看所有缓存，检查文章 ID 去重及抓取时间。该检查临时取消样本账号的展示天数限制，退出时恢复。
+
+## 旧归档验证
+
+fresh-lab.mjs 在临时 MySQL 使用原 RssArchive 和内存 SQLite 生成 61 篇样本，依次执行 exportFeed 和 importArchive。来源序号保存在 source_sequence，站内分页使用新的全局 seq。保留无日期和空正文，验证导入重跑、冲突、截断回滚及跨页排序。仅支持完整单源 SQL 流，混合 KV、来源错配和未完成流均拒绝入库。正式对象枚举、旧 KV 对账和真实全量导入仍需单独演练。
 
 ## 只读 OpenList 联调
 
