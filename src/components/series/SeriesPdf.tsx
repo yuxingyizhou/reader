@@ -11,6 +11,17 @@ import styles from './series.module.css';
 
 async function readRange(url:string,start:number,end:number,signal:AbortSignal){
  const response=await fetch(url,{signal,credentials:'same-origin',cache:'no-store',headers:{Range:'bytes='+start+'-'+(end-1)}});
+ if(response.status===204&&end-start<=65536){
+  const retry=await fetch(url,{signal,credentials:'same-origin',cache:'no-store',
+   headers:{Range:'bytes='+start+'-'+(end-1),Accept:'application/vnd.reader.chunk+json'}});
+  if(retry.status!==200||!retry.headers.get('content-type')?.startsWith('application/json'))
+   throw new ApiError('SERIES_RANGE_UNAVAILABLE');
+  const {data}=await retry.json() as {data?:unknown};
+  if(typeof data!=='string'||data.length!==4*Math.ceil((end-start)/3))throw new ApiError('SERIES_RANGE_UNAVAILABLE');
+  const bytes=Uint8Array.from(atob(data),char=>char.charCodeAt(0));
+  if(bytes.length!==end-start)throw new ApiError('SERIES_RANGE_UNAVAILABLE');
+  return bytes;
+ }
  if(response.status!==206){
   const problem=await response.json().catch(()=>null) as {error?:{code?:string}}|null;
   throw new ApiError(problem?.error?.code||'SERIES_RANGE_UNAVAILABLE');

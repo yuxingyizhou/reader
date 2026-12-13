@@ -1,6 +1,6 @@
 # Reader 服务器版 · 隔离演练
 
-基线为 cloudflare-rebuild 的 0c5be8f。本环境只使用合成样本，禁止接正式域名或真实库。前端直接使用项目的 out 静态导出。Node 复用现有路由、Better Auth、阅读协调器和房间权限检查。Node 转发同源 API 和 RPC，并处理共读 WebSocket。演练镜像拦截外部 fetch，Compose 显式启用本地 RSS、WebDAV 和飞书模拟响应。不会真实发送邮件或简报。关闭 READER_LAB_FIXTURES 后仍禁止外部请求。
+基线为 cloudflare-rebuild 的 0c5be8f。本环境只使用合成样本，禁止接正式域名或真实库。前端直接使用项目的 out 静态导出。Node 复用现有路由、Better Auth、阅读协调器和房间权限检查。Node 转发同源 API 和 RPC，并处理共读 WebSocket。演练镜像拦截外部 fetch，Compose 显式启用本地 RSS、WebDAV 和飞书模拟响应。不会真实发送邮件或简报。可单独配置只读 OpenList。关闭 READER_LAB_FIXTURES 后仍禁止外部请求。
 
 ## 三处数据清单
 
@@ -58,9 +58,17 @@ home.mjs 在独立浏览器上下文通过 IP 入口进入公共与个人书房�
 
 恢复演练用 node selfhost/restore-lab.mjs。只适用于小型合成样本。暂停本机演练站写入，内存中保存 SQL 和 tar，在随机新项目恢复，核对六表计数、原密码、文件哈希、书签笔记和阅读位置，Edge 打开正文后切回原样本站。保留隔离卷。仅在未修改原始样本进度时运行。停止本地站用 docker compose -f selfhost/compose.yaml stop。
 
+## 只读 OpenList 联调
+
+在本机 selfhost/.env 中设置 SERIES_OPENLIST_ORIGINS 为受信任的 HTTPS 站点源，SERIES_MEDIA_REDIRECT_ORIGINS 为实际返回的 HTTPS 下载源。多项以英文逗号分隔，仅写协议和主机，不能带末尾斜杠或签名链接。重新运行 docker compose -f selfhost/compose.yaml up -d --wait。WebDAV 账号的基本路径已是课程父级时，从根目录 / 浏览。下载仅允许 GET Range，跳转不携带 WebDAV 凭证。新存储节点需核对后再加入列表。
+
+用第一个演练账号在专栏页选择真实站点并导入。应用在演练库加密保存连接，原文件留在 OpenList。测试库和恢复卷可能含目录、密文与进度，勿对外分发。模拟测试仍用 dav.reader.test。
+
+联调脚本只适用于测试账号。在 PowerShell 7 设 $env:READER_TEST_SERIES 为已导入的专栏 ID 后运行 node selfhost/openlist.mjs。它在 Edge 验证首尾分段、第二账号无权读取、PDF 渲染、播放与重开续播，会更新第一讲的播放进度。也可不设该 ID，改设 DAV_ORIGIN、DAV_USER、DAV_FOLDER 并通过标准输入传入测试密码，脚本将执行导入，歧义文件分开保留。勿对正式库运行。
+
 ## 上线前仍需完成
 
 - 全库对账、真实 R2 分页清单、DO 导出覆盖证明。生产库保持唯一写入方。
-- 实测 RSS 和简报在中断后的恢复与去重，验证账本跨日、安卓和真实 OpenList。测试副本关闭外发。
+- 实测 RSS 和简报在中断后的恢复与去重，验证账本跨日、安卓和更多 OpenList 存储节点。测试副本关闭外发。
 - 在目标 2 核 2 GB Ubuntu 上拉取预构建镜像，限制测试域访问。负载重叠运行至少 24 小时，核验 OOM、异常重启、重复通知和整机重启。短时容器内存快照不能作为容量结论。
 - 先演练停写、最终全量导入和回滚。增量必须覆盖新增、修改和删除。正式写入前可切回旧入口，写入后先冻结并保全新库和文件，验证回补后才回切。保留旧站和备份。

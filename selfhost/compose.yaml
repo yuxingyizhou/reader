@@ -23,6 +23,8 @@ services:
     environment:
       DB_PASSWORD: ${DB_PASSWORD:?}
       AUTH_SECRET: ${AUTH_SECRET:?}
+      SERIES_OPENLIST_ORIGINS: ${SERIES_OPENLIST_ORIGINS:-}
+      SERIES_MEDIA_REDIRECT_ORIGINS: ${SERIES_MEDIA_REDIRECT_ORIGINS:-}
       READER_LAB_FIXTURES: "1"
       APP_ORIGIN: http://localhost:17840
     depends_on:

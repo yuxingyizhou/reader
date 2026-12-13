@@ -24,7 +24,11 @@ export function installLabNetwork(env){
   return
  }
  const media={pdf:pdfSample(),mp3:silentAudio()}
- env.SERIES_OPENLIST_ORIGINS='https://dav.reader.test'
+ const upstream=globalThis.fetch
+ const origins=value=>new Set((value||'').split(',').map(item=>item.trim()).filter(item=>item.startsWith('https://')))
+ const dav=origins(env.SERIES_OPENLIST_ORIGINS)
+ const mediaHosts=origins(env.SERIES_MEDIA_REDIRECT_ORIGINS)
+ env.SERIES_OPENLIST_ORIGINS=[...dav,'https://dav.reader.test'].join(',')
  globalThis.fetch=async(input,init)=>{
   const request=new Request(input,init)
   const u=new URL(request.url)
@@ -49,6 +53,14 @@ export function installLabNetwork(env){
    const payload=await request.json()
    if(payload.msg_type!=='interactive'||!payload.card||!payload.sign)throw Error('INVALID_TEST_CARD')
    return Response.json({code:0})
+  }
+  // Only allow the private series adapter's read operations. Never follow redirects implicitly.
+  if(request.redirect==='manual'&&u.protocol==='https:'&&!request.headers.has('cookie')){
+   const range=request.method==='GET'&&/^bytes=\d+-\d+$/.test(request.headers.get('range')||'')
+   const auth=request.headers.get('authorization')
+   if(dav.has(u.origin)&&u.pathname.startsWith('/dav/')&&auth?.startsWith('Basic ')&&
+      (request.method==='PROPFIND'||range))return upstream(request)
+   if(mediaHosts.has(u.origin)&&!request.headers.has('authorization')&&range)return upstream(request)
   }
   throw Error('EXTERNAL_REQUEST_DISABLED')
  }

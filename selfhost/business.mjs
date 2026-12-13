@@ -72,7 +72,12 @@ test('OpenList preview import range progress',async()=>{
  const ch=(await api('series/'+id)).chapters[0]
  for(const kind of ['pdf','audio']){
   const path='series/chapters/'+ch.id
-  assert.equal((await api(path+'/media/'+kind,null,'GET',206,{range:'bytes=0-9'})).byteLength,10)
+  const sample=await api(path+'/media/'+kind,null,'GET',206,{range:'bytes=0-9'})
+  assert.equal(sample.byteLength,10)
+  if(kind==='pdf'){
+   const retry=await api(path+'/media/pdf',null,'GET',200,{range:'bytes=0-9',accept:'application/vnd.reader.chunk+json'})
+   assert.deepEqual(Buffer.from(retry.data,'base64'),Buffer.from(sample))
+  }
   const update={kind,position:kind==='pdf'?1:3,complete:false,revision:ch[kind].progress.revision}
   await api(path+'/progress',update,'PUT')
   await api(path+'/progress',update,'PUT',409)

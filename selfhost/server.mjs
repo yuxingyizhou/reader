@@ -48,6 +48,27 @@ const server=createServer(async(req,res)=>{
   const response=await worker.fetch(request,env)
   res.statusCode=response.status
   for(const [key,v] of response.headers)if(key!=='set-cookie')res.setHeader(key,v)
+  if(response.status===206&&response.headers.get('content-type')==='application/pdf'&&url.pathname.endsWith('/media/pdf')){
+   // Some local download managers consume the PDF response and return 204 to fetch.
+   // An authenticated, bounded retry can request the same bytes in a JSON envelope.
+   if(req.method==='GET'&&headers.get('accept')==='application/vnd.reader.chunk+json'){
+    const size=Number(response.headers.get('content-length'))
+    res.removeHeader('content-range')
+    res.removeHeader('content-length')
+    if(!(size>0&&size<=65536)){
+     await response.body?.cancel()
+     res.writeHead(413).end()
+     return
+    }
+    const data=Buffer.from(await response.arrayBuffer())
+    if(data.length!==size)throw Error('Incomplete range')
+    res.writeHead(200,{'Content-Type':'application/json'})
+    res.end(JSON.stringify({data:data.toString('base64')}))
+    return
+   }
+   res.setHeader('Content-Disposition','inline; filename="page.bin"')
+   res.setHeader('Content-Type','application/octet-stream')
+  }
   const cookies=response.headers.getSetCookie()
   if(cookies.length)res.setHeader('set-cookie',cookies)
   if(response.body)Readable.fromWeb(response.body).on('error',()=>res.destroy()).pipe(res)
