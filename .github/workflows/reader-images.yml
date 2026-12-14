@@ -45,11 +45,24 @@ jobs:
           fi
           schema=$(sha256sum selfhost/{001.sql,migrate.mjs,db.mjs,accounts.mjs,music.mjs,instance.mjs} | sha256sum | cut -d' ' -f1)
           labels=(--label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=$version" --label "reader.schema=$schema")
-          docker build "${labels[@]}" -f selfhost/Webfile -t "$prefix-web:$version" .
-          docker build "${labels[@]}" -t "$prefix-api:$version" selfhost
+          labels+=(--label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY")
+          docker build --provenance=false "${labels[@]}" -f selfhost/Webfile -t "$prefix-web:$version" .
+          docker build --provenance=false "${labels[@]}" -t "$prefix-api:$version" selfhost
           echo "PREFIX=$prefix" >> "$GITHUB_ENV"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "CHANNEL=$channel" >> "$GITHUB_ENV"
+      - name: Export paired images for manual installation
+        run: |
+          docker save "$PREFIX-web:$VERSION" "$PREFIX-api:$VERSION" | gzip -1 > reader-images.tar.gz
+          sha256sum reader-images.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reader-linux-amd64-${{ env.VERSION }}
+          retention-days: 5
+          compression-level: 0
+          path: |
+            reader-images.tar.gz
+            SHA256SUMS
       - name: Publish only after both builds pass
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
