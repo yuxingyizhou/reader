@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -13,6 +13,7 @@ const valid = `{
 }`;
 
 function verify(text: string) {
+  mkdirSync(resolve('artifacts'), {recursive:true});
   const dir = mkdtempSync(resolve('artifacts/config-regression-'));
   const path = join(dir, 'wrangler.jsonc');
   try {
