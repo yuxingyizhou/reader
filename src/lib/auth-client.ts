@@ -23,11 +23,12 @@ function ensureChannel(){
 }
 export function subscribeIdentity(listener:(session:SessionView)=>void){ensureChannel();listeners.add(listener);return()=>{listeners.delete(listener);if(!listeners.size){channel?.close();channel=null;}};}
 export function getSession(){return apiFetch<SessionView>('/api/session');}
-export function getConfig(){return apiFetch<{registrationEnabled:boolean;mailEnabled:boolean;wereadImportEnabled:boolean}>('/api/bookshelf/config');}
+export function getConfig(){return apiFetch<{selfHosted?:boolean;setupRequired?:boolean;setupSecret?:boolean;registrationEnabled:boolean;mailEnabled:boolean;wereadImportEnabled:boolean}>('/api/bookshelf/config');}
 function mutation<T>(work:()=>Promise<T>):Promise<T>{
  ensureChannel();const run=()=>typeof navigator!=='undefined'&&navigator.locks?navigator.locks.request('reader-auth',work):work();const next=tail.then(run);tail=next.catch(()=>{});return next;
 }
 export function signInAnonymous(){return mutation(async()=>{if(await getSession())return;await apiFetch('/api/auth/sign-in/anonymous',{method:'POST',body:'{}'});await refresh(true);});}
 export function signIn(email:string,password:string){return mutation(async()=>{await apiFetch('/api/auth/sign-in/email',{method:'POST',body:JSON.stringify({email,password})});await refresh(true);});}
 export function signOut(){return mutation(async()=>{await apiFetch('/api/auth/sign-out',{method:'POST',body:'{}'});await refresh(true);});}
+export function changeAdminEmail(email:string,password:string){return mutation(async()=>{await apiFetch('/api/admin/email',{method:'POST',body:JSON.stringify({email,password})});await refresh(true);});}
 export function changePassword(currentPassword:string,newPassword:string){return mutation(async()=>{await apiFetch('/api/auth/change-password',{method:'POST',body:JSON.stringify({currentPassword,newPassword,revokeOtherSessions:true})});await refresh(true);});}

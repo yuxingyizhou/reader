@@ -15,16 +15,29 @@ export async function locked(name,work){
 }
 export async function runJobs(env,now=Date.now(),maintenance=false){
  return locked('reader:jobs',async()=>{
-  await runFeishuDaily(env,now)
+  if(process.env.READER_LAB_FIXTURES==='1'||process.env.NOTIFICATIONS_ENABLED==='1')await runFeishuDaily(env,now)
   if(maintenance){
    await sweepReaderFiles(env)
    await drainCoverCleanup(env)
-   await processCoverJobs(env,1)
+   if(process.env.READER_LAB_FIXTURES==='1')await processCoverJobs(env,1)
    await processOrganizerJobs(env)
   }
  })
 }
 export function startJobs(env){
+ // Slow image hosts must not hold the digest lock or delay notifications.
+ if(process.env.READER_LAB_FIXTURES!=='1'){
+  async function covers(){
+   let delay=15000
+   try{
+    await locked('reader:covers',async()=>{
+     if((await processCoverJobs(env,3)).processed)delay=1000
+    })
+   }catch(e){console.error('Cover job failed',e.code||e.name)}
+   finally{setTimeout(covers,delay).unref()}
+  }
+  covers()
+ }
  let next=0,busy=false
  async function tick(){
   if(busy)return

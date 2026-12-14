@@ -74,3 +74,9 @@ it('cancels a response that exceeds the feed limit without a content-length head
  await expect(fetchFeed('https://example.org/feed',async()=>new Response(stream))).rejects.toThrow('RSS_TOO_LARGE');
  expect(cancelled).toBe(true);
 });
+
+it('preserves bare ampersands without accepting entity declarations',()=>{
+ const url='https://example.org/rss';
+ expect(parseFeed(rss.replace('A &amp; B','AT&T searchlight'),url).items[0].title).toBe('AT&T searchlight');
+ expect(()=>parseFeed('<!DOCTYPE rss [<!ENTITY x "test">]>'+rss,url)).toThrow();
+});

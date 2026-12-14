@@ -58,6 +58,7 @@ function dialect(sql){
   .replaceAll("json_group_array(","JSON_ARRAYAGG(")
   .replaceAll("epub_intro IS ?","epub_intro <=> ?")
   .replaceAll("'$.entryIds['||CAST(? AS INTEGER)||']'","CONCAT('$.entryIds[',CAST(? AS UNSIGNED),']')")
+  .replaceAll("CAST(strftime('%s','now') AS INTEGER)*1000","UNIX_TIMESTAMP()*1000")
   .replaceAll('expiresAt>?','expiresAt>FROM_UNIXTIME(?/1000)')
   .replace(/ON CONFLICT\((\w+)[^)]*\) DO NOTHING/gi,'ON DUPLICATE KEY UPDATE $1=$1')
   .replace(/json_array_length/gi,'JSON_LENGTH')

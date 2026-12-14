@@ -26,7 +26,7 @@ import {requireAdmin} from './auth/auth-guard';
 import {deletePublicBook,deleteUserAccount} from './admin/admin-delete';
 import {mutateReaderState} from './reader/reader-state-store';
 import type {ReaderScope,ReaderOperation} from '../../lib/reader/state-types';
-const booksMethods=new Set(['catalog_books','catalog_books_page','add_book','get_book','my_book_shelf','my_reading_history','save_reading_note','delete_reading_note','delete_reading_record','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page','discussion_list','publish_summary','edit_summary','delete_summary']);
+const booksMethods=new Set(['catalog_books','catalog_books_page','add_book','get_book','my_book_shelf','my_reading_history','save_reading_note','delete_reading_note','delete_reading_record','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page']);
 const shelfMethods=new Set(['get_personal_shelf_entry','my_removed_shelf','my_personal_shelf','add_shelf_entry','update_shelf_entry','hide_shelf_entry','delete_shelf_entries','restore_shelf_entry','register_private_shelf_book','prepare_private_epub','register_shelf_book','shelf_reading_context','preview_shelf_import','import_shelf_batch','my_weread_sync_targets']);
 const RSS_CACHE_TTL=10*60_000;
 const RSS_MANUAL_INTERVAL=30_000;

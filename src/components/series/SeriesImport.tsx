@@ -6,15 +6,15 @@ import {seriesApi,seriesError} from '@/lib/series/api';
 import type {SeriesChoice,SeriesConnection,SeriesFolder,SeriesMediaKind,SeriesPreview,SeriesPreviewGroup} from '@/lib/series/types';
 import styles from './series.module.css';
 
-type Props={origins:string[];rescanId?:string;onClose:()=>void;onSaved:(id:string)=>void};
+type Props={rescanId?:string;onClose:()=>void;onSaved:(id:string)=>void};
 
-export default function SeriesImport({origins,rescanId,onClose,onSaved}:Props){
- const [origin,setOrigin]=useState(origins[0]??''),[username,setUsername]=useState(''),[password,setPassword]=useState('');
+export default function SeriesImport({rescanId,onClose,onSaved}:Props){
+ const [origin,setOrigin]=useState(''),[username,setUsername]=useState(''),[password,setPassword]=useState('');
  const [folder,setFolder]=useState('/'),[listing,setListing]=useState<{folders:SeriesFolder[];mediaCount:number}|null>(null);
  const [preview,setPreview]=useState<SeriesPreview|null>(null),[title,setTitle]=useState(''),[author,setAuthor]=useState('');
  const [choices,setChoices]=useState<Record<string,SeriesChoice>>({}),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const request=useRef<AbortController|null>(null);
- const connection:SeriesConnection={origin,username:username.trim(),password};
+ const connection:SeriesConnection={origin:origin.trim().replace(/\/+$/,''),username:username.trim(),password};
  useEffect(()=>()=>request.current?.abort(),[]);
  async function work(action:(signal:AbortSignal)=>Promise<void>){
   if(busy)return;
@@ -96,12 +96,12 @@ export default function SeriesImport({origins,rescanId,onClose,onSaved}:Props){
   </form>:rescanId?<button className="button primary" disabled={busy} onClick={scan}>{busy?'正在扫描…':'扫描更新'}</button>:
    <form className={styles.importForm} onSubmit={event=>{event.preventDefault();browse('/');}}>
     {!listing&&<>
-     <div className={styles.formFields}>
-      <label className="field">OpenList 地址<select value={origin} disabled={busy} onChange={event=>setOrigin(event.target.value)}>{origins.map(value=><option key={value}>{value}</option>)}</select></label>
+     <div className={styles.connectionFields}>
+      <label className="field">OpenList 地址<input required type="url" placeholder="https://openlist.example.com" autoComplete="off" spellCheck={false} maxLength={241} value={origin} disabled={busy} onChange={event=>setOrigin(event.target.value)}/></label>
       <label className="field">账号<input required value={username} maxLength={120} autoComplete="off" disabled={busy} onChange={event=>setUsername(event.target.value)}/></label>
       <label className="field">密码<input required type="password" value={password} maxLength={400} autoComplete="new-password" disabled={busy} onChange={event=>setPassword(event.target.value)}/></label>
      </div>
-     <button className="button primary" disabled={busy||!origin||!username.trim()||!password}>{busy?'正在连接…':'连接'}</button>
+     <button className="button primary" disabled={busy||!connection.origin||!username.trim()||!password}>{busy?'正在连接…':'连接'}</button>
     </>}
     {listing&&<>
      <p className={styles.folderPath}>{folder==='/'?'OpenList 根目录':folder}</p>

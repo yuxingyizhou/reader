@@ -24,7 +24,7 @@ export async function createHarness(options:{wereadEnabled?:boolean;musicEnabled
    ...(options.isbnAppcode?{ISBN_JISU_APPCODE:options.isbnAppcode}:{}),
    ...(options.seriesOrigins?{SERIES_OPENLIST_ORIGINS:options.seriesOrigins,SERIES_MEDIA_REDIRECT_ORIGINS:options.seriesRedirectOrigins||''}:{}),
    ...(options.musicEnabled?{
-    MUSIC_ENABLED:'true',MUSIC_CREDENTIAL_KEY:btoa('a'.repeat(32)),NETEASE_API_BASE:'https://music-api.yuxingyizhou.top'
+    MUSIC_ENABLED:'true',MUSIC_CREDENTIAL_KEY:btoa('a'.repeat(32)),NETEASE_API_BASE:'https://music.example.com'
    }:{})
   }
  }));

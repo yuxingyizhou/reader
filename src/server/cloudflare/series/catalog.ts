@@ -55,10 +55,11 @@ export async function previewSeries(env:Env,actor:Actor,source:SeriesConnection|
  const groups=pairSeriesFiles(files);
  const active=previous.filter(file=>file.available);
  const byPath=new Map(active.map(file=>[file.path,file]));
+ const choices=active.length?byPath:new Map(previous.map(file=>[file.path,file]));
  const currentPaths=new Set(files.map(file=>file.path));
  for(const group of groups){
-  const previousFiles=group.files.filter(file=>byPath.has(file.path));
-  if(previousFiles.some(file=>byPath.get(file.path)?.is_split)){
+  const previousFiles=group.files.filter(file=>choices.has(file.path));
+  if(previousFiles.some(file=>choices.get(file.path)?.is_split)){
    group.choice={split:true};continue;
   }
   if(group.choice)continue;
@@ -149,9 +150,27 @@ export async function importSeries(env:Env,actor:Actor,input:Record<string,unkno
  return {id:draft.seriesId};
 }
 
+export async function removeSeries(env:Env,actor:Actor,id:string,input:Record<string,unknown>){
+ const {mode,version}=input;
+ if((mode!=='files'&&mode!=='all')||typeof version!=='string'||!version)fail('INVALID_INPUT');
+ const guard=' WHERE id=? AND owner_id=? AND commit_id=? AND '+liveSession;
+ const now=Date.now(),args=[id,actor.userId,version,actor.sessionId,actor.userId,now];
+ // Progress references media rows. Keep their identity for a later rescan.
+ const token=crypto.randomUUID();
+ const result=mode==='all'
+  ?await env.DB.prepare('DELETE FROM private_series'+guard).bind(...args).run()
+  :(await env.DB.batch([
+    env.DB.prepare('UPDATE private_series SET revision=revision+1,commit_id=?,updated_at=?'+guard).bind(token,now,...args),
+    env.DB.prepare('UPDATE series_media SET available=0 WHERE chapter_id IN (SELECT id FROM series_chapters WHERE series_id=?) AND EXISTS(SELECT 1 FROM private_series WHERE id=? AND owner_id=? AND commit_id=?)').bind(id,id,actor.userId,token)
+   ]))[0];
+ if(!result.meta.changes)fail('SERIES_CHANGED',409);
+ return {ok:true};
+}
+
 export async function listSeries(env:Env,owner:string):Promise<SeriesSummary[]>{
  return read<SeriesSummary>(env.DB,{sql:
-  'SELECT s.id,s.title,s.author,s.updated_at updatedAt,'+
+  'SELECT s.id,s.title,s.author,s.updated_at updatedAt,s.commit_id version,'+
+  ' EXISTS(SELECT 1 FROM series_chapters c JOIN series_media m ON c.id=m.chapter_id WHERE c.series_id=s.id AND m.available=1) hasFiles,'+
   ' (SELECT count(*) FROM series_chapters c WHERE c.series_id=s.id) chapters,'+
   ' (SELECT count(*) FROM series_chapters c WHERE c.series_id=s.id AND EXISTS(SELECT 1 FROM series_media m WHERE m.chapter_id=c.id AND m.available=1)'+
   ' AND NOT EXISTS(SELECT 1 FROM series_media m LEFT JOIN series_progress p USING(chapter_id,kind) WHERE m.chapter_id=c.id AND m.available=1 AND COALESCE(p.complete,0)=0)) completed'+

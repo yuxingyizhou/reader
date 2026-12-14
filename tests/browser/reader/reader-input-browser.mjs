@@ -17,12 +17,33 @@ try{
   await page.mouse.move(rect.x+70,rect.y+rect.height*.55);await page.mouse.down();await page.mouse.move(rect.x+rect.width-40,rect.y+rect.height*.52,{steps:20});await page.mouse.up();await changed(next);assert.equal(await cfi(),before,mode+' reverse edge drag restores page');
   await page.mouse.move(rect.x+rect.width-70,rect.y+rect.height*.55);await page.mouse.down();await page.mouse.move(rect.x+rect.width-160,rect.y+rect.height*.55,{steps:5});await page.evaluate(()=>window.enabled=false);await page.mouse.move(rect.x+40,rect.y+rect.height*.52,{steps:15});await page.mouse.up();await page.waitForTimeout(850);assert.equal(await cfi(),before,'Disabling interaction midway through a drag must cancel it');await page.evaluate(()=>window.enabled=true);
   const illustration=await page.locator('.reader-page iframe:visible').first().contentFrame().locator('img').boundingBox();assert.ok(illustration,'Fixture illustration must be visible');await page.mouse.move(illustration.x+illustration.width/2,illustration.y+illustration.height/2);await page.mouse.wheel(0,100);await changed(before);next=await cfi();await page.waitForTimeout(850);await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height*.4);await page.mouse.wheel(0,-100);await changed(next);assert.equal(await cfi(),before,'Wheel over an illustration must page normally');await page.waitForTimeout(850);
-  const inputs=await page.evaluate(()=>window.inputs);await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height*.4);await page.mouse.wheel(0,100);await changed(before);next=await cfi();for(let i=0;i<8;i++)await page.mouse.wheel(0,80);await page.waitForTimeout(850);assert.equal(await cfi(),next,'A wheel burst must not skip several pages');assert.ok(await page.evaluate(()=>window.inputs)>inputs,'Trusted wheel input counts as reader activity');
+  const inputs=await page.evaluate(()=>window.inputs);await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height*.4);await page.mouse.wheel(0,100);await changed(before);next=await cfi();await page.mouse.wheel(0,80);await changed(next);const twice=await cfi();await page.mouse.wheel(0,-80);await changed(twice);assert.equal(await cfi(),next);assert.ok(await page.evaluate(()=>window.inputs)>inputs,'Trusted wheel input counts as reader activity');
   await page.mouse.wheel(0,-100);await changed(next);assert.equal(await cfi(),before,'Wheel up returns to previous page');await page.waitForTimeout(850);
   const frame=page.locator('.reader-page iframe:visible').first();await frame.evaluate(frame=>{frame.contentDocument.body.tabIndex=0;frame.contentDocument.body.focus();});await page.keyboard.press('ArrowDown');await changed(before);next=await cfi();await page.keyboard.press('ArrowUp');await changed(next);assert.equal(await cfi(),before,'Up and down keys page in the focused EPUB document');
+  await page.evaluate(mode=>window.engine.configure({fontSize:19,lineHeight:1.9,theme:'paper',animation:true,pageMode:mode}),mode);
+  await page.evaluate(()=>window.engine.go('c1.xhtml'));
+  const start=await cfi();
+  const burst=keys=>page.evaluate(keys=>{
+   const doc=document.querySelector('.reader-page iframe').contentDocument;
+   for(const key of keys)doc.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+  },keys);
+  await burst(['ArrowRight']);
+  await page.waitForTimeout(110);
+  await page.evaluate(()=>{
+   const doc=document.querySelector('.reader-page iframe').contentDocument;
+   for(const key of ['ArrowRight','ArrowDown','PageDown'])doc.dispatchEvent(new KeyboardEvent('keydown',{key,repeat:true,bubbles:true}));
+  });
+  await burst(['ArrowRight','PageDown']);
+  await page.waitForFunction(()=>window.position.pageIndex>=3,undefined,{timeout:4000});
+  await page.waitForTimeout(1100);
+  assert.equal(await page.evaluate(()=>window.position.pageIndex),mode==='single'?3:6,'Only separate presses turn pages');
+  await burst(['PageUp','ArrowLeft','ArrowLeft']);
+  await page.waitForFunction(start=>window.position.cfi===start,start,{timeout:4000});
+  await page.evaluate(mode=>window.engine.configure({fontSize:19,lineHeight:1.9,theme:'paper',animation:false,pageMode:mode}),mode);
+  await page.evaluate(()=>window.engine.go('c1.xhtml'));
   await page.evaluate(()=>window.enabled=false);await page.mouse.move(rect.x+rect.width-70,rect.y+rect.height*.45);await page.mouse.click(rect.x+rect.width-70,rect.y+rect.height*.45);await page.mouse.wheel(0,100);await page.keyboard.press('ArrowDown');await page.waitForTimeout(400);assert.equal(await cfi(),before,'Open panels/confirmation disable all reading gestures');await page.evaluate(()=>window.enabled=true);
   await frame.evaluate(frame=>{const doc=frame.contentDocument,range=doc.createRange();range.selectNodeContents(doc.querySelector('p'));doc.getSelection().removeAllRanges();doc.getSelection().addRange(range);});await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height*.4);await page.mouse.wheel(0,100);await page.keyboard.press('ArrowDown');await page.waitForTimeout(250);assert.equal(await cfi(),before,'Text selection must keep wheel/arrow gestures from changing pages');await frame.evaluate(frame=>frame.contentDocument.getSelection().removeAllRanges());
  }
  await page.evaluate(()=>window.engine.dispose());assert.equal(await page.locator('#host iframe').count(),0);
- console.log('PASS left/right edge tap and drag, reverse paging, wheel burst throttling/activity, up/down keys, single/double layout, selection/panel guards and disposal.');
+ console.log('PASS left/right edge tap and drag, reverse paging, continuous wheel and keyboard paging/activity, up/down keys, single/double layout, selection/panel guards and disposal.');
 }finally{await fixture.close();}

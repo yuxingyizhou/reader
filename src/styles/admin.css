@@ -82,3 +82,16 @@
 .admin-cover-actions{display:flex;flex-direction:column;align-items:stretch;gap:10px}.admin-cover-actions>button{min-height:44px;padding:10px 12px;gap:8px;font-size:var(--font-control);border-color:var(--color-border);background:var(--color-surface);color:var(--color-text);border-radius:var(--radius-sm)}.admin-cover-actions>button:hover{background:var(--color-hover)}
 @media(max-width:1100px){.admin-covers{padding:22px}.admin-cover-list>li{gap:18px;grid-template-columns:56px minmax(0,1fr) 120px}.admin-cover-thumb{width:56px;height:82px}.admin-cover-stats{gap:20px 26px}}
 @media(max-width:750px){.admin-covers{padding:18px}.admin-cover-toolbar{flex-wrap:wrap}.admin-cover-toolbar>.field{flex-basis:calc(100% - 100px)}.admin-cover-list>li{grid-template-columns:48px minmax(0,1fr) 110px;gap:14px}.admin-cover-thumb{width:48px;height:72px}.admin-cover-actions>button{padding-inline:8px}.admin-cover-copy h3{font-size:var(--font-body)}}
+
+.admin-tabs{overflow-x:auto}
+.admin-tabs>button{white-space:nowrap;flex-shrink:0}
+#admin-panel-music .admin-account-form{grid-template-columns:minmax(0,1fr)}
+#admin-panel-music label:has(input[type=checkbox]){display:flex;align-items:center;gap:10px;line-height:1.6}
+#admin-panel-music input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--color-accent)}
+@media(max-width:680px){
+ .admin-site main.admin-main{grid-template-columns:minmax(0,1fr)}
+ .admin-site main.admin-main .admin-tabs{grid-column:1;grid-row:auto;position:static;flex-direction:row;flex-wrap:wrap;gap:3px}
+ .admin-site main.admin-main :is(.admin-panel,.admin-error,.admin-notice){grid-column:1}
+ .admin-site main.admin-main .admin-tabs>button{padding:8px;gap:5px}
+ #admin-panel-music .admin-create-card{padding:16px}
+}

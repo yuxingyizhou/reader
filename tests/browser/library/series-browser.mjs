@@ -55,7 +55,7 @@ const stub=(kind,id,bytes)=>({
 });
 async function handle(route){
  const request=route.request(),{pathname}=new URL(request.url());
- if(pathname==='/api/series')return route.fulfill({json:{origins:[origin],items:imported?[{id:course,title:'课程样书',author:'测试作者',chapters:2,completed:0}]:[]}});
+ if(pathname==='/api/series')return route.fulfill({json:{canImport:true,items:imported?[{id:course,title:'课程样书',author:'测试作者',chapters:2,completed:0}]:[]}});
  if(pathname.endsWith('/browse')){
   const input=request.postDataJSON();
   assert.equal(input.origin,origin);
@@ -121,9 +121,13 @@ try{
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(server.base+'/bookshelf');
  await expect(page.getByRole('button',{name:'添加 / 导入书籍'})).toBeEnabled();
- await page.getByRole('link',{name:'专栏',exact:true}).click();
- await expect(page).toHaveURL(/\/series\/?$/);
+ await page.getByRole('button',{name:'专栏',exact:true}).click();
+ await expect(page).toHaveURL(/manageTab=series/);
  await page.getByRole('button',{name:'导入专栏'}).click();
+ const address=page.getByLabel('OpenList 地址',{exact:true});
+ assert.equal(await address.getAttribute('type'),'url');
+ assert.equal(await address.inputValue(),'');
+ await address.fill(origin+'/');
  await page.getByLabel('账号',{exact:true}).fill('fixture-reader');
  await page.getByLabel('密码',{exact:true}).fill('fixture-password');
  await page.getByRole('button',{name:'连接',exact:true}).click();

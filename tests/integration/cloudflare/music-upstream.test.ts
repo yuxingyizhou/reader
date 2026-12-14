@@ -1,6 +1,6 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {netease,toTrack,toPlaylist,toPlayback} from '../../../src/server/cloudflare/music/upstream';
-const env={NETEASE_API_BASE:'https://music-api.yuxingyizhou.top'} as any;
+const env={NETEASE_API_BASE:'https://music.example.com'} as any;
 afterEach(()=>vi.unstubAllGlobals());
 describe('music upstream boundary',()=>{
  it('isolates POST responses by URL so a URL-only upstream cache cannot pin songs or playlists',async()=>{

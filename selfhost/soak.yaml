@@ -7,6 +7,8 @@ services:
     restart: "no"
     environment:
       APP_ORIGIN: http://localhost:17840
+      READER_LAB_FIXTURES: "1"
+      NOTIFICATIONS_ENABLED: "0"
       READER_RSS_URLS: ""
       SERIES_OPENLIST_ORIGINS: ""
       SERIES_MEDIA_REDIRECT_ORIGINS: ""

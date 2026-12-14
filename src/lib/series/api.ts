@@ -4,7 +4,8 @@ import type {SeriesChoice,SeriesConnection,SeriesDetail,SeriesFolder,SeriesMedia
 const root='/api/series';
 const send=(method:string,body:unknown):RequestInit=>({method,body:JSON.stringify(body)});
 export const seriesApi={
- list:(signal?:AbortSignal)=>apiFetch<{items:SeriesSummary[];origins:string[]}>(root,{signal}),
+ list:(signal?:AbortSignal)=>apiFetch<{items:SeriesSummary[];canImport:boolean}>(root,{signal}),
+ remove:(item:SeriesSummary,mode:'files'|'all')=>apiFetch<{ok:true}>(root+'/'+item.id,send('DELETE',{mode,version:item.version})),
  detail:(id:string,signal?:AbortSignal)=>apiFetch<SeriesDetail>(root+'/'+id,{signal}),
  browse:(connection:SeriesConnection,folder:string,signal:AbortSignal)=>
   apiFetch<{folders:SeriesFolder[];mediaCount:number}>(root+'/browse',{...send('POST',{...connection,folder}),signal}),
@@ -33,6 +34,7 @@ const messages:Record<string,string>={
  SERIES_PREVIEW_EXPIRED:'预览已过期或已更新，请重新扫描。',
  SERIES_RECONNECT:'请重新连接 OpenList。',
  SERIES_UPSTREAM:'暂时无法连接 OpenList，请稍后重试。',
+ SERIES_CHANGED:'专栏已变更，请刷新列表后重试。',
  REVISION_CONFLICT:'云端进度已更新。'
 };
 export function seriesError(error:unknown,fallback='操作失败，请重试。'){

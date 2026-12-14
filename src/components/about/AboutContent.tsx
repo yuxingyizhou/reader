@@ -8,7 +8,8 @@ const chapters = [
   ['timing', '计时是怎样记录的'],
   ['start', '第一次来，怎样开始'],
   ['privacy', '哪些会被别人看到'],
-  ['next', '接下来，准备往哪里走'],
+  ['technology', '这间书房用什么搭建'],
+  ['next', '服务器版的进展'],
 ] as const;
 
 export default function AboutContent({embedded=false}:{embedded?:boolean}){
@@ -17,12 +18,12 @@ export default function AboutContent({embedded=false}:{embedded?:boolean}){
         <div className={styles.intro}>
           <div className={styles.kicker}><Leaf size={15} aria-hidden="true" /> 关于朝生暮死</div>
           <Title id="about-title">把书读下去，<br />也把读过的时间留下来。</Title>
-          <p>朝生暮死是一间可以独处，也可以与人共读的书房。你可以拿着纸质书来，也可以在微信读书或其他软件里阅读。这里陪你坐一会儿，记下读过的时间，收好书架和后来想到的几句话。</p>
+          <p>朝生暮死是你的私人书库和共读书房。可以带一本纸书来计时，接着读上次的 EPUB，也可以订阅喜欢的作者，或一边听专栏一边看讲义。</p>
           <div className={styles.introLinks}>
             <Link href="/">去书房坐一会儿 <ArrowUpRight size={16} aria-hidden="true" /></Link>
             <a href="#start">先看看怎么用 <span aria-hidden="true">↓</span></a>
           </div>
-          <span className={styles.edition}>2026 年 10 月 · 当前版本说明</span>
+          <span className={styles.edition}>2026 年 12 月 · Reader 服务器版</span>
         </div>
 
         <div className={styles.layout}>
@@ -61,7 +62,7 @@ export default function AboutContent({embedded=false}:{embedded?:boolean}){
                 <div>
                   <p><Link href="/bookshelf">我的书架</Link>分为想读、在读和已读。可以手动填写书名和作者，用 ISBN 查询资料，或导入 CSV / JSON 书单。导入前会有预览，也可以批量修改新增书的阅读状态。</p>
                   <p>在读的书会排在前面。点击书脊或封面打开详情，可以编辑资料、查看记录，或点“带这本书去阅读”。书多时，可以搜索、筛选、排序和批量管理。</p>
-                  <p>登录正式账户后，可以用微信读书的个人 API Key 预览书架，再选择导入。已有书籍可以再次同步状态、最近阅读时间和累计时长。Key 不会保存，能够同步哪些信息取决于微信读书实际返回的数据。</p>
+                  <p>站点开启微信读书导入后，登录邮箱账户就可以用微信读书的个人 API Key 预览书架，再选择导入。已有书籍可以再次同步状态、最近阅读时间和累计时长。Key 不会保存，能够同步哪些信息取决于微信读书实际返回的数据。</p>
                 </div>
               </div>
 
@@ -71,6 +72,30 @@ export default function AboutContent({embedded=false}:{embedded?:boolean}){
                   <p>进入书房后，点“打开电子书”切换到阅读模式。3D 房间会收起，下方保留共读状态；返回书房时，阅读位置和计时仍然保留。可以打开本地 EPUB，也可以选择自己上传的版本。正文可以选字，拖动书角或使用按钮翻页；目录、字号、行距和夜间纸色都能调整。</p>
                   <p>文件不会自动上传。登录邮箱账户后，同一版本的阅读位置和书签可以在自己的设备间同步；选中原文，右键或长按，还能划线、高亮、写私人笔记。这些想法只有自己能看到。断网时先留在本机，两台设备的修改冲突时，由你决定保留哪一份。</p>
                   <p>在“我的书架”里添加 EPUB，可以预览书名和作者，再确认上传。文件只供上传的账户阅读；管理员可以管理和删除文件，不能通过阅读接口读取正文。你也可以只选择本地文件，不上传。</p>
+                </div>
+              </div>
+
+              <div className={styles.feature}>
+                <Detail>听专栏，读讲义</Detail>
+                <div>
+                  <p>在书架旁打开<Link href="/bookshelf?manageTab=series">专栏</Link>，选一门课和一讲。站点接入 OpenList 后，可以扫描目录，把同名的 PDF 和 MP3 配成一讲。只有音频或只有讲义，也可以单独使用。</p>
+                  <p>长讲义可以连续滚动。底栏可以暂停、拖动进度、调倍速或打开连续播放。阅读位置和收听进度分开保存，翻看前面的图表时，音频可以接着播。</p>
+                </div>
+              </div>
+
+              <div className={styles.feature}>
+                <Detail>跟着作者读</Detail>
+                <div>
+                  <p>在<Link href="/bookshelf?manageTab=newsletters">订阅管理</Link>添加 RSS 或 Atom 地址，也可以导入 OPML 订阅清单。文章按发布时间由新到旧排列，可以搜索、收藏，或只看未读。</p>
+                  <p>展示天数留空，就能看到已收录的全部文章。这个设置只改变列表范围。作者如果只发布摘要，需要点开原文继续读。站点开启通知后，还可以设置飞书每日简报。</p>
+                </div>
+              </div>
+
+              <div className={styles.feature}>
+                <Detail>整理与分享</Detail>
+                <div>
+                  <p>在书架筛选缺少资料的书，预览简介、分类和标签建议。遇到同名书或不同译本，可以先核对版本。<Link href="/bookshelf?manageTab=insights">阅读统计</Link>能帮你回顾常读作者、分类和评分。</p>
+                  <p>想给朋友推荐几本书时，可以挑选愿意分享的内容，发布公开书库，再把链接发给对方。</p>
                 </div>
               </div>
 
@@ -89,19 +114,12 @@ export default function AboutContent({embedded=false}:{embedded?:boolean}){
                 <div><dt>5 小时</dt><dd>同一本书形成琥珀的累计时长</dd></div>
               </dl>
 
-              <div className={styles.feature}>
-                <Detail>写一点公开的体会</Detail>
-                <div>
-                  <p>每本书会给你分配一个独立的随机匿名名字和 ID。在<Link href="/discussion">匿名讨论</Link>里，可以发表三篇阅读总结，之后再追加一篇后续感想。</p>
-                  <p>简介最多 200 字，正文最多 6000 字，支持 Markdown 排版。列表只展示简介，点“阅读全文”再看正文。公开内容可以修改、撤下或删除；只有已发表的内容占名额，撤下或删除后会释放。私人笔记和公开总结分别保存。</p>
-                </div>
-              </div>
 
-              <div className={styles.feature}>
+<div className={styles.feature}>
                 <Detail>选一点声音</Detail>
                 <div>
-                  <p>可以开启雨声、柔和噪声或翻页声，也可以登录正式账户后连接网易云音乐。点击页面右下角的音乐入口，用网易云 App 扫码，再搜索歌曲、打开歌单或调整播放进度。播放器可以跨页继续播放。</p>
-                  <p>网易云连接凭证只在服务端加密保存，网站不展示网易账号资料。</p>
+                  <p>可以开启雨声、柔和噪声或翻页声。管理员配置并启用网易云音乐后，邮箱账户还可以连接自己的歌单。点击页面右下角的音乐入口，用网易云 App 扫码，再搜索歌曲、打开歌单或调整播放进度。播放器可以跨页继续播放。</p>
+                  <p>连接凭证在 Reader 服务端加密保存。播放和搜索时，站点配置的音乐服务会处理凭证。管理员更换服务地址后，需要重新扫码。</p>
                 </div>
               </div>
             </section>
@@ -123,7 +141,7 @@ export default function AboutContent({embedded=false}:{embedded?:boolean}){
               <div className={styles.chapterNumber}>04 / 从这里开始</div>
               <Chapter className={styles.sectionTitle} id="start-title">第一次来，可以这样开始</Chapter>
               <ol className={styles.steps}>
-                <li><Detail>先让这里认得你</Detail><p>在个人资料里取一个名字，选一个喜欢的人物。已有账户可以用邮箱和密码登录；目前公开注册还未开放。</p></li>
+                <li><Detail>先让这里认得你</Detail><p>在个人资料里取一个名字，选一个喜欢的人物。已有账户可以用邮箱和密码登录。登录窗口有“注册账号”时，可以自行注册。没有这个入口时，请联系管理员创建账号。</p></li>
                 <li><Detail>选房间，也选一本书</Detail><p>从首页进入书房，选房间和本次要读的书。也可以在书架添加 EPUB，从书籍详情点“直接阅读”，不用先进入共读房间。</p></li>
                 <li><Detail>把书放到手边</Detail><p>阅读期间可以休息、继续，或在有空位时换座位。声音和低功耗模式按需要开启。想在这里读 EPUB，点“打开电子书”，选择本地文件或自己上传的版本。</p></li>
                 <li><Detail>读完，再把时间收好</Detail><p>点“结束阅读”。满 10 分钟后保存记录，一句话可写可不写。下次从书架或个人资料找回这本书和记录。</p></li>
@@ -134,26 +152,36 @@ export default function AboutContent({embedded=false}:{embedded?:boolean}){
             <section id="privacy" aria-labelledby="privacy-title">
               <div className={styles.chapterNumber}>05 / 关于公开与私人</div>
               <Chapter className={styles.sectionTitle} id="privacy-title">哪些会被别人看到</Chapter>
-              <p>私人书架、阅读历史和一句话属于你。直接阅读和上传 EPUB 不会公开书名、作者或正文。只有主动把普通书目带进共读房间或参与讨论时，才会登记书名和作者到公共书目；书架来源、个人状态和私人笔记不会随之公开。</p>
-              <p>在共读房间里，别人可以看到你的名字和当下的阅读状态。匿名总结只有在你主动发表后才会公开，每本书使用各自的匿名身份。</p>
+              <p>私人书架、阅读历史和一句话属于你。直接阅读和上传 EPUB 不会公开书名、作者或正文。把普通书目带进共读房间时，书名和作者会登记到公共书目。发布公开书库时，请先核对展示范围。拿到链接的人可以看到你选择公开的内容，无法通过链接下载私人 EPUB。</p>
+              <p>在共读房间里，别人可以看到你的名字和当下的阅读状态。</p>
               <div className={styles.note}>
                 <Detail>移除和删除，是两种操作</Detail>
                 <p>“从书架移除”可以保留阅读记录，之后还可以恢复。“彻底删除”会清除这本书相关的个人数据。操作前会有确认，请按自己的需要选择。</p>
               </div>
             </section>
 
+            <section id="technology" aria-labelledby="technology-title">
+              <div className={styles.chapterNumber}>06 / 技术与存储</div>
+              <Chapter className={styles.sectionTitle} id="technology-title">这间书房用什么搭建</Chapter>
+              <div className={styles.feature}>
+                <Detail>浏览器里</Detail>
+                <div><p>页面使用 React 和 TypeScript 编写，由 Next.js 生成静态站点。Three.js 绘制立体书房，EPUB.js 处理电子书，PDF.js 按当前阅读位置分段绘制讲义。</p></div>
+              </div>
+              <div className={styles.feature}>
+                <Detail>服务器上</Detail>
+                <div><p>Nginx 把页面和 API 放在同一个站点。Node.js 处理登录、订阅更新和阅读记录，WebSocket 把共读状态同步给房间里的其他人。</p></div>
+              </div>
+              <div className={styles.feature}>
+                <Detail>数据放在哪里</Detail>
+                <div><p>MySQL 保存书目、笔记、进度和订阅归档。上传的 EPUB 和缓存的封面放在服务器私有文件目录，读取时核对账户权限。专栏原件仍在 OpenList，播放和阅读需要原服务可用。</p></div>
+              </div>
+            </section>
+
             <section id="next" aria-labelledby="next-title">
-              <div className={styles.chapterNumber}>06 / 以后</div>
-              <Chapter className={styles.sectionTitle} id="next-title">接下来，准备往哪里走</Chapter>
-              <p>眼下先把房间、计时和同步做稳定，听听实际使用的人在哪一步卡住。后面的方向围绕同一件事：让读过的东西更容易接着读，也更容易找回来。</p>
-              <p className={styles.planNotice}>下面是后续方向，尚未上线，也没有承诺日期。</p>
-              <ol className={styles.roadmap}>
-                <li><span>把现在的书页做好</span><Detail>阅读体验</Detail><p>继续改善长章节、技术图表和不同 EPUB 的排版，让翻页和定位更稳定。</p></li>
-                <li><span>再把理解留在书旁边</span><Detail>划线、笔记和回顾</Detail><p>现有的划线、高亮和私人笔记可以同账户同步，也可以撤销和导出。后续继续改善回顾和整理的体验。</p></li>
-                <li><span>有了积累，再接着想</span><Detail>阅读助手</Detail><p>在有足够阅读记录后，帮助接回上次的问题、联系不同书里的想法。</p></li>
-                <li><span>逐步接入其他内容</span><Detail>更多阅读入口</Detail><p>把 RSS、PDF 和网页接入同一条阅读流程，先整理待读，再进入阅读。</p></li>
-              </ol>
-              <p>选择本地文件不会自动上传。确认上传后的 EPUB 保存在你的私人书架中，不向其他账户开放。收费方式尚未确定，等能力和使用体验更清楚后，再谈具体安排。</p>
+              <div className={styles.chapterNumber}>07 / 当前进展</div>
+              <Chapter className={styles.sectionTitle} id="next-title">服务器版的进展</Chapter>
+              <p>服务器版已在本地跑通邮箱登录、书架、EPUB 阅读、共读、RSS 刷新和专栏浏览。微信读书、飞书、OpenList 和网易云音乐需要站点管理员分别配置。</p>
+              <p className={styles.marginNote}>原站仍在运行。完整历史数据迁移、备份恢复和长时间运行还在验证中。两站的新增记录不会自动合并，想保留连续的阅读进度，请先在同一个站点使用。</p>
             </section>
 
             <div className={styles.closing}>

@@ -13,7 +13,7 @@
 .musicAction:hover{background:var(--color-hover)}
 .breadcrumb{display:flex;gap:12px;color:var(--color-text-muted);font-size:var(--font-control);margin-bottom:24px}
 .breadcrumb>*+*::before{content:'/';margin-inline-end:12px;color:var(--color-border-strong)}
-.heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin:0 0 24px;padding-bottom:18px;border-bottom:1px solid var(--color-border)}
+.heading{display:flex;justify-content:space-between;align-items:center;gap:14px;margin:0 0 24px;padding-bottom:18px;border-bottom:1px solid var(--color-border)}
 .heading h1{margin:0;font:400 var(--font-heading)/1.35 var(--font-serif),serif;overflow-wrap:anywhere}
 .heading p{margin:8px 0 0;color:var(--color-text-muted)}
 .headingActions{display:flex;align-items:center;gap:10px;flex-shrink:0}
@@ -56,6 +56,18 @@
 .pdfPage{position:relative;background:#fff;margin-inline:auto}
 .pdfPage canvas{display:block;position:absolute;inset-inline-start:0}
 .folderList,.previewList{max-height:min(38dvh,350px);overflow:auto;overscroll-behavior:contain}
+.connectionFields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:end}
+.connectionFields>:global(.field){display:grid;gap:8px;min-width:0;margin:0}
+.connectionFields :is(input,select){box-sizing:border-box;width:100%;height:44px;min-width:0;margin:0}
+.manageRow{display:flex;align-items:center;gap:10px}
+.collections .manageRow>a{flex:1;min-width:0;border:0;overflow-wrap:anywhere}
+.manageRow{border-bottom:1px solid var(--color-border)}
+.manageRow>button{flex:none;color:var(--color-danger)}
+.removeForm{display:grid;gap:16px;overflow-wrap:anywhere}
+.removeForm label{display:flex;align-items:baseline;gap:8px;cursor:pointer}
+.removeForm input{width:16px;height:16px;flex:none;accent-color:var(--color-accent)}
+.removeForm p{color:var(--color-text-muted)}
+@media(max-width:700px){.connectionFields{grid-template-columns:1fr}.headingActions{flex-wrap:wrap;max-width:100%}}
 .importForm{display:grid;gap:12px}
 .importForm p{margin:0;color:var(--color-text-muted)}
 .importForm>button{justify-self:start}

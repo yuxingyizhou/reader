@@ -1,6 +1,22 @@
-# Reader 服务器版 · 隔离演练
+# Reader 服务器版
 
-基线为 cloudflare-rebuild 的 0c5be8f。本环境只使用合成样本，禁止接正式域名或真实库。前端直接使用项目的 out 静态导出。Node 复用现有路由、Better Auth、阅读协调器和房间权限检查。Node 转发同源 API 和 RPC，并处理共读 WebSocket。演练镜像拦截外部 fetch，Compose 显式启用本地 RSS、WebDAV 和飞书模拟响应。不会真实发送邮件或简报。可单独配置只读 OpenList。关闭 READER_LAB_FIXTURES 后仍禁止外部请求。
+默认运行 Node、MySQL 和本地私有文件服务。Web 使用 Next.js 静态导出。真实 RSS、封面和 Open Library 通过 HTTPS 访问，新增订阅无需修改配置。每次连接时检查 DNS 结果，拒绝私网和本机地址，重定向由各服务逐跳校验。OpenList 仍需配置受信任的服务地址。
+
+## 运行配置
+
+保留已有数据库和文件卷。新环境用 node selfhost/init.mjs 初始化密钥，已有环境沿用原值。设置 APP_ORIGIN 为浏览器访问的完整源（不带尾斜杠）。本机默认 http://localhost:17840。对外服务通过反向代理提供 HTTPS。新库自动创建待初始化的管理员。测试账号、测试卷和测试密钥仅限本机。
+
+邮件与飞书默认不发送。确认配置后设置 NOTIFICATIONS_ENABLED=1 启用真实通知。邮件还需 RESEND_API_KEY 和 EMAIL_FROM。不要在副本上开启。真实站点不要运行下文的样本导入和演练命令。
+
+## 账号与注册
+
+首次连接空库时，打开账户窗口，输入 admin@outlook.com、初始密码 123456 和至少 12 位的新密码。初始密码不能建立正常登录会话。除默认 localhost 地址外，初始化还必须提供与服务器 ADMIN_BOOTSTRAP_SECRET 一致的随机密钥。初始化完成后清除该变量并重新创建 API 容器。保留数据库卷时重建不会重置账号。迁移现有用户时先导入数据再首次启动服务。
+
+管理员在“我的账户”可多次修改邮箱或密码，修改后其他会话失效。账号管理页可直接创建用户，或打开默认关闭的“开放注册”。公开注册仅创建普通用户，不验证邮箱归属，不能据此授予额外权限。关闭注册不影响已创建账号。邮箱按去除两端空格和转为小写后的值唯一约束。
+
+## 网易云音乐
+
+首次初始化默认勾选启用，地址留空。推荐自行部署 [NeteaseCloudMusicApi Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)，重启或升级保留已有设置。管理员可在后台的“网易云音乐”分区关闭服务或填写受信任的 HTTPS API 根地址。测试连接只读取扫码密钥，保存后实时生效。启用状态、地址和修订号存放在 MySQL 的 server_music 表，备份时应包含这张表和 server_accounts。音乐凭证的加密密钥由 AUTH_SECRET 和服务地址派生，旧站的绑定无法直接复用。更换地址会清除已有连接、待确认的二维码和登录请求，用户需要重新扫码。
 
 ## 三处数据清单
 
@@ -23,13 +39,16 @@ rss-export.mjs 只读遍历单个冻结对象，保留原始 JSON，并对旧分
 
 OpenList、飞书等密文依赖旧 AUTH_SECRET。真实迁移时须在隔离密钥环境验证解密并重封装，同时核查 JEV_CREDENTIAL_KEY、MUSIC_CREDENTIAL_KEY 等。禁止将正式密钥写入样本或仓库。
 
-001.sql 是 MySQL 独立建表脚本。inventory.mjs 比较列名、表及外键数量。索引列长度、排序规则、SQLite CHECK、触发器和全部查询语义仍需逐项验证。DB 适配只覆盖本轮路径，版本守卫在事务中加锁。migrate.mjs 追加 MySQL 归档表、索引和业务触发器。jobs.mjs 每分钟尝试取得 MySQL 任务锁，检查每日简报，每十分钟处理清理、封面和整理任务。异常后下一轮重试调度，发出结果不明的简报不能盲目重发。管理员、外部服务和未测试的写操作仍需验证。样本导入仅接受指定表、一份 EPUB 与一张合成封面，逐行比较，冲突即回滚数据库。磁盘文件不在 MySQL 事务内，失败时可能留下未引用文件。重试先验哈希。
+001.sql 是 MySQL 独立建表脚本。inventory.mjs 比较列名、表及外键数量。索引列长度、排序规则、SQLite CHECK、触发器和全部查询语义仍需逐项验证。DB 适配只覆盖本轮路径，版本守卫在事务中加锁。migrate.mjs 追加 MySQL 归档表、索引和业务触发器。jobs.mjs 每分钟尝试取得 MySQL 任务锁，检查每日简报，每十分钟处理清理和整理任务。服务器版封面任务使用独立锁分批运行。异常后下一轮重试调度，发出结果不明的简报不能盲目重发。管理员、外部服务和未测试的写操作仍需验证。样本导入仅接受指定表、一份 EPUB 与一张合成封面，逐行比较，冲突即回滚数据库。磁盘文件不在 MySQL 事务内，失败时可能留下未引用文件。重试先验哈希。
 
-## 本机复现
+## 隔离样本复现
 
-在仓库根目录使用 Node 24、Docker Compose 和 Edge。先安装根项目锁定依赖并按项目说明构建 out。以下命令只在开发机运行。已有 .env 或 sample/test.json 时跳过对应的生成命令。生成器拒绝覆盖旧文件。不要把样本或 .env 发给他人。
+在仓库根目录使用 Node 24、Docker Compose 和 Edge。先安装根项目锁定依赖并按项目说明构建 out。以下命令只在开发机上的独立检出、独立数据卷中运行。请先停止占用 17840 端口的其他服务，或使用另一台开发机。已有 .env 或 sample/test.json 时跳过对应的生成命令。生成器拒绝覆盖旧文件。不要把样本或 .env 发给他人。
 
 ~~~powershell
+$env:COMPOSE_PROJECT_NAME = 'reader-sample-only'
+$env:READER_LAB_FIXTURES = '1'
+$env:NOTIFICATIONS_ENABLED = '0'
 npm.cmd ci --prefix selfhost
 node selfhost/init.mjs
 node selfhost/inventory.mjs
@@ -58,11 +77,12 @@ home.mjs 在独立浏览器上下文通过 IP 入口进入公共与个人书房�
 
 恢复演练用 node selfhost/restore-lab.mjs。只适用于小型合成样本。暂停本机演练站写入，内存中保存 SQL 和 tar，在随机新项目恢复，用 manifest.mjs 比较每张表的行数和排序后的行哈希，核对私有文件字节数、哈希、原密码、书签笔记和阅读位置，Edge 打开正文后切回原样本站。保留隔离卷。仅在未修改原始样本进度时运行。停止本地站用 docker compose -f selfhost/compose.yaml stop。
 
-## 真实 RSS 与本地简报
+## 隔离测试专用
 
-在 selfhost/.env 添加以下配置，随后用 Compose 重新创建 API。演练环境仅允许指定完整 URL 的匿名 GET，发生跳转时目标也需要单独列入。其他外部服务继续隔离。
+以下仅用于模拟测试。READER_LAB_FIXTURES=1 时使用测试接收器，并只放行指定的真实 RSS 地址。正常使用请关闭模拟模式。稳定性测试通过 soak.yaml 单独启用模拟模式。
 
 ~~~dotenv
+READER_LAB_FIXTURES=1
 READER_RSS_URLS=https://www.johndcook.com/blog/feed/,https://openai.com/news/rss.xml,https://eli.thegreenplace.net/feeds/all.atom.xml,https://blog.cloudflare.com/rss/
 ~~~
 
@@ -74,7 +94,7 @@ fresh-lab.mjs 在临时 MySQL 使用原 RssArchive 和内存 SQLite 生成 61 �
 
 ## 只读 OpenList 联调
 
-在本机 selfhost/.env 中设置 SERIES_OPENLIST_ORIGINS 为受信任的 HTTPS 站点源，SERIES_MEDIA_REDIRECT_ORIGINS 为实际返回的 HTTPS 下载源。多项以英文逗号分隔，仅写协议和主机，不能带末尾斜杠或签名链接。重新运行 docker compose -f selfhost/compose.yaml up -d --wait。WebDAV 账号的基本路径已是课程父级时，从根目录 / 浏览。下载仅允许 GET Range，跳转不携带 WebDAV 凭证。新存储节点需核对后再加入列表。
+专栏默认不配置站点。推荐自行部署 [OpenList](https://github.com/OpenListTeam/OpenList)。在本机 selfhost/.env 中设置 SERIES_OPENLIST_ORIGINS 为受信任的 HTTPS 站点源，SERIES_MEDIA_REDIRECT_ORIGINS 为实际返回的 HTTPS 下载源。多项以英文逗号分隔，仅写协议和主机，不能带末尾斜杠或签名链接。重新运行 docker compose -f selfhost/compose.yaml up -d --wait。WebDAV 账号的基本路径已是课程父级时，从根目录 / 浏览。下载仅允许 GET Range，跳转不携带 WebDAV 凭证。新存储节点需核对后再加入列表。
 
 用第一个演练账号在专栏页选择真实站点并导入。应用在演练库加密保存连接，原文件留在 OpenList。测试库和恢复卷可能含目录、密文与进度，勿对外分发。模拟测试仍用 dav.reader.test。
 

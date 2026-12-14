@@ -23,7 +23,7 @@ it('resolves unlinked entries by canonical title/author, guards active reading, 
  const untouched=await run('add_shelf_entry',{p_metadata:metadata('Exact Book','Different Author'),p_status:'read'},who);
  const response={items:[{...(await run('get_personal_shelf_entry',{p_entry_id:twin.id},who)),seconds:18000,amberCreatedAt:'2026-01-01T00:00:00Z',lastReadAt:'2026-01-01T00:00:00Z'}],created:1};
  await h.db.prepare('INSERT INTO shelf_import_receipts(user_id,request_id,payload_hash,response,created_at) VALUES(?,?,?,?,?)').bind(who.userId,'cached-twin','hash',JSON.stringify(response),1000).run();
- await executeBooks(h.db,who,{method:'publish_summary',args:{p_book_id:book.id,p_body:'要删除',p_excerpt:'简介',p_kind:'summary',p_request_id:'unlinked-post'}},2000);
+ await h.db.prepare("INSERT INTO discussion_posts(id,user_id,book_id,slot,kind,body,excerpt,created_at,updated_at) VALUES('old-unlinked',?,?,1,'summary','历史记录','历史简介',1,1)").bind(who.userId,book.id).run();
  await run('delete_shelf_entries',{p_entry_ids:[e.id]},who,3000);
  expect(await h.db.prepare('SELECT COUNT(*) n FROM discussion_posts WHERE user_id=?').bind(who.userId).first('n')).toBe(0);
  expect(await h.db.prepare('SELECT COUNT(*) n FROM reading_visits WHERE user_id=?').bind(who.userId).first('n')).toBe(0);
@@ -55,8 +55,7 @@ it('atomically deletes all selected personal content, removes counters, and allo
  for(let seq=1;seq<=30;seq++)await executeReading(h.db,actor,{method:'reading_command',args:{p_visit_id:visit.visit.id,p_epoch:visit.visit.epoch,p_seq:seq,p_action:'heartbeat',p_activity:true}},1000+seq*20000);
  await executeReading(h.db,actor,{method:'finish_book_session',args:{p_visit_id:visit.visit.id,p_epoch:visit.visit.epoch,p_seq:31,p_body:'只属于我的一句话'}},601000);
  const args={p_entry_ids:[a.id,b.id]},before=await run('get_personal_shelf_entry',{p_entry_id:a.id});
- const postArgs={p_book_id:book.id,p_body:'待删除总结',p_excerpt:'简介',p_kind:'summary',p_request_id:'deleted-post'};
- await executeBooks(h.db,actor,{method:'publish_summary',args:postArgs},2000);
+ await h.db.prepare("INSERT INTO discussion_posts(id,user_id,book_id,slot,kind,body,excerpt,created_at,updated_at) VALUES('old-post',?,?,1,'summary','历史记录','历史简介',1,1)").bind(actor.userId,book.id).run();
  expect(await run('delete_shelf_entries',args)).toEqual({deleted:2});expect(await run('delete_shelf_entries',args)).toEqual({deleted:2});
  expect((await run('my_personal_shelf')).total).toBe(0);expect((await run('my_removed_shelf')).total).toBe(0);
  await expect(run('get_personal_shelf_entry',{p_entry_id:a.id})).rejects.toThrow('FORBIDDEN');
@@ -65,7 +64,7 @@ it('atomically deletes all selected personal content, removes counters, and allo
  expect(history.items).toEqual([]);
  for(const table of ['reading_visits','reading_segments','reading_notes','book_totals','ambers','discussion_posts','anonymous_identities','daily_totals'])expect(await h.db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE user_id=?`).bind(actor.userId).first('n')).toBe(0);
  expect(await h.db.prepare('SELECT COUNT(*) n FROM reading_command_receipts WHERE visit_id=?').bind(visit.visit.id).first('n')).toBe(0);
- await expect(executeBooks(h.db,actor,{method:'publish_summary',args:postArgs},3000)).rejects.toThrow('POST_DELETED');
+ expect(await h.db.prepare("SELECT id FROM discussion_posts WHERE id='old-post'").first('id')).toBeNull();
  expect((await executeReading(h.db,actor,{method:'reading_summary',args:{}},3000) as any).totalSeconds).toBe(0);
 });
 

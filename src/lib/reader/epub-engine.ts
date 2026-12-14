@@ -15,6 +15,7 @@ type PageView={element:HTMLElement;loaded:Promise<void>;cleanups:(()=>void)[];di
 export interface EpubEngine{toc:ReaderTocItem[];go(target:string,options?:{remember?:boolean;cause?:'restore'|'navigate'}):Promise<void>;goAnchor(anchor:ReaderAnchor):Promise<boolean>;seek(progress:number):Promise<void>;changeChapter(direction:-1|1):Promise<void>;back():Promise<void>;search(query:string,options?:{signal?:AbortSignal;onProgress?:(done:number,total:number)=>void}):Promise<ReaderSearchResult[]>;turn(direction:-1|1):Promise<void>;configure(settings:ReaderSettings):Promise<void>;position():ReaderPosition|null;dispose():void;}
 export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderArchive;settings:ReaderSettings;signal:AbortSignal;onPosition:(position:ReaderPosition,meta?:ReaderPositionMeta)=>void;onDocument:(doc:Document,context?:ReaderDocumentContext)=>()=>void;onError?:(error:unknown)=>void;onTurn?:()=>void;canInteract?:()=>boolean;interaction?:ReaderInteraction}):Promise<EpubEngine>{
  const {host,archive,signal}=options;let disposed=false,settings={...options.settings},spot:Spot={section:0,page:0},position:ReaderPosition|null=null,turner:ReturnType<typeof createPageTurner>|null=null,queue=Promise.resolve();
+ let pendingTurns=0;
  let progressBoundary:0|1|null=null;
  const history:string[]=[],weights=new Map<number,number>();let navPath=archive.packagePath;
  const pageViews=new Map<string,PageView>(),layouts=new Map<string,string>();
@@ -99,7 +100,7 @@ export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderA
      record.loaded=made.loaded.then(async()=>{
       if(disposed||owned.disposed)return;const doc=made.frame.contentDocument!;owned.cleanups.push(options.onDocument(doc,{doc,frame:made.frame,pageElement:page,sectionHref:ch.section.href,sectionIndex:spread.section,sectionLabel:chapterLabel(spread.section,ch,pageNo),cfiBase:ch.section.cfiBase,pageIndex:pageNo,pageWidth:width,pageHeight:height,layoutKey:ch}));if(turner)owned.cleanups.push(turner.bindFrame(made.frame));
       const click=(event:MouseEvent)=>{const a=(event.target as Element)?.closest?.('a');if(!a)return;event.preventDefault();const target=a.getAttribute('data-reader-target'),external=a.getAttribute('data-reader-external');if(target){void api.go(target).catch(error=>options.onError?.(error));}else if(external&&event.isTrusted&&/^https?:\/\//i.test(external))window.open(external,'_blank','noopener,noreferrer');};
-      const keydown=(event:KeyboardEvent)=>{if(options.canInteract?.()===false||options.interaction?.canTurn('keyboard')===false||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||doc.getSelection()?.toString()||turner?.hasSelection()||document.querySelector('[aria-modal="true"],dialog[open]'))return;if((event.target as Element)?.closest?.('input,textarea,select,[contenteditable="true"]'))return;if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown'].includes(event.key)){event.preventDefault();void api.turn(['ArrowRight','ArrowDown','PageDown'].includes(event.key)?1:-1).catch(()=>{});}};
+      const keydown=(event:KeyboardEvent)=>{if(options.canInteract?.()===false||options.interaction?.canTurn('keyboard')===false||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||doc.getSelection()?.toString()||turner?.hasSelection()||document.querySelector('[aria-modal="true"],dialog[open]'))return;if((event.target as Element)?.closest?.('input,textarea,select,[contenteditable="true"]'))return;if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown'].includes(event.key)){event.preventDefault();if(event.repeat)return;host.closest<HTMLElement>(".reader-surface")?.focus({preventScroll:true});void api.turn(['ArrowRight','ArrowDown','PageDown'].includes(event.key)?1:-1).catch(()=>{});}};
       doc.addEventListener('click',click);doc.addEventListener('keydown',keydown);owned.cleanups.push(()=>{doc.removeEventListener('click',click);doc.removeEventListener('keydown',keydown);});
       await Promise.all([...doc.images].map(image=>image.decode().catch(()=>{})));await doc.fonts.ready;
      });
@@ -225,7 +226,18 @@ export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderA
    }
    return matches;
   },
-  turn(direction){return serial(async()=>{alive();if(options.canInteract?.()===false||options.interaction?.canTurn('button')===false)return;if(!(await move(spot,direction)))return;await turner?.request(direction);});},
+  turn(direction){
+   // Complete an interrupted curl, then render queued moves in order without animation lag.
+   turner?.finishRequested();
+   pendingTurns++;
+   return serial(async()=>{
+    try{
+     alive();
+     if(options.canInteract?.()===false||options.interaction?.canTurn('button')===false)return;
+     if(await move(spot,direction))await turner?.request(direction,pendingTurns>1);
+    }finally{pendingTurns--;}
+   });
+  },
   configure(next){return serial(async()=>{
    alive();const old=position?.cfi,oldSettings=settings,oldSpot=spot,oldChapters=new Map(chapters),oldWidth=width,oldHeight=height;
    clearLayout();chapters.clear();settings={...next};({width,height}=dimensions());

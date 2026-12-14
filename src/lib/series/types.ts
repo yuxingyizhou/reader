@@ -17,6 +17,6 @@ export type SeriesAsset={
 };
 export type SeriesChapter={id:string;title:string;number:number|null;pdf:SeriesAsset|null;audio:SeriesAsset|null};
 export type SeriesSummary={
- id:string;title:string;author:string;chapters:number;completed:number;updatedAt:number;
+ id:string;title:string;author:string;chapters:number;completed:number;updatedAt:number;version:string;hasFiles:number;
 };
 export type SeriesDetail={id:string;title:string;author:string;chapters:SeriesChapter[]};

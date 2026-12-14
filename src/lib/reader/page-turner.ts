@@ -9,7 +9,7 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
  let disposed=false,busy=false,ready=false,committing=false,rebasing=false,resolve:(()=>void)|null=null,reject:((error:unknown)=>void)|null=null,frame=0;
  // Reader handles all pointer input. The library's click filter would also
  // reject programmatic backward turns from the hidden leaf in single-page mode.
- const flip=new PageFlip(host,{width:options.width,height:options.height,size:'fixed' as SizeType,startPage:center,showCover:false,usePortrait:Boolean(options.single),drawShadow:true,maxShadowOpacity:.3,flippingTime:touch?420:650,autoSize:true,mobileScrollSupport:false,disableFlipByClick:false,clickEventForward:false,useMouseEvents:false,showPageCorners:false});
+ const flip=new PageFlip(host,{width:options.width,height:options.height,size:'fixed' as SizeType,startPage:center,showCover:false,usePortrait:Boolean(options.single),drawShadow:true,maxShadowOpacity:.3,flippingTime:touch?720:950,autoSize:true,mobileScrollSupport:false,disableFlipByClick:false,clickEventForward:false,useMouseEvents:false,showPageCorners:false});
  // Pinned 2.0.7 chooses portrait by the parent's width at load time.
  // Constrain the actual stage, so one-page mode cannot silently become a spread.
  flip.on('flip',event=>{
@@ -28,7 +28,7 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
  const stage=(pages:HTMLElement[])=>{const block=ui.getDistElement();let next:HTMLElement|null=null;for(let i=pages.length-1;i>=0;i--){const page=pages[i];if(page.parentElement!==block){page.style.display='none';block.insertBefore(page,next);}next=page;}};
  ui.updateItems=pages=>{ui.removeHandlers();const retained=new Set(pages);for(const old of ui.items)if(!retained.has(old))old.remove();stage(pages);ui.items=pages;ui.setHandlers();};
  type Point={x:number;y:number};
- const renderer=flip.getRender() as unknown as {render:(time:number)=>void};
+ const renderer=flip.getRender() as unknown as {render:(time:number)=>void;finishAnimation:()=>void};
  const input=flip as unknown as {startUserTouch:(point:Point)=>void;userMove:(point:Point,touch:boolean)=>void;userStop:(point:Point,swipe?:boolean)=>void};
  let lastFrameTime=0,nextTouchFrame=0;
  const tick=(time:number)=>{lastFrameTime=Math.max(lastFrameTime,time);renderer.render(lastFrameTime);};
@@ -66,8 +66,7 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
  const up=(e:PointerEvent)=>upAt(e,point(e));
  const rollback=()=>{if(dragging===null||disposed)return;release();dragging=null;if(!hasMoved)return;const edge=dragPoint({x:dragEdge?visibleWidth-2:2,y:dragStart.y});input.userMove(edge,true);input.userStop(edge);redraw();};
  const cancelPointer=(e:PointerEvent)=>{swipes.delete(e.pointerId);if(dragging===e.pointerId)rollback();};
- let lastWheel=-Infinity,wheelStarted=0,wheelAmount=0;
- const wheel=(event:WheelEvent)=>{if(disposed||options.enabled?.()===false||options.interaction?.canTurn('wheel')===false||document.querySelector('[aria-modal="true"],dialog[open]')||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||wheelControl(event.target)||selected()||Math.abs(event.deltaX)>Math.abs(event.deltaY)||!event.deltaY)return;const direction=event.deltaY>0?1:-1;if(options.canTurn?.(direction)===false)return;event.preventDefault();const now=performance.now();if(busy||dragging!==null||now-lastWheel<750)return;if(now-wheelStarted>180||Math.sign(wheelAmount)!==direction)wheelAmount=0;wheelStarted=now;wheelAmount+=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?options.height:1);if(Math.abs(wheelAmount)>=35){lastWheel=now;wheelAmount=0;trigger(direction,'wheel');}};
+ const wheel=(event:WheelEvent)=>{if(disposed||options.enabled?.()===false||options.interaction?.canTurn('wheel')===false||document.querySelector('[aria-modal="true"],dialog[open]')||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||wheelControl(event.target)||selected()||Math.abs(event.deltaX)>Math.abs(event.deltaY)||!event.deltaY)return;const direction=event.deltaY>0?1:-1;if(options.canTurn?.(direction)===false)return;event.preventDefault();if(dragging===null)trigger(direction,'wheel');};
  const contextMenu=()=>{swipes.clear();rollback();};
  const unsubscribe=options.interaction?.subscribe(()=>{if(!options.interaction?.canTurn('gesture'))contextMenu();});
  flip.on('changeState',redraw);host.addEventListener('pointerdown',down);host.addEventListener('pointermove',move);host.addEventListener('pointerup',up);host.addEventListener('pointercancel',cancelPointer);host.addEventListener('wheel',wheel,{passive:false});redraw();ready=true;
@@ -83,9 +82,10 @@ export function createPageTurner(host:HTMLElement,options:{width:number;height:n
   },
   stage(pages:HTMLElement[]){if(!disposed)stage(pages);},
   rebase(pages:HTMLElement[]){if(disposed)return;rebasing=true;try{flip.updateFromHtml(pages);options.pages=pages;flip.turnToPage(center);tick(performance.now());}finally{rebasing=false;}redraw();},
-  request(direction:-1|1):Promise<void>{
+  finishRequested(){if(!disposed&&resolve&&!committing)renderer.finishAnimation();},
+  request(direction:-1|1,instant=false):Promise<void>{
    if(options.enabled?.()===false||options.interaction?.canTurn('button')===false||disposed||busy||dragging!==null)return Promise.resolve();tick(performance.now());busy=true;
-   return new Promise<void>((done,fail)=>{resolve=done;reject=fail;try{if(options.reducedMotion){if(direction===1)flip.turnToNextPage();else flip.turnToPrevPage();}else{if(direction===1)flip.flipNext('bottom' as FlipCorner);else flip.flipPrev('bottom' as FlipCorner);}redraw();}catch(error){busy=false;resolve=reject=null;fail(error);}});
+   return new Promise<void>((done,fail)=>{resolve=done;reject=fail;try{if(instant||options.reducedMotion){if(direction===1)flip.turnToNextPage();else flip.turnToPrevPage();}else{if(direction===1)flip.flipNext('bottom' as FlipCorner);else flip.flipPrev('bottom' as FlipCorner);}redraw();}catch(error){busy=false;resolve=reject=null;fail(error);}});
   },
   cancel(){contextMenu();},
   dispose(){if(disposed)return;rollback();swipes.clear();unsubscribe?.();disposed=true;cancelAnimationFrame(frame);for(const cleanup of [...bindings])cleanup();host.removeEventListener('pointerdown',down);host.removeEventListener('pointermove',move);host.removeEventListener('pointerup',up);host.removeEventListener('pointercancel',cancelPointer);host.removeEventListener('wheel',wheel);if(!committing){resolve?.();resolve=reject=null;}ui.removeHandlers();options.pages=[];flip.destroy();}

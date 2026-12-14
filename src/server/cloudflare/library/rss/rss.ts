@@ -71,6 +71,8 @@ function parseFeedXml(xml:string,url:string,now=Date.now()):RssFeed{
  let root:XmlElement;
  try{
   const doc=new DOMParser({onError:(level,message)=>{
+   // xmldom preserves the literal text for a bare ampersand (e.g. AT&T).
+   if(level==='error'&&message==='EntityRef: expecting ;')return;
    // Unicode replacement characters can occur as text in otherwise well-formed feeds.
    if(level==='warning'&&message.startsWith('Unicode replacement character detected'))return;
    throw Error('XML');

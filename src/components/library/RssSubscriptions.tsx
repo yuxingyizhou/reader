@@ -64,7 +64,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
  useEffect(()=>{live.current=true;return()=>{live.current=false;openedRequest.current?.abort();};},[]);
  useEffect(()=>{
   const controller=new AbortController();
-  void libraryApi.rssGroups(controller.signal).then(rows=>{if(!controller.signal.aborted)setGroupOptions(rows.map(row=>row.name));}).catch(()=>{});
+  void libraryApi.rssGroups(controller.signal).then(rows=>{if(!controller.signal.aborted)setGroupOptions(rows.filter(row=>row.count>0).map(row=>row.name));}).catch(()=>{});
   return()=>controller.abort();
  },[revision]);
  useEffect(()=>{if(reader.current)reader.current.scrollTop=0;},[selected?.sourceId,selected?.article.id]);
@@ -428,7 +428,7 @@ function SourceManager({onClose,onChanged,onRangeSaved,onCacheClear,onRemoved,ha
   void libraryApi.rssGroups(controller.signal).then(result=>{
    if(controller.signal.aborted)return;
    setGroups(result);
-   setCategory(previous=>previous&&result.some(item=>item.name===previous)?previous:'');
+   setCategory(previous=>previous&&result.some(item=>item.count>0&&item.name===previous)?previous:'');
   }).catch(()=>{if(!controller.signal.aborted)setGroupError('分类加载失败。');});
   return()=>controller.abort();
  },[listRevision]);
@@ -506,7 +506,7 @@ function SourceManager({onClose,onChanged,onRangeSaved,onCacheClear,onRemoved,ha
    if(allDeleted)setSearch('');
    setEditing(null);clearSelection();setSelecting(false);
    closePreview(false);setListRevision(value=>value+1);onRemoved(result.removedIds,group,allDeleted);
-   setNotice(`已删除 ${result.sources} 个订阅，保留 ${result.kept} 篇收藏。`);
+   setNotice('emptyGroups' in selection?'空分类已清理。':`已删除 ${result.sources} 个订阅，保留 ${result.kept} 篇收藏。`);
   }catch(cause){
    if(String(cause).includes('RSS_DELETE_CHANGED')){
     await preview(selection,false);
@@ -516,12 +516,12 @@ function SourceManager({onClose,onChanged,onRangeSaved,onCacheClear,onRemoved,ha
  }
  if(deletion){
   const {selection,preview:current}=deletion;
-  const title='all' in selection?'删除全部订阅':'group' in selection?`删除整个分类「${selection.group}」`:'删除订阅';
+  const title='emptyGroups' in selection?'清理空分类':'all' in selection?'删除全部订阅':'group' in selection?`删除整个分类「${selection.group}」`:'删除订阅';
   return <Dialog label={title} header={<h2>{title}</h2>} closeDisabled={busy} onClose={()=>{if(!busy)closePreview();}}
    footer={<><button type="button" autoFocus className="button secondary" disabled={busy} onClick={()=>closePreview()}>取消</button>
     <button type="button" className="button primary" disabled={busy||(current.starred>0&&keep===null)} onClick={()=>void confirmDeletion()}>确认删除</button></>}>
    {'all' in selection&&<p>将退订所有来源，包含已暂停的订阅。此操作无法撤销。</p>}
-   <p>涉及 {current.sources} 个订阅、{current.history} 篇已保存文章，其中 {current.starred} 篇已收藏。</p>
+   {'emptyGroups' in selection?<p>将清理 {current.emptyGroups} 个空分类。保留所有订阅、文章和收藏。</p>:<p>涉及 {current.sources} 个订阅、{current.history} 篇已保存文章，其中 {current.starred} 篇已收藏。</p>}
    {current.sample.length>0&&<ul>{current.sample.map((name,index)=><li key={index}>{name}</li>)}</ul>}
    {current.published>0&&<p>公开书库将撤下其中 {current.published} 个订阅。</p>}
    {current.starred>0&&<fieldset disabled={busy}><legend>已收藏的文章</legend>
@@ -541,6 +541,7 @@ function SourceManager({onClose,onChanged,onRangeSaved,onCacheClear,onRemoved,ha
   <RssFeishuSettings/>
   <div className={`${styles.actions} ${styles.manageMaintenance}`}>
    <button className="button secondary" type="button" disabled={busy||!hasCacheableSources} onClick={()=>void clearCache()}>清除刷新缓存</button>
+   {groups.some(item=>item.count===0)&&<button className="button secondary" type="button" disabled={busy} onClick={()=>void preview({emptyGroups:true})}>清理空分类（{groups.filter(item=>item.count===0).length}）</button>}
    <button className={`button secondary ${styles.deleteAll}`} type="button" disabled={busy||!hasSubscriptions}
     onClick={()=>void preview({all:true})}>删除全部订阅</button>
   </div>
@@ -552,7 +553,7 @@ function SourceManager({onClose,onChanged,onRangeSaved,onCacheClear,onRemoved,ha
     setCategory(event.target.value);setEditing(null);clearSelection();
    }}>
     <option value="">全部分类</option>
-    {groups.map(item=><option value={item.name} key={item.name}>{item.name}（{item.count}）</option>)}
+    {groups.filter(item=>item.count>0).map(item=><option value={item.name} key={item.name}>{item.name}（{item.count}）</option>)}
    </select></label>}
    <button ref={selectButton} type="button" className="button secondary" disabled={busy} aria-pressed={selecting} onClick={()=>{setSelecting(!selecting);setEditing(null);clearSelection();}}>{selecting?'结束选择':'选择订阅'}</button>
    {category&&<button className="button secondary" type="button" disabled={busy} onClick={()=>void preview({group:category})}>删除整个分类</button>}

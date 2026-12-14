@@ -27,7 +27,7 @@
 
 | 名称 | 类型 | 值 |
 | --- | --- | --- |
-| `NETEASE_API_BASE` | 文本 | `https://music-api.yuxingyizhou.top`，有 API 前缀则包含前缀 |
+| `NETEASE_API_BASE` | 文本 | `https://music.example.com`，有 API 前缀则包含前缀 |
 | `MUSIC_ENABLED` | 文本 | `true` 开启，`false` 关闭；未配置默认关闭 |
 | `MUSIC_CREDENTIAL_KEY` | Secret | 随机 32 字节的 Base64 密钥 |
 

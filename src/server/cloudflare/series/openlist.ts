@@ -139,14 +139,31 @@ export function openList(env:Env,origin:string,credential:{username:string;passw
    }
    const {start,end}=interval;
    const upstreamEnd=head?start:end;
-   const timer=new AbortController();
-   const handle=setTimeout(()=>timer.abort(),12000);
+   async function fetchRange(timeout:number){
+    const timer=new AbortController();
+    const handle=setTimeout(()=>timer.abort(),timeout);
+    try{
+     return await call(path,{method:'GET',headers:{
+      Range:'bytes='+start+'-'+upstreamEnd,'Accept-Encoding':'identity'
+     }},request.signal,timer.signal,true);
+    }finally{clearTimeout(handle);}
+   }
    let response:Response;
    try{
-    response=await call(path,{method:'GET',headers:{
-     Range:'bytes='+start+'-'+upstreamEnd,'Accept-Encoding':'identity'
-    }},request.signal,timer.signal,true);
-   }finally{clearTimeout(handle);}
+    response=await fetchRange(12000);
+    if(kind==='pdf'&&[408,500,502,503,504].includes(response.status)){
+     await response.body?.cancel();
+     fail('SERIES_UPSTREAM',502,true);
+    }
+   }
+   catch(error){
+    if(request.signal.aborted||kind!=='pdf'||(error as {code?:string})?.code!=='SERIES_UPSTREAM')throw error;
+    response=await fetchRange(24000);
+   }
+   if(response.status>=500){
+    await response.body?.cancel();
+    fail('SERIES_UPSTREAM',502,true);
+   }
    const size=upstreamEnd-start+1;
    const type=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
    const accepted=kind==='pdf'?['application/pdf','application/octet-stream']:

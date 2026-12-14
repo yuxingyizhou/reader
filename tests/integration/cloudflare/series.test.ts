@@ -8,7 +8,7 @@ it('imports a private course with reviewed duplicates, authenticated ranges and 
  const stem='wwg-0318 丨 000 丨 发刊词';
  const pdf=stem+'.pdf',audio=stem+'.mp3',copy=stem+' (1).pdf',bonus='wwg-0318 丨 000 丨 特别放送.pdf';
  let files=[pdf,copy,audio,bonus];
- let redirect='https://media.example/file?private=fixture',rangeMode=true,davReads=0,redirectReads=0;
+ let redirect='https://media.example/file?private=fixture',rangeMode=true,davReads=0,redirectReads=0,dropNext=false;
  const rangeData=new Uint8Array(256).map((_,index)=>index);
  const xmlElement=(path:string,collection=false)=>
   '<response><href>/dav'+path.split('/').map(encodeURIComponent).join('/')+(collection?'/':'')+
@@ -35,6 +35,7 @@ it('imports a private course with reviewed duplicates, authenticated ranges and 
    }
    expect(url.origin).toBe('https://media.example');
    redirectReads++;
+   if(dropNext){dropNext=false;throw new TypeError('interrupted');}
    expect(request.headers.get('authorization')).toBeNull();
    expect(request.headers.get('cookie')).toBeNull();
    const [start,end]=request.headers.get('range')!.slice(6).split('-').map(Number);
@@ -58,8 +59,8 @@ it('imports a private course with reviewed duplicates, authenticated ranges and 
   expect((await call('/api/admin/users','POST',{...credentials,email:outside},owner)).status).toBe(201);
   const guest=await login(outside);
   const api=(url:string,method='GET',data?:unknown)=>call('/api/series'+url,method,data,owner);
-  const origins=(await (await api('')).json()) as {origins:string[]};
-  expect(origins.origins).toEqual([credential.origin]);
+  const initialList=await (await api('')).json();
+  expect(initialList).toEqual({items:[],canImport:true});
   expect((await call('/api/series')).status).toBe(401);
   expect((await api('/browse','POST',{...credential,origin:'https://elsewhere.example',folder:'/'})).status).toBe(403);
   expect((await api('/browse','POST',{...credential,folder:'/../'})).status).toBe(400);
@@ -94,6 +95,9 @@ it('imports a private course with reviewed duplicates, authenticated ranges and 
   expect(partial.headers.get('location')).toBeNull();
   expect([...new Uint8Array(await partial.arrayBuffer())]).toEqual([8,9,10,11,12,13,14,15]);
   expect(redirectReads).toBe(1);
+  dropNext=true;
+  expect((await call(media,'GET',undefined,owner,{range:'bytes=8-15'})).status).toBe(206);
+  expect(redirectReads).toBe(3);
   expect((await call(media,'GET',undefined,owner,{range:'bytes=800-'})).status).toBe(416);
   expect((await call(media,'HEAD',undefined,owner)).headers.get('content-length')).toBe('256');
   redirect='https://unknown.example/file';
@@ -133,5 +137,22 @@ it('imports a private course with reviewed duplicates, authenticated ranges and 
   const splitRetained=await (await api('/'+id)).json() as SeriesDetail;
   expect(splitRetained.chapters.find(item=>item.id===retained.id)?.pdf).toMatchObject({available:true,progress:{position:4}});
   expect(davReads).toBe(5);
+  const summary=async()=>((await (await api('')).json()) as {items:{version:string;hasFiles:number}[]}).items[0];
+  const {version}=await summary();
+  const remove=(mode:string,v=version)=>api('/'+id,'DELETE',{mode,version:v});
+  expect((await call('/api/series/'+id,'DELETE',{mode:'all',version},guest)).status).toBe(409);
+  expect((await remove('unknown')).status).toBe(400);
+  expect((await remove('files')).status).toBe(200);
+  expect((await summary()).hasFiles).toBe(0);
+  expect((await remove('all')).status).toBe(409);
+  const detached=await (await api('/'+id)).json() as SeriesDetail;
+  expect(detached.chapters.find(c=>c.id===retained.id)?.pdf).toMatchObject({available:false,progress:{position:4}});
+  const restore=await (await api('/'+id+'/scan','POST',{})).json() as SeriesPreview;
+  expect((await api('/import','POST',{...input,previewId:restore.id})).status).toBe(200);
+  const restored=await (await api('/'+id)).json() as SeriesDetail;
+  expect(restored.chapters.find(c=>c.id===retained.id)?.pdf).toMatchObject({available:true,progress:{position:4}});
+  expect((await remove('all',(await summary()).version)).status).toBe(200);
+  expect((await api('/'+id)).status).toBe(404);
+  expect(await summary()).toBeUndefined();
  }finally{await h.dispose();}
 });

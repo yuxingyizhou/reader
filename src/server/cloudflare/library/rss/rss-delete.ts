@@ -10,8 +10,12 @@ type History = {subscription_id:string;article_id:string;starred:number};
 
 function scope(input:unknown){
  const value=record(input);
- keys(value,['all','group','ids','filter']);
+ keys(value,['all','group','ids','filter','emptyGroups']);
  if(Object.keys(value).length!==1)fail('INVALID_INPUT');
+ if('emptyGroups' in value){
+  if(value.emptyGroups!==true)fail('INVALID_INPUT');
+  return {emptyGroups:true,group:null,condition:'0=1',params:[],requested:null};
+ }
  if('all' in value){
   if(value.all!==true)fail('INVALID_INPUT');
   return {group:null,condition:'1=1',params:[],requested:null};
@@ -32,8 +36,19 @@ function scope(input:unknown){
   params:[category,category,query],requested:null};
 }
 
+const unused=`NOT EXISTS (SELECT 1 FROM library_content_items c
+ WHERE c.owner_id=library_rss_groups.owner_id AND c.kind='newsletter' AND c.category=library_rss_groups.name)`;
 async function plan(db:D1Database,owner:string,input:unknown){
- const {group,condition,params,requested}=scope(input);
+ const selection=scope(input);
+ if(selection.emptyGroups){
+  const rows=await read<{name:string}>(db,statement(
+   'SELECT name FROM library_rss_groups WHERE owner_id=? AND '+unused+' ORDER BY name',owner));
+  const names=rows.map(row=>row.name);
+  const token=await sha256Hex(new TextEncoder().encode(JSON.stringify([owner,'emptyGroups',names])));
+  const preview:RssDeletePreview={token,emptyGroups:names.length,sources:0,history:0,starred:0,published:0,sample:names.slice(0,5)};
+  return {group:null,ids:'[]',preview,names};
+ }
+ const {group,condition,params,requested}=selection;
  if(group&&!await one(db,'SELECT 1 FROM library_rss_groups WHERE owner_id=? AND name=?',[owner,group]))fail('RSS_DELETE_CHANGED',409);
  const sources=await read<Source>(db,statement(
   "SELECT id,title,revision FROM library_content_items WHERE owner_id=? AND kind='newsletter' AND "+condition+" ORDER BY id",owner,...params
@@ -73,7 +88,7 @@ export async function confirmRssDelete(db:D1Database,owner:string,input:Record<s
   if(prior.payload!==payload)fail('SEQ_CONFLICT',409);
   return {result:JSON.parse(prior.result) as RssDeleteResult,statements:[] as Statement[]};
  }
- const {group,ids,preview}=await plan(db,owner,input.selection);
+ const {group,ids,preview,names}=await plan(db,owner,input.selection);
  if(token!==preview.token)fail('RSS_DELETE_CHANGED',409);
  const statements:Statement[]=[];
  if(input.keep&&preview.starred)statements.push(statement(`
@@ -81,7 +96,10 @@ export async function confirmRssDelete(db:D1Database,owner:string,input:Record<s
   SELECT c.owner_id,c.id,s.article_id,c.title,c.source_url,s.article_json,s.updated_at
   FROM library_content_items c JOIN library_rss_article_state s ON s.subscription_id=c.id
   WHERE c.owner_id=? AND c.kind='newsletter' AND s.starred=1 AND c.id IN (SELECT value FROM json_each(?))`,owner,ids));
- statements.push(statement(
+ if(names)statements.push(statement(
+  'DELETE FROM library_rss_groups WHERE owner_id=? AND name IN (SELECT value FROM json_each(?)) AND '+unused,owner,JSON.stringify(names)
+ ));
+ else statements.push(statement(
   "DELETE FROM library_content_items WHERE owner_id=? AND kind='newsletter' AND id IN (SELECT value FROM json_each(?))",owner,ids
  ));
  if(group)statements.push(statement('DELETE FROM library_rss_groups WHERE owner_id=? AND name=?',owner,group));

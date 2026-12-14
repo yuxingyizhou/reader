@@ -6,14 +6,12 @@ import {write} from '../reading/reading';
 import {fail} from '../errors';
 import {iso} from '../clock';
 import {executeJournal} from '../reading/journal';
-import {executeDiscussion} from '../discussion';
 import {rateStatement} from '../rate-limits';
 import {SHELF_SELECT,shelfItem,type ShelfRow} from '../shelf/shelf-store';
 export function bookIdentity(title:string,author:string){return JSON.stringify([title.toLocaleLowerCase().replace(/\s+/g,''),author.toLocaleLowerCase().replace(/\s+/g,'')]);}
 export function bookText(title:unknown,author:unknown){if(typeof title!=='string'||typeof author!=='string'||!title.trim()||!author.trim()||Array.from(title.trim()).length>120||Array.from(author.trim()).length>100)fail('INVALID_BOOK');return {title:title.trim(),author:author.trim()};}
 export async function executeBooks(db:D1Database,actor:Actor,input:ApiRequest,now:number):Promise<unknown>{
  const a=input.args;
- if(['discussion_list','publish_summary','edit_summary','delete_summary'].includes(input.method))return executeDiscussion(db,actor,input,now);
  if(['my_reading_history','save_reading_note','delete_reading_note','delete_reading_record','my_reading_one_lines','my_reading_history_page','my_reading_one_lines_page'].includes(input.method))return executeJournal(db,actor,input,now);
  const base=await version(db,'business');
  if(input.method==='get_book')return ownedReaderBook(db,actor.userId,a.p_book_id);

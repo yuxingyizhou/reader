@@ -87,3 +87,21 @@ test('another account’s subscriptions cannot be confirmed', async t => {
  const {ids,preview}=await fixture(t);
  await assert.rejects(preview({ids:[ids[2]]}),/RSS_DELETE_CHANGED/);
 });
+
+test('empty group cleanup excludes paused sources and other owners, rechecks and supports retries',async t=>{
+ const {sql,preview,confirm}=await fixture(t);
+ sql.exec("UPDATE library_content_items SET status='paused' WHERE title='Gamma'; INSERT INTO library_rss_groups(owner_id,name) VALUES('owner','Unused'),('other','Unused')");
+ const selection={emptyGroups:true};
+ const view=await preview(selection);
+ assert.equal(view.emptyGroups,1);
+ sql.exec("UPDATE library_content_items SET category='Unused' WHERE title='Alpha'");
+ await assert.rejects(confirm(selection,view.token,false),/RSS_DELETE_CHANGED/);
+ sql.exec("UPDATE library_content_items SET category='News' WHERE title='Alpha'");
+ const result=await confirm(selection,view.token,false);
+ assert.deepEqual(await confirm(selection,view.token,false),result);
+ assert.equal((await preview(selection)).emptyGroups,0);
+ assert.equal(sql.prepare("SELECT owner_id FROM library_rss_groups WHERE name='Unused'").get().owner_id,'other');
+ assert.equal(sql.prepare("SELECT count(*) n FROM library_content_items").get().n,4);
+ assert.equal(sql.prepare("SELECT count(*) n FROM library_rss_article_state").get().n,2);
+ assert(sql.prepare("SELECT name FROM library_rss_groups WHERE name='Elsewhere'").get());
+});

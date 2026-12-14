@@ -10,12 +10,32 @@ import SeriesPdfSurface,{pdfReadingPosition,scrollPdfTo} from './SeriesPdfSurfac
 import styles from './series.module.css';
 
 async function readRange(url:string,start:number,end:number,signal:AbortSignal){
+ for(let attempt=0;;attempt++){
+  signal.throwIfAborted();
+  try{return await fetchRange(url,start,end,AbortSignal.any([signal,AbortSignal.timeout(45000)]));}
+  catch(error){
+   if(signal.aborted||attempt>=1||(error instanceof ApiError&&!error.retryable))throw error;
+   await new Promise(resolve=>setTimeout(resolve,600));
+  }
+ }
+}
+
+async function fetchRange(url:string,start:number,end:number,signal:AbortSignal){
  const response=await fetch(url,{signal,credentials:'same-origin',cache:'no-store',headers:{Range:'bytes='+start+'-'+(end-1)}});
- if(response.status===204&&end-start<=65536){
+ if(response.status===204){
+  // Download managers can intercept a merged PDF.js range. Keep each fallback
+  // request within the server's 64 KiB envelope limit.
+  const result=new Uint8Array(end-start);
+  for(let offset=start;offset<end;offset+=65536){
+   result.set(await envelope(url,offset,Math.min(end,offset+65536),signal),offset-start);
+  }
+  return result;
+ }
+ async function envelope(url:string,start:number,end:number,signal:AbortSignal){
   const retry=await fetch(url,{signal,credentials:'same-origin',cache:'no-store',
    headers:{Range:'bytes='+start+'-'+(end-1),Accept:'application/vnd.reader.chunk+json'}});
   if(retry.status!==200||!retry.headers.get('content-type')?.startsWith('application/json'))
-   throw new ApiError('SERIES_RANGE_UNAVAILABLE');
+   throw new ApiError('SERIES_RANGE_UNAVAILABLE',retry.status>=500);
   const {data}=await retry.json() as {data?:unknown};
   if(typeof data!=='string'||data.length!==4*Math.ceil((end-start)/3))throw new ApiError('SERIES_RANGE_UNAVAILABLE');
   const bytes=Uint8Array.from(atob(data),char=>char.charCodeAt(0));
@@ -24,7 +44,7 @@ async function readRange(url:string,start:number,end:number,signal:AbortSignal){
  }
  if(response.status!==206){
   const problem=await response.json().catch(()=>null) as {error?:{code?:string}}|null;
-  throw new ApiError(problem?.error?.code||'SERIES_RANGE_UNAVAILABLE');
+  throw new ApiError(problem?.error?.code||'SERIES_RANGE_UNAVAILABLE',response.status>=500&&!problem?.error?.code);
  }
  const bytes=new Uint8Array(await response.arrayBuffer());
  if(bytes.length!==end-start)throw new ApiError('SERIES_RANGE_UNAVAILABLE');
@@ -64,7 +84,7 @@ export default function SeriesPdf({chapter,asset,owner,scrollport,reload}:{
   return()=>observer.disconnect();
  },[]);
  useEffect(()=>{
-  const sink=seriesProgressWriter(chapter,'pdf',asset.progress,error=>setSyncError(seriesError(error,'PDF 进度保存失败。')));
+  const sink=seriesProgressWriter(chapter,'pdf',asset.progress,error=>{if(writer.current===sink)setSyncError(seriesError(error,'PDF 进度保存失败。'));},()=>{if(writer.current===sink)setSyncError('');});
   writer.current=sink;
   return()=>sink.flush();
  },[chapter,asset.progress]);

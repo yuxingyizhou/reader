@@ -17,7 +17,7 @@ OpenList 账号需有 WebDAV 读取权限。基本路径可以指向课程的上
 当前验收样本的配置示例
 
 ```dotenv
-SERIES_OPENLIST_ORIGINS=https://www.yuxingyizhou.xyz
+SERIES_OPENLIST_ORIGINS=https://openlist.example.com
 SERIES_MEDIA_REDIRECT_ORIGINS=https://ykj-eos-wx2-01.eos-wuxi-3.cmecloud.cn,https://hcyykj-eos-hhht5-01.eos.huhehaote-8.cmecloud.cn,https://ykj-eos-dg5-01.eos-dongguan-6.cmecloud.cn
 ```
 

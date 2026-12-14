@@ -32,13 +32,13 @@ it('does not count 599 seconds, records exactly 600 once, and credits all pendin
 });
 it('deletes one ended record and note, adjusts totals and amber, preserves discussion and other visits, and safely retries',async()=>{
  const v=await session('删除记录的书',600,2000000);await reading('finish_book_session',v.finish,v.now);
- const post=await books('publish_summary',{p_book_id:v.book.id,p_body:'保留总结',p_kind:'summary',p_excerpt:'保留简介',p_request_id:'keep-discussion'});
+ await h.db.prepare("INSERT INTO discussion_posts(id,user_id,book_id,slot,kind,body,excerpt,created_at,updated_at) VALUES('keep-discussion',?,?,1,'summary','历史记录','历史简介',1,1)").bind(actor.userId,v.book.id).run();
  await h.db.prepare('INSERT INTO ambers(user_id,book_id,created_at) VALUES(?,?,?)').bind(actor.userId,v.book.id,1).run();
  await expect(books('delete_reading_record',{p_visit_id:v.visit.id},{...actor,userId:'foreign'})).rejects.toThrow('FORBIDDEN');
  await books('delete_reading_record',{p_visit_id:v.visit.id});await books('delete_reading_record',{p_visit_id:v.visit.id});
  expect((await books('my_reading_history_page')).total).toBe(1);expect((await reading('reading_summary',{},v.now)).totalSeconds).toBe(600);
  expect(await h.db.prepare('SELECT COUNT(*) n FROM ambers WHERE user_id=? AND book_id=?').bind(actor.userId,v.book.id).first('n')).toBe(0);
- expect((await books('discussion_list',{p_book_id:v.book.id})).posts[0].id).toBe(post.id);
+ expect(await h.db.prepare("SELECT id FROM discussion_posts WHERE id='keep-discussion'").first('id')).toBe('keep-discussion');
  for(const table of ['reading_notes','reading_segments','reading_command_receipts'])expect(await h.db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE visit_id=?`).bind(v.visit.id).first('n')).toBe(0);
  await expect(reading('finish_book_session',v.finish,v.now+1000)).rejects.toThrow('VISIT_ENDED');
  await expect(books('save_reading_note',{p_visit_id:v.visit.id,p_body:'不能恢复'})).rejects.toThrow('FORBIDDEN');

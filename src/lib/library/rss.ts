@@ -32,6 +32,6 @@ export type RssImportPreview={
 export type RssImportResult={added:number;skipped:number;invalid:number};
 
 export type RssCacheClearResult={cleared:number;failed:number};
-export type RssDeleteSelection={all:true}|{group:string}|{ids:string[]}|{filter:{query:string;category:string}};
-export type RssDeletePreview={token:string;sources:number;history:number;starred:number;published:number;sample:string[]};
+export type RssDeleteSelection={emptyGroups:true}|{all:true}|{group:string}|{ids:string[]}|{filter:{query:string;category:string}};
+export type RssDeletePreview={token:string;emptyGroups?:number;sources:number;history:number;starred:number;published:number;sample:string[]};
 export type RssDeleteResult={sources:number;history:number;kept:number;removedIds:string[]};

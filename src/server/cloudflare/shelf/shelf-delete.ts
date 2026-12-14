@@ -38,7 +38,7 @@ export async function deleteShelfEntries(db:D1Database,actor:Actor,value:unknown
   statement('DELETE FROM reading_visits WHERE user_id=? AND book_id IN (SELECT value FROM json_each(?))',actor.userId,books),
   statement('DELETE FROM book_totals WHERE user_id=? AND book_id IN (SELECT value FROM json_each(?))',actor.userId,books),
   statement('DELETE FROM ambers WHERE user_id=? AND book_id IN (SELECT value FROM json_each(?))',actor.userId,books),
-  // 讨论收据保留无正文的墓碑，旧发布请求重试时返回 POST_DELETED。
+  // 清除旧版本留下的讨论正文和匿名身份。
   statement('DELETE FROM discussion_posts WHERE user_id=? AND book_id IN (SELECT value FROM json_each(?))',actor.userId,books),
   statement('DELETE FROM anonymous_identities WHERE user_id=? AND book_id IN (SELECT value FROM json_each(?))',actor.userId,books),
   statement('DELETE FROM shelf_entries WHERE user_id=? AND id IN (SELECT value FROM json_each(?))',actor.userId,ids),

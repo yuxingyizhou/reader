@@ -20,3 +20,28 @@
 
 .reader-night .reader-notes input,.reader-night .reader-note-editor textarea{background:#2e3828;color:#dbdecf;border-color:#56634a}
 .reader-tablet-actions>button:last-child{grid-column:1/-1}
+
+/* Keep the selected passage and the note on the same paper. */
+.reader-navigation-panel:has(.reader-note-editor)>header{
+ justify-content:flex-end;
+ padding-block:0;
+}
+.reader-navigation-panel .reader-note-editor{display:grid;gap:16px;min-width:0}
+.reader-navigation-panel .reader-note-editor blockquote{
+ margin:0;max-height:18dvh;overflow:auto;line-height:1.7;
+ color:currentColor;opacity:.82;border-left-color:currentColor;
+}
+.reader-navigation-panel .reader-note-editor textarea{
+ display:block;box-sizing:border-box;width:100%;min-width:0;
+ height:clamp(150px,24dvh,240px);min-height:120px;
+ border-radius:10px;padding:13px 15px;font:inherit;font-size:16px;line-height:1.8;
+ color:inherit;background:color-mix(in srgb,currentColor 5%,transparent);
+ border:1px solid color-mix(in srgb,currentColor 20%,transparent);
+ resize:vertical;
+}
+.reader-navigation-panel .reader-note-editor textarea::placeholder{color:inherit;opacity:.66}
+.reader-navigation-panel .reader-note-editor textarea:focus{
+ border-color:color-mix(in srgb,currentColor 65%,transparent);
+ outline:3px solid color-mix(in srgb,currentColor 12%,transparent);outline-offset:1px;
+}
+.reader-navigation-panel .reader-note-editor-actions{justify-content:space-between;gap:6px}

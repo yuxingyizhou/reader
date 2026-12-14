@@ -5,7 +5,7 @@ import styles from './about.module.css';
 
 export const metadata: Metadata = {
   title: '关于朝生暮死 · 一间可以慢慢读书的书房',
-  description: '了解朝生暮死现在能做什么、怎样开始一次阅读，以及我们准备往哪里走。',
+  description: '了解 Reader 的私人书架、EPUB 共读、RSS 订阅和音频专栏，以及服务器版的技术与数据存储方式。',
 };
 
 

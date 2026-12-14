@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {useRouter} from 'next/navigation';
 import {useEffect,useRef,useState} from 'react';
 import {ListChecks,Search,X,Grid2X2,LibraryBig} from 'lucide-react';
@@ -27,6 +28,7 @@ import ArticleManagement from '../library/ArticleManagement';
 import RssSubscriptions from '../library/RssSubscriptions';
 import '../library/details.css';
 import {libraryApi} from '@/lib/library/api';
+const SeriesPage=dynamic(()=>import('@/components/series/SeriesPage'),{ssr:false,loading:()=><p role="status">正在载入专栏…</p>});
 import {readShelfQuery,writeShelfQuery} from '@/lib/library/query-state';
 const initial:ShelfQuery={query:'',status:'all',sort:'added',page:1};
 export default function BookshelfApp(){
@@ -40,7 +42,7 @@ export default function BookshelfApp(){
  useEffect(()=>{
   function restore(){
    const params=new URLSearchParams(location.search),tab=params.get('manageTab'),view=params.get('view');
-   setManageTab(tab==='articles'||tab==='newsletters'||tab==='insights'?tab:'books');
+   setManageTab(tab==='series'||tab==='articles'||tab==='newsletters'||tab==='insights'?tab:'books');
    if(tab==='articles')setVisitedArticles(true);
    setExperience(params.get('experience')==='showcase'?'showcase':'manage');
    setShelfView(view==='spines'||view==='list'?view:'covers');
@@ -95,7 +97,7 @@ export default function BookshelfApp(){
   finally{if(current()&&!isCurrent)setOpening(false);}
  }
  function showModal(next:'import'|'auth'|'sync'){detailTicket.current++;setOpening(false);setSelected(null);setModal(next);}
- async function navigate(item:ShelfItem,discussion:boolean){const n=epoch.current;if(!item.bookId&&!confirm('将书名和作者登记到公共书目，再继续？你的来源信息、书架状态和私人笔记不会公开。'))return;const book=await shelfApi.registerBook(item.id);if(n!==epoch.current)return;router.push(discussion?`/discussion?book=${encodeURIComponent(book.id)}`:`/?shelf=${encodeURIComponent(item.id)}`);}
+ async function navigate(item:ShelfItem){const n=epoch.current;if(!item.bookId&&!confirm('将书名和作者登记到公共书目，再继续？你的来源信息、书架状态和私人笔记不会公开。'))return;await shelfApi.registerBook(item.id);if(n!==epoch.current)return;router.push(`/?shelf=${encodeURIComponent(item.id)}`);}
  async function directlyRead(item:ShelfItem){const n=epoch.current,book=await shelfApi.registerPrivateBook(item.id);if(n===epoch.current)router.push('/read?book='+encodeURIComponent(book.id));}
  async function exportBooks(){if(!identity||busy)return;const n=epoch.current;setBusy(true);try{let q={...initial},p=await shelfApi.list(q),items=[...p.items];for(let i=2;i<=p.pages;i++){if(n!==epoch.current)return;const next=await shelfApi.list({...q,page:i});items.push(...next.items);}if(n!==epoch.current)return;const overview=await libraryApi.overview();if(n!==epoch.current)return;const details=new Map(overview.books.map(book=>[book.id,book.details]));const url=URL.createObjectURL(new Blob([exportShelfCsv(items.map(item=>({...item,details:details.get(item.id)})))],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='我的书架.csv';a.click();URL.revokeObjectURL(url);}catch(e){if(n===epoch.current)setError(shelfError(e));}finally{if(n===epoch.current)setBusy(false);}}
  const counts=data?.counts||{all:0,want:0,reading:0,read:0};
@@ -114,7 +116,8 @@ export default function BookshelfApp(){
  {notice&&<p className="shelf-bulk-notice" role="status">{notice}</p>}
  {shelfView==='list'?<div className="library-list">{data?.items.map((item,index)=><div className="library-list-entry" key={item.id}><button onClick={()=>void openDetail(item)}><Cover item={{...item,status:undefined}} size="M" eager={index<6}/><span><strong>{item.title}</strong><small>{item.author}</small></span><span className="library-list-status">{{want:'想读',reading:'在读',read:'已读'}[item.status]}</span></button></div>)}</div>:shelfView==='spines'&&data?<BookSpines items={data.items} onOpen={item=>void openDetail(item)}/>:<div className="shelf-grid" aria-busy={busy}>{data?.items.map((item,index)=><div key={item.id} className={`shelf-book-entry${checked.has(item.id)?' is-selected':''}`}><BookCard item={item} eager={index<6} onOpen={()=>void openDetail(item)}/>{bulkMode&&<label className="shelf-book-select"><input type="checkbox" aria-label={`选择《${item.title}》`} checked={checked.has(item.id)} disabled={busy} onChange={e=>check(item.id,e.target.checked)}/><span>选择</span></label>}</div>)}</div>}{data&&data.total>0&&<nav className="shelf-pagination" aria-label="书架分页"><button disabled={busy||data.page<=1} onClick={()=>setQuery({...query,page:data.page-1})}>上一页</button><span>第 {data.page} / {data.pages} 页 · 共 {data.total} 本</span><button disabled={busy||data.page>=data.pages} onClick={()=>setQuery({...query,page:data.page+1})}>下一页</button></nav>}
  </main>;
- return <div className="site shelf-site" data-mode="library" data-library-panel={experience==='manage'?manageTab:undefined}><header className="site-header"><Link className="brand" href="/"><span>朝生暮死<small>ZHAOSHENG MUSI</small></span></Link><div className="library-header-actions"><LibraryAppearance/><ApplicationNav active="library" onAccount={()=>showModal('auth')}/></div></header>{experience==='showcase'&&identity&&registered?<LibraryShowcase key={identity.profile.id} userId={identity.profile.id} revision={fileRevision} onManage={()=>changeExperience('manage')} onEditBook={id=>{changeExperience('manage');setManageTab('books');const url=new URL(location.href);url.searchParams.set('manageTab','books');history.replaceState(null,'',url);const n=epoch.current;void shelfApi.get(id).then(item=>{if(n===epoch.current)void openDetail(item);}).catch(e=>{if(n===epoch.current)setError(shelfError(e));});}}/>:<><nav className="library-private-tabs" aria-label="私人书库内容">{[['books','书架'],['articles','文章管理'],['newsletters','订阅管理'],['insights','阅读统计']].map(([id,label])=><button key={id} aria-current={manageTab===id?'page':undefined} onClick={()=>selectTab(id)}>{label}</button>)}<Link className="button secondary" href="/series">专栏</Link></nav>{manageTab==='books'&&shelfMain}
+ return <div className="site shelf-site" data-mode="library" data-library-panel={experience==='manage'?manageTab:undefined}><header className="site-header"><Link className="brand" href="/"><span>朝生暮死<small>ZHAOSHENG MUSI</small></span></Link><div className="library-header-actions"><LibraryAppearance/><ApplicationNav active="library" onAccount={()=>showModal('auth')}/></div></header>{experience==='showcase'&&identity&&registered?<LibraryShowcase key={identity.profile.id} userId={identity.profile.id} revision={fileRevision} onManage={()=>changeExperience('manage')} onEditBook={id=>{changeExperience('manage');setManageTab('books');const url=new URL(location.href);url.searchParams.set('manageTab','books');history.replaceState(null,'',url);const n=epoch.current;void shelfApi.get(id).then(item=>{if(n===epoch.current)void openDetail(item);}).catch(e=>{if(n===epoch.current)setError(shelfError(e));});}}/>:<><nav className="library-private-tabs" aria-label="私人书库内容">{[['books','书架'],['series','专栏'],['articles','文章管理'],['newsletters','订阅管理'],['insights','阅读统计']].map(([id,label])=><button key={id} aria-current={manageTab===id?'page':undefined} onClick={()=>selectTab(id)}>{label}</button>)}</nav>
+ {manageTab==='series'&&<SeriesPage embedded/>}{manageTab==='books'&&shelfMain}
  {identity&&visitedArticles&&<div hidden={manageTab!=='articles'}><main className="shelf-main"><ArticleManagement key={identity.profile.id}
   onChanged={()=>setFileRevision(v=>v+1)} onOpenRss={href=>selectTab('newsletters',href)} active={manageTab==='articles'}/></main></div>}
  {identity&&manageTab==='insights'&&<main className="shelf-main"><LibraryInsights key={identity.profile.id} userId={identity.profile.id} revision={fileRevision}
@@ -123,7 +126,7 @@ export default function BookshelfApp(){
   onChanged={()=>setFileRevision(v=>v+1)} onManageArticles={()=>selectTab('articles','/bookshelf?manageTab=articles&articleView=rss')}/>
   :<section><h1>RSS 订阅</h1><p>登录后管理订阅源和阅读记录。</p><button className="button primary" onClick={()=>showModal('auth')}>登录</button></section>}</main>}
  </>}<LibraryFooter/>
- {identity&&selected&&<BookDetail key={identity.profile.id+selected.id} item={selected} userId={identity.profile.id} onClose={()=>setSelected(null)} onChanged={next=>{setFileRevision(v=>v+1);if(!next){setUndo(selected);setSelected(null);}else setSelected(next);void load();}} onDelete={()=>{const item=selected;setSelected(null);requestDelete([item]);}} registered={registered} onRead={()=>directlyRead(selected)} onStart={()=>navigate(selected,false)} onDiscuss={()=>navigate(selected,true)}/>}
+ {identity&&selected&&<BookDetail key={identity.profile.id+selected.id} item={selected} userId={identity.profile.id} onClose={()=>setSelected(null)} onChanged={next=>{setFileRevision(v=>v+1);if(!next){setUndo(selected);setSelected(null);}else setSelected(next);void load();}} onDelete={()=>{const item=selected;setSelected(null);requestDelete([item]);}} registered={registered} onRead={()=>directlyRead(selected)} onStart={()=>navigate(selected)}/>}
  {identity&&organizing!==null&&<BookOrganizer key={identity.profile.id} items={organizing} onClose={()=>setOrganizing(null)} onChanged={()=>void load()}/>}
  {identity&&modal==='import'&&<ImportDialog key={identity.profile.id} userId={identity.profile.id} onClose={()=>setModal(null)} onImported={()=>{setFileRevision(v=>v+1);void load();}}/>}
  {identity&&modal==='sync'&&<WereadSyncDialog key={identity.profile.id} userId={identity.profile.id} onClose={()=>setModal(null)} onSynced={()=>void load()}/>} 

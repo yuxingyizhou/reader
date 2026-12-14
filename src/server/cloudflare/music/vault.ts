@@ -18,7 +18,12 @@ export async function createChallenge(env:Env,actor:Actor,upstreamKey:string,ima
  if(!result[1].meta.changes)fail('MUSIC_QR_EXPIRED',410);return {id,image,expiresAt:new Date(expires).toISOString()};
 }
 export async function claimPoll(db:D1Database,actor:Actor,id:string,now:number):Promise<string>{
- const row=await db.prepare(`UPDATE music_challenges SET last_poll=? WHERE id=? AND user_id=? AND session_id=? AND expires_at>? AND last_poll<=? AND ${liveSession} RETURNING sealed_key`).bind(now,id,actor.userId,actor.sessionId,now,now-2000,actor.sessionId,actor.userId,now).first<{sealed_key:string}>();
+ // D1 batches and the MySQL adapter execute both statements in one transaction.
+ const [claim,read]=await db.batch([
+  db.prepare(`UPDATE music_challenges SET last_poll=? WHERE id=? AND user_id=? AND session_id=? AND expires_at>? AND last_poll<=? AND ${liveSession}`).bind(now,id,actor.userId,actor.sessionId,now,now-2000,actor.sessionId,actor.userId,now),
+  db.prepare('SELECT sealed_key FROM music_challenges WHERE id=? AND user_id=? AND session_id=? AND last_poll=?').bind(id,actor.userId,actor.sessionId,now)
+ ]);
+ const row=claim.meta.changes?read.results[0] as {sealed_key:string}|undefined:undefined;
  if(!row){const q=await db.prepare('SELECT last_poll,expires_at FROM music_challenges WHERE id=? AND user_id=? AND session_id=?').bind(id,actor.userId,actor.sessionId).first<{last_poll:number;expires_at:number}>();if(q&&q.expires_at>now&&q.last_poll>now-2000)fail('RATE_LIMITED',429,true);fail('MUSIC_QR_EXPIRED',410);}return row.sealed_key;
 }
 export async function saveConnection(env:Env,actor:Actor,id:string,cookie:string,neteaseUid:string,now:number):Promise<boolean>{

@@ -12,7 +12,7 @@ import styles from './series.module.css';
 
 export type SeriesTrack={seriesId:string;chapterId:string;title:string;asset:SeriesAsset};
 type Lesson={track:SeriesTrack;queue:SeriesTrack[]};
-type Context={setLesson:(lesson:Lesson|null)=>void;dockSpace:number};
+type Context={stopSeries:(id:string)=>void;setLesson:(lesson:Lesson|null)=>void;dockSpace:number};
 type ProgressWriter=ReturnType<typeof seriesProgressWriter>;
 const SeriesContext=createContext<Context|null>(null);
 
@@ -88,7 +88,7 @@ export default function SeriesPlayer({children}:{children:ReactNode}){
     if(current.current?.chapterId!==item.chapterId)return;
     setConflict(cause instanceof ApiError&&cause.code==='REVISION_CONFLICT');
     setProgressError(seriesError(cause,'播放进度保存失败。'));
-   });
+   },()=>{if(writer.current===sink)setProgressError('');});
    writers.current.set(item.chapterId,sink);
   }else if(sink.hasConflict){
    // The chapter view may already have fetched a newer revision since the conflict.
@@ -149,7 +149,7 @@ export default function SeriesPlayer({children}:{children:ReactNode}){
   else if(track)resume();
   else if(lesson)play(lesson.track,lesson.queue);
  }
- return <SeriesContext.Provider value={{setLesson,dockSpace}}>
+ return <SeriesContext.Provider value={{setLesson,dockSpace,stopSeries:id=>{if(current.current?.seriesId===id)clear(false);}}}>
   {children}
   <audio ref={audio} preload="metadata" data-series-audio="" onPlay={()=>setPlaying(true)} onPause={()=>{setPlaying(false);save(true);}}
    onLoadedMetadata={event=>{

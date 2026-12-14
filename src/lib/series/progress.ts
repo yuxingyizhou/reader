@@ -4,8 +4,9 @@ import type {SeriesMediaKind,SeriesProgress} from './types';
 
 type Pending=Pick<SeriesProgress,'position'|'complete'>;
 
-export function seriesProgressWriter(chapter:string,kind:SeriesMediaKind,initial:SeriesProgress,onError:(error:unknown)=>void){
+export function seriesProgressWriter(chapter:string,kind:SeriesMediaKind,initial:SeriesProgress,onError:(error:unknown)=>void,onSaved:()=>void=()=>{}){
  const epoch=identityVersion();
+ let retries=0;
  let current=initial,pending:Pending|null=null,sending:Pending|null=null,timer:ReturnType<typeof setTimeout>|null=null,conflict=false;
  function clearTimer(){if(timer!==null){clearTimeout(timer);timer=null;}}
  async function flush(){
@@ -19,9 +20,16 @@ export function seriesProgressWriter(chapter:string,kind:SeriesMediaKind,initial
   catch(error){
    conflict=error instanceof ApiError&&error.code==='REVISION_CONFLICT';
    pending=pending??next;
+   if(epoch===identityVersion()&&!conflict&&(!(error instanceof ApiError)||error.retryable)&&retries<3){
+    clearTimer();
+    timer=setTimeout(()=>void flush(),1000*2**retries++);
+    return;
+   }
    if(epoch===identityVersion())onError(error);
    return;
   }finally{sending=null;}
+  retries=0;
+  if(epoch===identityVersion())onSaved();
   if(pending)void flush();
  }
  return {
