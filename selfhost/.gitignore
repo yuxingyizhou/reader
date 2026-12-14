@@ -3,3 +3,8 @@ dist/
 node_modules/
 *.tmp.mjs
 sample/
+__pycache__/
+updates.json
+compose.override.yaml
+backups/
+run/

@@ -4,6 +4,8 @@
 
 ## 运行配置
 
+[手机接入与地址设置](../docs/android-server.md) 包含局域网、公网数字 IP 和 HTTPS 反代示例。
+
 保留已有数据库和文件卷。新环境用 node selfhost/init.mjs 初始化密钥，已有环境沿用原值。设置 APP_ORIGIN 为浏览器访问的完整源（不带尾斜杠）。本机默认 http://localhost:17840。对外服务通过反向代理提供 HTTPS。新库自动创建待初始化的管理员。测试账号、测试卷和测试密钥仅限本机。
 
 邮件与飞书默认不发送。确认配置后设置 NOTIFICATIONS_ENABLED=1 启用真实通知。邮件还需 RESEND_API_KEY 和 EMAIL_FROM。不要在副本上开启。真实站点不要运行下文的样本导入和演练命令。

@@ -35,6 +35,8 @@ services:
       SERIES_OPENLIST_ORIGINS: ${SERIES_OPENLIST_ORIGINS:-}
       SERIES_MEDIA_REDIRECT_ORIGINS: ${SERIES_MEDIA_REDIRECT_ORIGINS:-}
       READER_LAB_FIXTURES: ${READER_LAB_FIXTURES:-0}
+      READER_ALLOW_PUBLIC_HTTP: ${READER_ALLOW_PUBLIC_HTTP:-0}
+      READER_WEB_BIND: ${READER_WEB_BIND:-127.0.0.1}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:17840}
     depends_on:
       db: {condition: service_healthy}
@@ -48,7 +50,7 @@ services:
     image: reader-web:lab
     restart: unless-stopped
     mem_limit: 96m
-    ports: ["127.0.0.1:17840:80"]
+    ports: ["${READER_WEB_BIND:-127.0.0.1}:${READER_WEB_PORT:-17840}:80"]
     depends_on:
       api: {condition: service_healthy}
 volumes:

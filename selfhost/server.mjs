@@ -6,18 +6,26 @@ import {pipeline} from 'node:stream/promises'
 import {DatabaseSync} from 'node:sqlite'
 import worker,{AuthRuntime,ReadingCoordinator} from '../src/server/cloudflare/worker.ts'
 import {initMusic,musicEnv,adminMusic} from './music.mjs'
+import {adminUpdates} from './updates.mjs'
 import {accountRoutes,initAccounts} from './accounts.mjs'
 import {startJobs} from './jobs.mjs'
 import {FeedArchive} from './feeds.mjs'
 import {installServerNetwork} from './network.mjs'
 import {installLabNetwork} from './lab.mjs'
-import {DB,migrate} from './db.mjs'
+import {transport,instanceId} from './instance.mjs'
+import {ready} from '../src/server/cloudflare/health.ts'
+import {json,errorResponse} from '../src/server/cloudflare/errors.ts'
+import {DB,migrate,pool} from './db.mjs'
 import {files,FixedLengthStream} from './files.mjs'
 
 globalThis.FixedLengthStream=FixedLengthStream
 await migrate()
 const {APP_ORIGIN,AUTH_SECRET}=process.env
-const env={APP_ORIGIN,AUTH_SECRET,DB,READER_FILES:files,MAIL_ENABLED:process.env.NOTIFICATIONS_ENABLED==='1'&&process.env.RESEND_API_KEY?'true':'false',
+const protocol=transport(APP_ORIGIN,process.env.READER_WEB_BIND,process.env.READER_ALLOW_PUBLIC_HTTP==='1')
+const insecureHttp=protocol==='lan-http'||protocol==='public-http'
+if(protocol==='public-http')console.warn('WARNING: Public HTTP exposes passwords, sessions and private content. Use HTTPS.')
+const authority=new URL(APP_ORIGIN).host
+const env={APP_ORIGIN,SELFHOST_HTTP_ORIGIN:insecureHttp?APP_ORIGIN:undefined,AUTH_SECRET,DB,READER_FILES:files,MAIL_ENABLED:process.env.NOTIFICATIONS_ENABLED==='1'&&process.env.RESEND_API_KEY?'true':'false',
  ADMIN_BOOTSTRAP_SECRET:process.env.ADMIN_BOOTSTRAP_SECRET,
  RESEND_API_KEY:process.env.RESEND_API_KEY,EMAIL_FROM:process.env.EMAIL_FROM,
  WEREAD_IMPORT_ENABLED:process.env.WEREAD_IMPORT_ENABLED,ISBN_JISU_APPCODE:process.env.ISBN_JISU_APPCODE,
@@ -33,6 +41,17 @@ const singleton=instance=>({get:()=>instance,idFromName:n=>n})
 env.AUTH_RUNTIME=singleton(new AuthRuntime({storage},env))
 const accounts=process.env.READER_LAB_FIXTURES==='1'?null:accountRoutes(env,storage)
 if(accounts){await initAccounts();await initMusic()}
+const instance=accounts?await instanceId(pool):null
+async function discover(request){
+ if(request.method!=='GET')return json({error:{code:'METHOD_NOT_ALLOWED'}},405)
+ try{
+  await ready(env)
+  const config=await (await accounts(new Request(new URL('/api/bookshelf/config',APP_ORIGIN)))).json()
+  if(!config.selfHosted)return json({error:{code:'UNCONFIGURED'}},503)
+  return json({product:'reader',apiVersion:1,instanceId:instance,origin:APP_ORIGIN,transport:protocol,warning:insecureHttp?'CLEARTEXT_HTTP':null,
+   auth:'email-password-cookie',setupRequired:config.setupRequired,registrationEnabled:config.registrationEnabled})
+ }catch(error){return errorResponse(error)}
+}
 const ws=new WebSocketServer({noServer:true,maxPayload:1024})
 const reading=new ReadingCoordinator({getWebSockets:()=>Array.from(ws.clients)},env)
 class FeedCoordinator extends ReadingCoordinator{
@@ -52,13 +71,19 @@ const server=createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,APP_ORIGIN)
   if(url.origin!==APP_ORIGIN||!url.pathname.startsWith('/api/')||url.pathname.startsWith('/api/ws/')){res.writeHead(503);res.end();return}
+  if((insecureHttp||url.pathname==='/api/instance')&&req.headers.host?.toLowerCase()!==authority&&!['/api/readyz','/api/healthz'].includes(url.pathname)){
+   res.writeHead(421,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:{code:'ORIGIN_MISMATCH'}}))
+   return
+  }
   const headers=new Headers(req.headers)
   headers.set('cf-connecting-ip',headers.get('x-real-ip')||'local')
   // Release the upstream socket when the reader seeks, switches lessons or closes.
   const client=new AbortController()
   res.once('close',()=>{if(!res.writableFinished)client.abort()})
   const request=new Request(url,{headers,signal:client.signal,method:req.method,...(['GET','HEAD'].includes(req.method)?{}:{body:Readable.toWeb(req),duplex:'half'})})
-  const response=accounts&&url.pathname==='/api/admin/music'?await adminMusic(request,env):
+  const response=instance&&url.pathname==='/api/instance'?await discover(request):
+   accounts&&url.pathname==='/api/admin/updates'?await adminUpdates(request,env):
+   accounts&&url.pathname==='/api/admin/music'?await adminMusic(request,env):
    await accounts?.(request)??await worker.fetch(request,accounts&&url.pathname.startsWith('/api/music/netease/')?await musicEnv(env):env)
   res.statusCode=response.status
   for(const [key,v] of response.headers)if(key!=='set-cookie')res.setHeader(key,v)

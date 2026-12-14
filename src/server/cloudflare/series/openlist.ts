@@ -1,6 +1,6 @@
 import {DOMParser,type Element} from '@xmldom/xmldom';
 import type {SeriesFolder,SeriesMediaKind,SeriesPreviewFile} from '../../../lib/series/types';
-import {fail} from '../errors';
+import {DomainError,fail} from '../errors';
 import type {Env} from '../env';
 
 const dav='DAV:';
@@ -92,12 +92,28 @@ export function openList(env:Env,origin:string,credential:{username:string;passw
   return response;
  }
 
+ // Retry only the read-only listing, within the client's 30-second timeout.
+ async function readDirectory(path:string,signal:AbortSignal){
+  for(const ms of [11000,15000]){
+   signal.throwIfAborted();
+   const timeout=AbortSignal.timeout(ms);
+   try{
+    const response=await call(path,{method:'PROPFIND',headers:{Depth:'1','Content-Type':'application/xml'},body:properties},signal,timeout);
+    if(response.status===207)return await xmlText(response,AbortSignal.any([signal,timeout]));
+    await response.body?.cancel();
+    if(![408,500,502,503,504].includes(response.status))fail('SERIES_BAD_LIST',502);
+   }catch(error){
+    signal.throwIfAborted();
+    if(error instanceof DomainError&&!error.retryable)throw error;
+    if(!(error instanceof DomainError)&&!timeout.aborted&&!(error instanceof TypeError))throw error;
+   }
+  }
+  fail('SERIES_UPSTREAM',502,true);
+ }
+
  return {
   async list(path:string,signal:AbortSignal){
-   const timeout=AbortSignal.timeout(12000);
-   const response=await call(path,{method:'PROPFIND',headers:{Depth:'1','Content-Type':'application/xml'},body:properties},signal,timeout);
-   if(response.status!==207){await response.body?.cancel();fail('SERIES_BAD_LIST',502);}
-   const xml=await xmlText(response,AbortSignal.any([signal,timeout]));
+   const xml=await readDirectory(path,signal);
    if(/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml))fail('SERIES_BAD_LIST',502);
    let root:Element|null;
    try{

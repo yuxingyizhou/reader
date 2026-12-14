@@ -2,6 +2,9 @@
 import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import type {PDFPageProxy} from 'pdfjs-dist';
 import styles from './series.module.css';
+import {drawScan,readScan} from './scan';
+
+const scans=new WeakMap<PDFPageProxy,ReturnType<typeof readScan>>();
 
 type Viewport=ReturnType<PDFPageProxy['getViewport']>;
 const stripHeight=640;
@@ -27,9 +30,21 @@ function PdfStrip({page,viewport,resolution,top,height,width,onError}:{
   if(!canvas.current)return;
   let cancelled=false;
   // The backing canvas clips the result to this strip. The integer offset keeps adjacent strips aligned.
-  const task=page.render({canvas:canvas.current,viewport,transform:[resolution,0,0,resolution,0,-top]});
-  void task.promise.catch(cause=>{if(!cancelled)onError(cause);});
-  return()=>{cancelled=true;task.cancel();};
+  const target=canvas.current;
+  let task:ReturnType<PDFPageProxy['render']>|undefined;
+  async function render(){
+   if(viewport.height>10*viewport.width){
+    const scan=scans.get(page)??readScan(page).catch(()=>null);
+    scans.set(page,scan);
+    const image=await scan;
+    if(cancelled)return;
+    if(image&&drawScan(target,image,top,viewport.height*resolution))return;
+   }
+   task=page.render({canvas:target,viewport,transform:[resolution,0,0,resolution,0,-top]});
+   await task.promise;
+  }
+  void render().catch(cause=>{if(!cancelled)onError(cause);});
+  return()=>{cancelled=true;task?.cancel();};
  },[page,viewport,resolution,top,height,width,onError]);
  return <canvas ref={canvas} aria-hidden="true" width={width} height={height}
   style={{top:top/resolution,width:width/resolution,height:height/resolution}}/>;

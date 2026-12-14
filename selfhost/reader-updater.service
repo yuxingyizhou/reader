@@ -1,0 +1,16 @@
+[Unit]
+Description=Reader update manager
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+WorkingDirectory=/opt/reader
+ExecStart=/usr/bin/python3 /opt/reader/updater.py serve
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

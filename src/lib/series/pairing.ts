@@ -10,7 +10,9 @@ function normalized(value:string){
 
 function heading(value:string){
  const numbered=/^(?:[^丨|｜·・]+[丨|｜·・]\s*)?(\d{1,6})\s*[丨|｜·・]\s*(.+)$/u.exec(value);
- return numbered?{title:numbered[2].trim(),number:Number(numbered[1])}:{title:value,number:null};
+ const compact=numbered??/^wwg-\d{4}\s*[丨|｜]\s*(\d{3})(《.+)$/iu.exec(value);
+ return compact?{title:compact[2].trim(),number:Number(compact[1])}
+  :{title:value.replace(/^wwg-\d{4}\s*[丨|｜]\s*(?=\S)/iu,''),number:null};
 }
 
 export function pairSeriesFiles(files:SeriesPreviewFile[]):SeriesPreviewGroup[]{

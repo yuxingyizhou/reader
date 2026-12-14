@@ -1,6 +1,14 @@
 import {expect,it} from 'vitest';
 import {createHarness} from './harness';
+import {pairSeriesFiles} from '../../../src/lib/series/pairing';
 import type {SeriesDetail,SeriesPreview} from '../../../src/lib/series/types';
+
+it('parses compact lecture numbers without guessing numbers for bonus episodes',()=>{
+ const groups=pairSeriesFiles(['wwg-0719丨059《策略》之三','wwg-0510丨问答：方法'].map(name=>({
+  name:name+'.pdf',path:'/'+name+'.pdf',bytes:10,stamp:null,kind:'pdf'
+ })));
+ expect(groups.map(g=>[g.number,g.title])).toEqual([[59,'《策略》之三'],[null,'问答：方法']]);
+});
 
 it('imports a private course with reviewed duplicates, authenticated ranges and concurrency-safe progress',async()=>{
  const credential={origin:'https://list.example',username:'fixture-reader',password:'fixture-password'};
@@ -24,6 +32,7 @@ it('imports a private course with reviewed duplicates, authenticated ranges and 
     expect(request.headers.get('cookie')).toBeNull();
     if(request.method==='PROPFIND'){
      davReads++;
+     if(davReads===1)return new Response(null,{status:502});
      expect(request.headers.get('depth')).toBe('1');
      const path=decodeURIComponent(url.pathname.slice(4));
      if(path==='/')return new Response('<multistatus xmlns="DAV:">'+xmlElement(folder,true)+'</multistatus>',{status:207});
@@ -136,7 +145,7 @@ it('imports a private course with reviewed duplicates, authenticated ranges and 
   expect((await api('/import','POST',{...input,previewId:afterRemoval.id})).status).toBe(200);
   const splitRetained=await (await api('/'+id)).json() as SeriesDetail;
   expect(splitRetained.chapters.find(item=>item.id===retained.id)?.pdf).toMatchObject({available:true,progress:{position:4}});
-  expect(davReads).toBe(5);
+  expect(davReads).toBe(6);
   const summary=async()=>((await (await api('')).json()) as {items:{version:string;hasFiles:number}[]}).items[0];
   const {version}=await summary();
   const remove=(mode:string,v=version)=>api('/'+id,'DELETE',{mode,version:v});

@@ -6,6 +6,8 @@ Reader 把个人书架、共读书房、文章订阅和音频专栏放在同一�
 
 ## 使用入口
 
+服务器版可在管理员后台检查版本、停机更新和回滚。首次部署请先阅读[发布镜像及安装更新服务](docs/server-updates.md)。
+
 | 入口 | 可以做什么 |
 | --- | --- |
 | 首页与书房 | 单人阅读、公共或邀请共读、计时与休息、阅读记录和私人笔记 |
@@ -54,6 +56,12 @@ docker compose -f selfhost/compose.yaml ps
 - 仅运行 `npm run dev` 适合调试前端。完整功能需要同源 API 和数据库。
 - 使用全新检出目录安装依赖。若 `node_modules` 是指向仓库外的目录链接，Turbopack 可能无法解析 Next.js。请在独立检出目录执行 `npm ci`。
 - API 镜像会复制 `selfhost/node_modules`。跨操作系统或 CPU 架构发布时，在与目标平台兼容的环境安装依赖并构建。小内存服务器只拉取构建好的镜像。使用私有仓库时，将 Compose 中两个本地镜像名改为实际仓库地址和固定版本。
+
+## Android 自托管接入
+
+服务器版提供免登录的 `GET /api/instance`，可检查实例 ID、接口版本和登录方式。默认只监听本机。局域网可配置 HTTP 数字 IP 加端口，公网推荐 HTTPS 域名。公网数字 IP 明文访问会暴露密码和会话，只有显式配置 `READER_ALLOW_PUBLIC_HTTP=1` 才允许。现有安卓客户端仍需适配。
+
+[部署示例、接口协议及安卓验收清单](docs/android-server.md)
 
 ## 初始化和注册
 

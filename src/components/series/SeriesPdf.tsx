@@ -7,6 +7,7 @@ import {seriesError} from '@/lib/series/api';
 import {seriesProgressWriter} from '@/lib/series/progress';
 import OverflowMenu from '@/components/shared/OverflowMenu';
 import SeriesPdfSurface,{pdfReadingPosition,scrollPdfTo} from './SeriesPdfSurface';
+import {scanHint} from './scan';
 import styles from './series.module.css';
 
 async function readRange(url:string,start:number,end:number,signal:AbortSignal){
@@ -116,6 +117,8 @@ export default function SeriesPdf({chapter,asset,owner,scrollport,reload}:{
    }
    // 使用站内 Range 接口按需读取 PDF，避免首屏把整个网盘文件下载到内存。
    task=pdf.getDocument({range:new Transport(asset.bytes,initial,asset.bytes<=initial.length),disableStream:true,disableAutoFetch:true,
+    // Native JPEG decoding and offscreen conversion can each shrink tall scans.
+    ...(scanHint(initial)?{isOffscreenCanvasSupported:false,isImageDecoderSupported:false,maxImageSize:32000000}:{}),
     cMapUrl:base+'cmaps/',cMapPacked:true,standardFontDataUrl:base+'standard_fonts/',wasmUrl:base+'wasm/',iccUrl:base+'iccs/'});
    const loaded=await task.promise;
    if(controller.signal.aborted)return;

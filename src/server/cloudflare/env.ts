@@ -5,6 +5,7 @@ export interface Env{
  READING_COORDINATOR:DurableObjectNamespace;
  ASSETS:Fetcher;
  APP_ORIGIN:string;
+ SELFHOST_HTTP_ORIGIN?:string;
  AUTH_SECRET:string;
  SERIES_OPENLIST_ORIGINS?:string;
  SERIES_MEDIA_REDIRECT_ORIGINS?:string;
