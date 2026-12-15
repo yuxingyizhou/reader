@@ -1,11 +1,12 @@
+import {GardenRoom,ThemePicker,type useRoomTheme} from './immortals/Theme';
 import Link from 'next/link';
 import {ArrowLeft,BookOpen,Music2,RefreshCw,UsersRound} from 'lucide-react';
 import type {Book,Room} from '@/lib/types';
 import BookPicker from '../bookshelf/BookPicker';
 import RoomPoster from './RoomPoster';
 
-type Props={room:Room;ready:boolean;loading:boolean;error:string;busy:boolean;selectionKey:string;activeReading:boolean;selectedBook:Book|null;onChoose:(book:Book)=>Promise<unknown>;onBack:()=>void;onRefresh:()=>void;onSwitch:()=>void;onClearBook:()=>void;onMusic:()=>void};
-export default function RoomEntry({room,ready,loading,error,busy,selectionKey,activeReading,selectedBook,onChoose,onBack,onRefresh,onSwitch,onClearBook,onMusic}:Props){
+type Props={theme?:ReturnType<typeof useRoomTheme>;lowPower?:boolean;room:Room;ready:boolean;loading:boolean;error:string;busy:boolean;selectionKey:string;activeReading:boolean;selectedBook:Book|null;onChoose:(book:Book)=>Promise<unknown>;onBack:()=>void;onRefresh:()=>void;onSwitch:()=>void;onClearBook:()=>void;onMusic:()=>void};
+export default function RoomEntry({theme,lowPower,room,ready,loading,error,busy,selectionKey,activeReading,selectedBook,onChoose,onBack,onRefresh,onSwitch,onClearBook,onMusic}:Props){
  const full=room.occupied>=room.capacity,blocked=busy||loading||full;
  return <main className="room-preview room-entry">
   <header className="room-entry-heading">
@@ -17,8 +18,9 @@ export default function RoomEntry({room,ready,loading,error,busy,selectionKey,ac
    </div>
   </header>
   <div className="room-entry-grid">
-   <figure className="room-entry-preview">{ready?<RoomPoster capacity={room.capacity} loading="eager"/>:<div className="room-entry-placeholder" aria-hidden="true"/>}</figure>
+   <figure className="room-entry-preview">{ready?theme?.enabled[room.capacity]?<GardenRoom capacity={room.capacity} lowPower={lowPower}/>:<RoomPoster capacity={room.capacity} loading="eager"/>:<div className="room-entry-placeholder" aria-hidden="true"/>}</figure>
    <aside className="room-entry-selection" aria-label="书房入座"><div>
+    {ready&&theme&&<ThemePicker capacity={room.capacity} active={!!theme.enabled[room.capacity]} choose={theme.choose}/>}
     {ready&&error&&<div role="alert" className="room-entry-inline-error"><p>{error}</p><button type="button" disabled={busy||loading} onClick={onRefresh}>重试读取</button></div>}
     {!ready&&loading?<p role="status">正在读取房间…</p>:!ready&&error?<div className="room-entry-error" role="alert"><p>{error}</p><button type="button" className="button secondary" disabled={busy||loading} onClick={onRefresh}>重试读取</button></div>:<>
      {full&&<div className="room-entry-full"><h2>书房已满</h2><button type="button" className="button secondary" disabled={busy||loading} onClick={onRefresh}>刷新空位</button></div>}
