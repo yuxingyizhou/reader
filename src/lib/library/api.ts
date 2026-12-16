@@ -1,3 +1,4 @@
+import {clientId} from '../client-id';
 import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,PublicationScope,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
 import type {OrganizerSettings,OrganizerSettingsPatch,OrganizerProposal,OrganizerAcceptance,OrganizerPreviewInput,OrganizerFields,OrganizerField,OrganizerActivity,OrganizerBookSummary,OrganizerBatch,OrganizerPilotDecision,OrganizerPilotResult,OrganizerReceipt} from './book-organizer';
 import {RSS_CACHE_CLEAR_BATCH,type RssCacheClearResult} from './rss';
@@ -50,7 +51,7 @@ export const libraryApi={
    if(result.page>=result.pages)return [...items.values()];
   }
  },
- createContent:(input:ContentInput,requestId=crypto.randomUUID())=>request<LibraryContentItem>('content','POST',{...input,requestId}),
+ createContent:(input:ContentInput,requestId=clientId())=>request<LibraryContentItem>('content','POST',{...input,requestId}),
  updateContent:(id:string,patch:Partial<ContentInput>&{expectedRevision:number})=>request<LibraryContentItem>(`content/${encodeURIComponent(id)}`,'PATCH',patch),
  deleteContent:(id:string,expectedRevision:number)=>request<{ok:true}>(`content/${encodeURIComponent(id)}`,'DELETE',{expectedRevision}),
  profile:()=>request<LibraryProfile>('profile'),

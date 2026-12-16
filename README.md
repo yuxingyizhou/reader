@@ -79,7 +79,7 @@ docker compose -f selfhost/compose.yaml ps
 | RSS | 正常模式可以直接订阅公网 HTTPS 源。展示天数留空显示全部已收录文章，来源只提供摘要时需要跳转原文。退订、删除整个分类和清理空分类影响范围不同，先查看确认窗口。 |
 | 专栏 | 导入时手动输入 HTTPS 根地址，页面不展示允许的站点列表。服务器版默认允许连接公网 HTTPS 域名。填写 `SERIES_OPENLIST_ORIGINS` 后仅允许列出的 OpenList HTTPS 源，多个用逗号分隔。媒体若跨域重定向，另设 `SERIES_MEDIA_REDIRECT_ORIGINS`。使用只读账号，实测 PDF 翻页及音频拖播的 Range 支持。 |
 | 飞书与邮件 | 真实通知默认关闭。启用前核对收件人和机器人，设置 `NOTIFICATIONS_ENABLED=1`。飞书在订阅管理中绑定，邮件还需 `RESEND_API_KEY` 和 `EMAIL_FROM`。副本保持关闭。 |
-| 微信读书与 ISBN | `WEREAD_IMPORT_ENABLED=true` 开启微信读书导入。可用 `ISBN_JISU_APPCODE` 配置 ISBN 补查。具体命中率取决于来源。 |
+| 微信读书与 ISBN | 服务器版默认开启微信读书导入，显式设置 `WEREAD_IMPORT_ENABLED=false` 可关闭。请通过 HTTPS 提交个人 Key。可用 `ISBN_JISU_APPCODE` 配置 ISBN 补查。具体命中率取决于来源。 |
 | 书目整理 | 自定义模型服务的可信主机由 `BOOK_ORGANIZER_HOSTS` 控制。Jev 使用独立的 `JEV_CREDENTIAL_KEY`。使用外部服务前确认允许发送的书目信息。 |
 
 在 **书库 → 专栏 → 管理专栏** 可仅移除文件关联，保留章节和进度，重新扫描同一目录即可恢复。删除整个专栏会一并清除章节和进度。两种操作都不会删除 OpenList 原件。

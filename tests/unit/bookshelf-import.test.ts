@@ -1,4 +1,4 @@
-import {it,expect} from 'vitest';
+import {it,expect,vi} from 'vitest';
 import {parseShelfFile,exportShelfCsv} from '../../src/lib/bookshelf/files';
 import {safeCoverUrl,safeSourceUrl} from '../../src/lib/bookshelf/urls';
 import {normalizeCandidate} from '../../src/lib/bookshelf/normalize';
@@ -49,4 +49,25 @@ it('splits Unicode metadata at the SQL byte cap instead of failing a valid 50-bo
  const rows:ImportBatchRow[]=Array.from({length:50},(_,i)=>({candidate:normalizeCandidate({title:`书${i}`,author:'人',intro:'字'.repeat(4000)},'file',i),choice:{rowId:String(i),action:'new',status:'want',targetId:null}}));let sent=0;
  const p=await runShelfImport(rows,null,async(id,batch)=>{expect(new TextEncoder().encode(JSON.stringify(batch)).byteLength).toBeLessThanOrEqual(500000);sent++;return {requestId:id,added:batch.length,updated:0,skipped:0,items:[]};},new AbortController().signal,()=>{});
  expect(p.completed).toBe(50);expect(sent).toBeGreaterThan(1);
+});
+
+it('imports 122 books on plain HTTP and reuses the pending ID after a lost reply',async()=>{
+ const rows:ImportBatchRow[]=Array.from({length:122},(_,i)=>({candidate:normalizeCandidate({title:'书'+i,author:'人'},'file',i),choice:{rowId:String(i),action:'new',status:'read',targetId:null}}));
+ const ids:string[]=[];
+ const send=async(id:string,batch:ImportBatchRow[])=>{
+  ids.push(id);
+  if(ids.length===2)throw Error('lost reply');
+  return {requestId:id,added:batch.length,updated:0,skipped:0,items:[]};
+ };
+ vi.stubGlobal('crypto',{getRandomValues:crypto.getRandomValues.bind(crypto)});
+ try{
+  const signal=new AbortController().signal;
+  const first=await runShelfImport(rows,null,send,signal,()=>{});
+  expect(first.completed).toBe(50);
+  const result=await runShelfImport(rows,first.pending,send,signal,()=>{});
+  expect(result.added).toBe(122);
+  expect(ids[1]).toBe(ids[2]);
+  expect(new Set(ids).size).toBe(3);
+  for(const id of ids)expect(id).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+ }finally{vi.unstubAllGlobals();}
 });

@@ -1,5 +1,6 @@
 'use client';
 
+import {clientId} from '@/lib/client-id';
 import {useState} from 'react';
 import type {LibraryExhibition,LibraryPublication} from '@/lib/library/models';
 import Dialog from '../shared/Dialog';
@@ -54,7 +55,7 @@ export default function LibraryExhibitionEditor({publication,onSave,onClose}:{
     </select></label>
     <button className="quiet-link" onClick={()=>setLists(current=>current.filter(item=>item.id!==list.id))}>撤下展览</button>
    </section>)}
-   <button className="button secondary" disabled={!books.length||lists.length>=12} onClick={()=>setLists(current=>[...current,{id:crypto.randomUUID(),title:'',books:[]}])}>添加主题展览</button>
+   <button className="button secondary" disabled={!books.length||lists.length>=12} onClick={()=>setLists(current=>[...current,{id:clientId(),title:'',books:[]}])}>添加主题展览</button>
   </fieldset>
   {error&&<p role="alert">{error}</p>}
  </Dialog>;

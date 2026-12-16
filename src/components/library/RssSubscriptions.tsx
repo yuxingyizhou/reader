@@ -1,4 +1,5 @@
 'use client';
+import {clientId} from '@/lib/client-id';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {Bookmark,ChevronDown,ExternalLink,Plus,RefreshCw,Rss,Settings2} from 'lucide-react';
@@ -385,7 +386,7 @@ function AddSubscription({groups,onClose,onSaved}:{groups:string[];onClose:()=>v
  async function preview(){
   const request=new AbortController();controller.current=request;
   setFeed(null);setError('');setBusy(true);
-  try{const result=await libraryApi.rss(url,request.signal);if(!request.signal.aborted){requestId.current=crypto.randomUUID();setFeed(result);setName(result.title);}}
+  try{const result=await libraryApi.rss(url,request.signal);if(!request.signal.aborted){requestId.current=clientId();setFeed(result);setName(result.title);}}
   catch(error){if(!request.signal.aborted)setError(rssError(error));}finally{if(!request.signal.aborted)setBusy(false);}
  }
  async function save(){
@@ -397,12 +398,12 @@ function AddSubscription({groups,onClose,onSaved}:{groups:string[];onClose:()=>v
   footer={<><button className="button secondary" disabled={busy} onClick={onClose}>取消</button>{feed&&<button className="button primary" disabled={busy} onClick={()=>void save()}>确认订阅</button>}</>}>
   <form onSubmit={event=>{event.preventDefault();void preview();}}>
    <label className="field">RSS 地址<input type="url" required maxLength={2000} disabled={busy} value={url} onChange={event=>{setUrl(event.target.value);setFeed(null);setError('');}}/></label>
-   <label className="field">分组<input list="rss-groups" maxLength={80} disabled={busy} value={group} onChange={event=>{setGroup(event.target.value);requestId.current=crypto.randomUUID();}} placeholder="未分组"/></label>
+   <label className="field">分组<input list="rss-groups" maxLength={80} disabled={busy} value={group} onChange={event=>{setGroup(event.target.value);requestId.current=clientId();}} placeholder="未分组"/></label>
    <datalist id="rss-groups">{groups.map(value=><option key={value} value={value}/>)}</datalist>
    <button className="button secondary" disabled={busy}>{busy?'处理中…':'预览订阅'}</button>
   </form>
   {error&&<p role="alert">{error}</p>}
-  {feed&&<div className={styles.addPreview}><h3>{feed.title}</h3><label className="field">订阅名称<input value={name} maxLength={300} disabled={busy} onChange={event=>{setName(event.target.value);requestId.current=crypto.randomUUID();}}/></label><ul>{feed.items.slice(0,3).map(article=><li key={article.id}>{article.title}</li>)}</ul></div>}
+  {feed&&<div className={styles.addPreview}><h3>{feed.title}</h3><label className="field">订阅名称<input value={name} maxLength={300} disabled={busy} onChange={event=>{setName(event.target.value);requestId.current=clientId();}}/></label><ul>{feed.items.slice(0,3).map(article=><li key={article.id}>{article.title}</li>)}</ul></div>}
  </Dialog>;
 }
 
@@ -490,7 +491,7 @@ function SourceManager({onClose,onChanged,onRangeSaved,onCacheClear,onRemoved,ha
   setBusy(true);setError('');setKeep(null);setNotice('');
   try{
    const result=await libraryApi.previewRssDelete(selection);
-   setDeletion({selection,preview:result,requestId:crypto.randomUUID()});
+   setDeletion({selection,preview:result,requestId:clientId()});
   }catch{setDeletion(null);setError('删除范围无法读取，请刷新筛选结果后重试。');setListRevision(value=>value+1);}
   finally{setBusy(false);}
  }
