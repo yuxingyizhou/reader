@@ -1,4 +1,5 @@
 'use client';
+import {clientId as newClientId} from '../../lib/client-id';
 import {useLayoutEffect,useRef,useState} from 'react';
 import type {AnnotationValue,ReaderAnchor,ReaderRecord} from '@/lib/reader/state-types';
 import {toggleAnnotationMark,removeAnnotationNote} from '@/lib/reader/annotation-actions';
@@ -8,7 +9,7 @@ export default function ReaderAnnotationMenu(props:Props){
  useLayoutEffect(()=>{const r=ref.current?.getBoundingClientRect();if(r)setSize({width:r.width,height:r.height});},[error,props.annotation?.id]);
  const value=props.annotation?.value||(props.selection?{...props.selection.anchor,mark:'highlight' as const,color:'yellow' as const,note:''}:null);
  async function run(action:()=>Promise<void>){if(busy)return;setBusy(true);setError('');try{await action();}catch{setError('尚未保存，请重试或先保留选文。');}finally{setBusy(false);}}
- if(!value)return null;const id=props.annotation?.id||crypto.randomUUID(),mark=(type:AnnotationValue['mark'],color=value.color)=>run(()=>props.onSave(id,{...value,mark:type,color}));
+ if(!value)return null;const id=props.annotation?.id||newClientId(),mark=(type:AnnotationValue['mark'],color=value.color)=>run(()=>props.onSave(id,{...value,mark:type,color}));
  const changeMark=(type:'highlight'|'underline')=>run(async()=>{const next=props.annotation?toggleAnnotationMark(value,type):{...value,mark:type};if(next)await props.onSave(id,next);else await props.onDelete(id);});
  const removeNote=()=>run(async()=>{const next=removeAnnotationNote(value);if(next)await props.onSave(id,next);else await props.onDelete(id);});
  const preferredTop=props.avoid?(props.avoid.bottom+10+size.height<=props.bounds.bottom?props.avoid.bottom+10:props.avoid.top-10-size.height>=props.bounds.top?props.avoid.top-10-size.height:props.point.y):props.point.y;

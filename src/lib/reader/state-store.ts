@@ -1,3 +1,4 @@
+import {clientId as newClientId} from '../client-id';
 import {database,finished,serial,value} from './local-store';
 import type {ReaderBookmark,ReaderFile,ReaderLocation} from './types';
 import type {AnnotationValue,BookmarkValue,CompleteReaderState,ReaderAccountScope,ReaderCloudRecord,ReaderOperation,ReaderOperationResult,ReaderProgressRecord,ReaderRecord} from './state-types';
@@ -29,7 +30,7 @@ export const readerStateStore={
  recoverCheckpoint(scope:ReaderAccountScope,location:ReaderLocation):Promise<void>{return update(scope,s=>{
   if(location.intent!=='user'||location.updatedAt<=s.localUpdatedAt||location.hash!==scope.hash)return;
   const point={cfi:location.cfi,sectionHref:location.sectionHref,sectionLabel:(location.sectionLabel||s.progress.value?.sectionLabel||'').slice(0,512),progress:Number.isFinite(location.progress)?Math.max(0,Math.min(1,location.progress!)):s.progress.value?.progress||0};
-  const removed=new Set(s.pending.filter(p=>!p.sent&&p.operation.kind==='progress').map(p=>p.operation.opId));s.pending=s.pending.filter(p=>!removed.has(p.operation.opId));s.conflicts=s.conflicts.filter(c=>!removed.has(c.opId));s.pending.push({seq:++s.seq,sent:false,operation:{kind:'progress',opId:crypto.randomUUID(),deviceId:crypto.randomUUID(),baseRevision:s.progress.revision,value:point}});s.entitySeq.progress=s.seq;s.progress.value=point;s.localUpdatedAt=location.updatedAt;
+  const removed=new Set(s.pending.filter(p=>!p.sent&&p.operation.kind==='progress').map(p=>p.operation.opId));s.pending=s.pending.filter(p=>!removed.has(p.operation.opId));s.conflicts=s.conflicts.filter(c=>!removed.has(c.opId));s.pending.push({seq:++s.seq,sent:false,operation:{kind:'progress',opId:newClientId(),deviceId:newClientId(),baseRevision:s.progress.revision,value:point}});s.entitySeq.progress=s.seq;s.progress.value=point;s.localUpdatedAt=location.updatedAt;
  });},
  stage(scope:ReaderAccountScope,operation:ReaderOperation):Promise<number>{return update(scope,s=>{
   // Sent payloads are immutable: a crash may have hidden a successful response.

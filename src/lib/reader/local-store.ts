@@ -1,3 +1,4 @@
+import {clientId as newClientId} from '../client-id';
 import {sha256Hex} from '../digest';
 import {ReaderError,defaultReaderSettings,type ReaderKey,type ReaderFile,type ReaderLocation,type ReaderSettings,type ReaderBookmark} from './types';
 
@@ -65,11 +66,11 @@ export const readerStore={
   if(!validBookmark(bookmark))throw new TypeError('Invalid reader bookmark');
   if((await get<ReaderFile>('files',id(key)))?.hash!==bookmark.hash)return;
   const {readerStateStore}=await import('./state-store'),scope={...key,hash:bookmark.hash},state=await readerStateStore.read(scope);if(state.bookmarks.some(item=>!item.deleted&&(item.id===bookmark.id||item.value?.cfi===bookmark.cfi)))return;
-  await readerStateStore.stage(scope,{kind:'bookmark',id:bookmark.id,opId:crypto.randomUUID(),deviceId:crypto.randomUUID(),baseRevision:0,value:{cfi:bookmark.cfi,sectionHref:bookmark.sectionHref,sectionLabel:bookmark.sectionLabel,excerpt:bookmark.excerpt}});
+  await readerStateStore.stage(scope,{kind:'bookmark',id:bookmark.id,opId:newClientId(),deviceId:newClientId(),baseRevision:0,value:{cfi:bookmark.cfi,sectionHref:bookmark.sectionHref,sectionLabel:bookmark.sectionLabel,excerpt:bookmark.excerpt}});
  },
  async removeBookmark(key:ReaderKey,hash:string,bookmarkId:string):Promise<void>{
   if((await get<ReaderFile>('files',id(key)))?.hash!==hash)return;
-  const {readerStateStore}=await import('./state-store'),scope={...key,hash},state=await readerStateStore.read(scope),old=state.bookmarks.find(item=>item.id===bookmarkId);if(!old||old.deleted)return;await readerStateStore.stage(scope,{kind:'bookmark',id:bookmarkId,opId:crypto.randomUUID(),deviceId:crypto.randomUUID(),baseRevision:old.revision,value:null});
+  const {readerStateStore}=await import('./state-store'),scope={...key,hash},state=await readerStateStore.read(scope),old=state.bookmarks.find(item=>item.id===bookmarkId);if(!old||old.deleted)return;await readerStateStore.stage(scope,{kind:'bookmark',id:bookmarkId,opId:newClientId(),deviceId:newClientId(),baseRevision:old.revision,value:null});
  },
  async getSettings(userId:string,bookId?:string){const saved=(bookId?await get<ReaderSettings>('settings',id({userId,bookId})):null)||await get<ReaderSettings>('settings',userId);return normalizeReaderSettings(saved||{...defaultReaderSettings,animation:!window.matchMedia('(prefers-reduced-motion: reduce)').matches});},
  saveSettings(userId:string,settings:ReaderSettings,bookId?:string){return serial(userId,async()=>{const db=await database(),transaction=db.transaction('settings','readwrite'),done=finished(transaction);transaction.objectStore('settings').put(normalizeReaderSettings(settings),bookId?id({userId,bookId}):userId);await done;});},

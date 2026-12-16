@@ -1,3 +1,4 @@
+import {clientId as newClientId} from '../client-id';
 import {ApiError,identityVersion,subscribeIdentityInvalidation} from '../auth-client';
 import {readerStateStore,emptyReaderState,type LocalReaderState} from './state-store';
 import {readerSyncApi,readerSyncBody} from './sync-api';
@@ -9,7 +10,7 @@ type Identity={currentEpoch:()=>number;subscribe:(callback:()=>void)=>()=>void};
 type Options={scope:ReaderAccountScope;registered:boolean;initiallyExposed?:boolean;initialPoint?:ReaderPoint|null;store?:typeof readerStateStore;api?:typeof readerSyncApi;clock?:Clock;identity?:Identity;onChange:(snapshot:ReaderSyncSnapshot)=>void};
 export type ReaderSyncController=ReturnType<typeof createReaderSyncController>;
 const same=(a:ReaderPoint|null,b:ReaderPoint|null)=>a?.cfi===b?.cfi&&a?.sectionHref===b?.sectionHref;
-function device(){try{const key='reader-device-id',saved=localStorage.getItem(key);if(saved&&/^[a-f0-9-]{36}$/.test(saved))return saved;const id=crypto.randomUUID();localStorage.setItem(key,id);return id;}catch{return crypto.randomUUID();}}
+function device(){try{const key='reader-device-id',saved=localStorage.getItem(key);if(saved&&/^[a-f0-9-]{36}$/.test(saved))return saved;const id=newClientId();localStorage.setItem(key,id);return id;}catch{return newClientId();}}
 export function createReaderSyncController(options:Options){
  const {scope,registered}=options,store=options.store||readerStateStore,api=options.api||readerSyncApi,clock=options.clock||{now:()=>Date.now(),timer:(cb,ms)=>setTimeout(cb,ms),clear:h=>clearTimeout(h as ReturnType<typeof setTimeout>),random:()=>Math.random()},identity=options.identity||{currentEpoch:identityVersion,subscribe:subscribeIdentityInvalidation};
  const epoch=identity.currentEpoch(),abort=new AbortController(),deviceId=device();let closed=false,exposed=!!options.initiallyExposed,touched=false,visible=typeof document==='undefined'||!document.hidden,terminal=false,attempt=0,lastPositionWrite=-Infinity;
@@ -17,7 +18,7 @@ export function createReaderSyncController(options:Options){
  let pushTimer:unknown,pollTimer:unknown,retryTimer:unknown,openTimer:unknown,pushFlight:Promise<void>|null=null,pullFlight:Promise<void>|null=null;
  const alive=()=>!closed&&identity.currentEpoch()===epoch;
  const clear=(handle:unknown)=>{if(handle!==undefined)clock.clear(handle);};
- const base=()=>({opId:crypto.randomUUID(),deviceId,baseRevision:0});
+ const base=()=>({opId:newClientId(),deviceId,baseRevision:0});
  const blocked=()=>new Set(state.conflicts.map(c=>c.opId));
  async function emit(){if(!alive())return;const next=await store.read(scope);if(!alive())return;state=next;options.onChange({state:next,status:!registered?'local':next.conflicts.length||resume?'conflict':networkError?'offline':!fetched||next.pending.length?'pending':'saved',resume});}
  function failed(error:unknown){if(!alive())return;networkError=true;if(error instanceof ApiError&&['UNAUTHENTICATED','LOGIN_REQUIRED','FORBIDDEN','BOOK_NOT_FOUND','NOT_FOUND'].includes(error.code))terminal=true;
@@ -38,7 +39,7 @@ export function createReaderSyncController(options:Options){
    const different=!!complete.progress.value&&!same(local,complete.progress.value);
    if(!state.imported){
     if(state.progress.value&&!complete.progress.value&&!pendingProgress)await store.stage(scope,{...base(),kind:'progress',baseRevision:complete.progress.revision,value:state.progress.value});
-    for(const item of state.bookmarks){if(item.deleted||!item.value||state.pending.some(p=>p.operation.kind==='bookmark'&&p.operation.id===item.id)||complete.bookmarks.some(r=>!r.deleted&&(r.id===item.id||r.value?.cfi===item.value?.cfi)))continue;await store.stage(scope,{...base(),kind:'bookmark',id:/^[a-f0-9-]{36}$/i.test(item.id)?item.id:crypto.randomUUID(),value:item.value});}
+    for(const item of state.bookmarks){if(item.deleted||!item.value||state.pending.some(p=>p.operation.kind==='bookmark'&&p.operation.id===item.id)||complete.bookmarks.some(r=>!r.deleted&&(r.id===item.id||r.value?.cfi===item.value?.cfi)))continue;await store.stage(scope,{...base(),kind:'bookmark',id:/^[a-f0-9-]{36}$/i.test(item.id)?item.id:newClientId(),value:item.value});}
    }
    const newerProgress=complete.progress.revision>state.progress.revision;
    if(different&&(newerProgress||!state.imported&&state.localUpdatedAt>0)&&(exposed||touched||(!state.imported&&state.localUpdatedAt>0))){
@@ -78,9 +79,9 @@ export function createReaderSyncController(options:Options){
     for(const item of state.pending.filter(p=>p.operation.kind==='progress'))await store.discard(scope,item.operation.opId,choice==='remote'?remoteProgress:undefined);
     if(choice==='local'&&currentPoint&&remoteProgress)await store.stage(scope,{...base(),kind:'progress',value:currentPoint,baseRevision:remoteProgress.revision});else if(choice==='remote')currentPoint=remoteProgress?.value||currentPoint;
    }else if(conflict?.status==='rejected'&&pending){
-    await store.discard(scope,opId);if(choice==='local')await store.stage(scope,{...pending.operation,opId:crypto.randomUUID()});else await pull();
+    await store.discard(scope,opId);if(choice==='local')await store.stage(scope,{...pending.operation,opId:newClientId()});else await pull();
    }else if(conflict?.status==='conflict'&&pending){
-    await store.discard(scope,opId,conflict.current);if(choice==='local'){const op={...pending.operation,opId:crypto.randomUUID(),baseRevision:conflict.current?.revision||0};if(op.kind!=='progress'&&conflict.current&&'deleted' in conflict.current&&conflict.current.deleted){op.id=crypto.randomUUID();op.baseRevision=0;}await store.stage(scope,op);}
+    await store.discard(scope,opId,conflict.current);if(choice==='local'){const op={...pending.operation,opId:newClientId(),baseRevision:conflict.current?.revision||0};if(op.kind!=='progress'&&conflict.current&&'deleted' in conflict.current&&conflict.current.deleted){op.id=newClientId();op.baseRevision=0;}await store.stage(scope,op);}
    }
    resume=null;await emit();await push(true);
   },

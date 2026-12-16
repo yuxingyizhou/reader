@@ -1,4 +1,5 @@
 'use client';
+import {clientId as newClientId} from '../../lib/client-id';
 import {sha256Hex} from '@/lib/digest';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import dynamic from 'next/dynamic';
@@ -95,7 +96,7 @@ export default function RoomBookReader(props:Props){
  const hasLocalChanges=readerState.state.pending.length>0||Object.keys(readerState.state.draftAnchors).length>0;
  async function exportLocal(){if(!file)return;try{const blob=await readerStateStore.exportPending({...key.current,hash:file.hash}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='我的阅读备份.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{setMessage('未能导出，请保留文件并稍后重试。');}}
  async function remove(){if(annotations.editorActive){setMessage('请先保存笔记或保留草稿，再移除文件。');return;}if(!file||!window.confirm('移除此设备上的 EPUB 文件？阅读记忆、书签和私人笔记会保留，重新导入相同版本后可以继续。'+(hasLocalChanges?'\n还有待同步内容或本机草稿。如需备份，可以取消后点击“导出阅读备份”。':'')))return;generation.current++;flush();try{await readerStore.removeFile(key.current);setFile(null);setEngine(null);setPosition(null);setInitialCfi(undefined);setImage(null);setPanel(null);void fullscreen.exit();}catch(cause){onError(cause);}}
- async function addBookmark(){if(!file||!position||bookmarkBusy||!readerState.controller)return;if(bookmarks.some(item=>item.cfi===position.cfi)){setMessage('这里已经有一个书签。');return;}setBookmarkBusy(true);try{await readerState.controller.putBookmark(crypto.randomUUID(),{cfi:position.cfi,sectionHref:position.sectionHref,sectionLabel:position.sectionLabel,excerpt:position.excerpt||'从这里继续阅读'});setMessage(registered?'书签已保存在本机，正在同步。':'书签已保存在本机。');}catch{setMessage('书签未能保存，请检查浏览器是否允许本地存储。');}finally{setBookmarkBusy(false);}}
+ async function addBookmark(){if(!file||!position||bookmarkBusy||!readerState.controller)return;if(bookmarks.some(item=>item.cfi===position.cfi)){setMessage('这里已经有一个书签。');return;}setBookmarkBusy(true);try{await readerState.controller.putBookmark(newClientId(),{cfi:position.cfi,sectionHref:position.sectionHref,sectionLabel:position.sectionLabel,excerpt:position.excerpt||'从这里继续阅读'});setMessage(registered?'书签已保存在本机，正在同步。':'书签已保存在本机。');}catch{setMessage('书签未能保存，请检查浏览器是否允许本地存储。');}finally{setBookmarkBusy(false);}}
  async function removeBookmark(id:string){if(!file||bookmarkBusy||!readerState.controller)return;setBookmarkBusy(true);try{await readerState.controller.putBookmark(id,null);}catch{setMessage('书签未能删除，请重试。');}finally{setBookmarkBusy(false);}}
  const activeHref=engine&&position?(flatten(engine.toc).find(item=>item.href===('tocHref' in position?position.tocHref:''))?.href||flatten(engine.toc).find(item=>item.label===position.sectionLabel)?.href||flatten(engine.toc).find(item=>item.href.split('#')[0]===position.sectionHref)?.href):undefined;
  const unavailable=busy||!engine||props.state==='prompt',shown=controls||Boolean(panel)||annotations.active||Boolean(image)||!fullscreen.active;
