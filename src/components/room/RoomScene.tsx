@@ -5,8 +5,10 @@ import type { ReactNode } from 'react';
 import {useIntersectionActive} from '../../lib/use-intersection-active';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import type { ThreeEvent } from '@react-three/fiber';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as THREE from 'three';
 import type { Avatar, Seat } from '../../lib/types';
+import RoomPoster from './RoomPoster';
 import RoomFallback, { SeatButton } from './RoomFallback';
 import type { RoomSceneProps } from './RoomFallback';
 import { SoloSunroom, soloSeat } from './SoloSunroom';
@@ -319,53 +321,54 @@ function RoomArchitecture({ solo, lowPower }: { solo: boolean; lowPower: boolean
 
 function SceneLifecycle({ lowPower, visible, locations, seats, onProject, onContextLoss, capacity }: { lowPower: boolean; visible:boolean; locations: SeatLocation[]; seats: Seat[]; onProject: (p: SeatProjection[]) => void; onContextLoss: () => void; capacity: number }) {
   const { camera, size, invalidate, gl } = useThree();
-  const [angle,setAngle]=useState(Math.atan2(12,14));
-  useEffect(()=>{
-    const canvas=gl.domElement;
-    let drag:{id:number;x:number}|null=null;
-    function down(e:PointerEvent){
-      if(!e.isPrimary||e.button!==0)return;
-      drag={id:e.pointerId,x:e.clientX};
-      canvas.setPointerCapture(e.pointerId);
-    }
-    function move(e:PointerEvent){
-      if(!drag||drag.id!==e.pointerId)return;
-      const delta=e.clientX-drag.x;
-      drag.x=e.clientX;
-      setAngle(a=>THREE.MathUtils.clamp(a-delta*2.2/Math.max(1,size.width),0.04,Math.PI/2-0.04));
-    }
-    function end(){drag=null;}
-    function reset(){setAngle(Math.atan2(12,14));}
-    canvas.addEventListener('pointerdown',down);
-    canvas.addEventListener('pointermove',move);
-    canvas.addEventListener('lostpointercapture',end);
-    canvas.addEventListener('dblclick',reset);
-    return ()=>{
-      canvas.removeEventListener('pointerdown',down);
-      canvas.removeEventListener('pointermove',move);
-      canvas.removeEventListener('lostpointercapture',end);
-      canvas.removeEventListener('dblclick',reset);
+  const project=useRef(()=>{});
+  useLayoutEffect(()=>{
+    const ortho=camera as THREE.OrthographicCamera;
+    const solo=capacity===1;
+    project.current=()=>{
+      onProject(locations.map(l => {
+        const occupant=seats.find(s=>s.seatNo===l.seatNo),occupied=!!occupant;
+        const height=(l.labelHeight!==undefined?l.labelHeight-(occupied?0:.38):solo?(occupied?3.0:2.3):occupied?2.47:1.84)+(occupant?.avatar==='rabbit'?.48:0);
+        const offset=occupied?(l.readerX||0)*(l.scale||1):0;
+        const p = new THREE.Vector3(l.position[0]+Math.cos(l.rotation)*offset, height, l.position[2]-Math.sin(l.rotation)*offset+(occupied ? 0.02 : -0.12)).project(ortho);
+        return { seatNo: l.seatNo, x: (p.x + 1) * 50, y: (1 - p.y) * 50 };
+      }));
+      invalidate();
     };
-  },[gl,size.width]);
-  useEffect(() => {
-    const ortho = camera as THREE.OrthographicCamera;
-    const solo=capacity===1, shared=capacity===2||capacity===6;
-    gl.toneMappingExposure = solo||shared ? 1.04 : 1.12;
-    const span=solo?[10.6,8.9]:capacity===2?[12.2,9.7]:capacity===6?[14.2,11.0]:[17,12.9];
-    ortho.zoom = Math.min(size.width/span[0],size.height/span[1]);
-    const radius=Math.hypot(12,14);
-    ortho.position.set(radius*Math.sin(angle), 10.5, radius*Math.cos(angle));
-    ortho.lookAt(solo||shared ? 0 : -0.2, shared?1.85:1.6, 0);
-    ortho.updateProjectionMatrix(); ortho.updateMatrixWorld();
-    onProject(locations.map(l => {
-      const occupant=seats.find(s=>s.seatNo===l.seatNo),occupied=!!occupant;
-      const height=(l.labelHeight!==undefined?l.labelHeight-(occupied?0:.38):solo?(occupied?3.0:2.3):occupied?2.47:1.84)+(occupant?.avatar==='rabbit'?.48:0);
-      const offset=occupied?(l.readerX||0)*(l.scale||1):0;
-      const p = new THREE.Vector3(l.position[0]+Math.cos(l.rotation)*offset, height, l.position[2]-Math.sin(l.rotation)*offset+(occupied ? 0.02 : -0.12)).project(ortho);
-      return { seatNo: l.seatNo, x: (p.x + 1) * 50, y: (1 - p.y) * 50 };
-    }));
-    invalidate();
-  }, [angle, camera, gl, size.width, size.height, locations, seats, onProject, invalidate, capacity]);
+    project.current();
+  },[camera,locations,seats,onProject,invalidate,capacity]);
+  useLayoutEffect(()=>{
+    const ortho=camera as THREE.OrthographicCamera;
+    const shared=capacity===2||capacity===6;
+    gl.toneMappingExposure=capacity===1||shared?1.04:1.12;
+    const span=capacity===1?[10.6,8.9]:capacity===2?[12.2,9.7]:capacity===6?[14.2,11]:[17,12.9];
+    const fit=Math.min(size.width/span[0],size.height/span[1]);
+    if(!fit)return;
+    const controls=new OrbitControls(ortho,gl.domElement);
+    controls.enablePan=false;
+    controls.minZoom=fit*.76;
+    controls.maxZoom=fit*3.25;
+    controls.minPolarAngle=.53;
+    controls.maxPolarAngle=1.37;
+    controls.minAzimuthAngle=.04;
+    controls.maxAzimuthAngle=Math.PI/2-.04;
+    controls.target.set(capacity===1||shared?0:-.2,shared?1.85:1.6,0);
+    ortho.zoom=fit;
+    ortho.position.set(12,10.5,14);
+    ortho.updateProjectionMatrix();
+    controls.update();
+    controls.saveState();
+    const update=()=>{ortho.updateMatrixWorld();project.current()};
+    const reset=()=>controls.reset();
+    controls.addEventListener('change',update);
+    gl.domElement.addEventListener('dblclick',reset);
+    update();
+    return ()=>{
+      controls.removeEventListener('change',update);
+      gl.domElement.removeEventListener('dblclick',reset);
+      controls.dispose();
+    };
+  },[camera,gl,size.width,size.height,capacity]);
 
   useEffect(() => {
     const lost = (event: Event) => { event.preventDefault(); onContextLoss(); };
@@ -396,7 +399,7 @@ class SceneBoundary extends Component<{ children: ReactNode; fallback: ReactNode
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-export default function RoomScene(props: RoomSceneProps) {
+export default function RoomScene(props: RoomSceneProps & {preview?:boolean}) {
   const { seats, capacity, onSeat, lowPower, currentUserId, currentUserBookTint } = props;
   const locations = useMemo(() => seatLayout(capacity), [capacity]);
   const [projections, setProjections] = useState<SeatProjection[]>([]);
@@ -441,7 +444,7 @@ export default function RoomScene(props: RoomSceneProps) {
   }, [projections, seats, contextLost]);
   const onProject = useCallback((positions: SeatProjection[]) => setProjections(positions), []);
   const onContextLoss = useCallback(() => setContextLost(true), []);
-  const fallback = <RoomFallback {...props} />;
+  const fallback = props.preview ? <RoomPoster capacity={capacity} loading="eager"/> : <RoomFallback {...props} />;
   if (contextLost) return fallback;
   return <SceneBoundary fallback={fallback}>
     <div className="mekuru-room-scene" data-capacity={capacity} data-testid="reading-room-scene" aria-label={capacity === 1 ? '独自阅读的温暖书房' : '安静的共同阅读书房'}>
@@ -470,14 +473,14 @@ export default function RoomScene(props: RoomSceneProps) {
           {locations.map(location => <Chair key={location.seatNo} location={location} seat={seats.find(s => s.seatNo === location.seatNo)} onSeat={onSeat} currentUserId={currentUserId} currentUserBookTint={currentUserBookTint} lowPower={lowPower} />)}
         </>}
       </Canvas>
-      <div role="group" aria-label="阅读座位">
+      {!props.preview&&<div role="group" aria-label="阅读座位">
         {locations.map((location, i) => {
           const projected = labelPositions.find(p => p.seatNo === location.seatNo) || projections.find(p => p.seatNo === location.seatNo);
           return <SeatButton key={location.seatNo} seatNo={location.seatNo} seat={seats.find(s => s.seatNo === location.seatNo)} onSeat={onSeat} currentUserId={currentUserId} style={{ left: `${projected?.x ?? (50 + (i - (locations.length - 1) / 2) * 4)}%`, top: `${projected?.y ?? 72}%` }} />;
         })}
+      </div>}
       </div>
-      </div>
-      <p className="mekuru-scene-instruction">左右拖动旋转 · 双击复位 · 点击空位入座</p>
+      <p className="mekuru-scene-instruction">拖动旋转 · 滚轮或双指缩放 · 双击复位{!props.preview&&" · 点击空位入座"}</p>
     </div>
   </SceneBoundary>;
 }

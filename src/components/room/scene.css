@@ -42,3 +42,5 @@
 .mekuru-room-scene[data-capacity="6"] .mekuru-seat-label{max-width:clamp(36px,11cqw,72px);gap:4px}
 .mekuru-seat-card .mekuru-seat-name{max-width:100%}
 
+
+.room-entry-preview .mekuru-room-scene{min-height:0}

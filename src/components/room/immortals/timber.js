@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {wood,oak,gold,jade,dark,paper,grid,tau} from './model'
 
-export function timber(m){
+export function timber(m,capacity){
  const {r,pick,put,box,post,orb,line,curve,mesh,lit,brass,texture,ao,mist,motion}=m
  const amber=0xffcf63, vermilion=0xa3381f
  function lamp(x,y,z,s=1,hanging=false){
@@ -163,7 +163,7 @@ export function timber(m){
   }
   box(x,Y+.07,z+.15,.023,.01,.176,0xaa2919)
   box(x-.59,Y,z,.21,.01,.33,paper)
-  const X=x+.46
+  const X=x+(capacity===1?.684:.46)
   post(X,Y+.04,z+.12,.105,.07,dark)
   lamp(X,Y+.265,z+.12,.77)
   const light=mist(X,Y+.29,z+.12,.89,.89,amber,.44,true)

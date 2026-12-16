@@ -41,7 +41,7 @@ function base(m,w,d,name){
 }
 
 export function build(scene,n){
- const m=model(scene,n),b=timber(m),g=garden(m,b)
+ const m=model(scene,n),b=timber(m,n),g=garden(m,b)
  m.seats=[]
  const {r,box,post,orb,put,mist,motion}=m
  const {rock,bank,bamboo,tree,falls,lotus,koi,bridge,tuft}=g
