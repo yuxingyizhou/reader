@@ -22,7 +22,10 @@ const acceptsPublicDomains=(env:Env)=>env.SERIES_PUBLIC_HTTPS===true&&!env.SERIE
 export const canImportSeries=(env:Env)=>acceptsPublicDomains(env)||httpsOrigins(env.SERIES_OPENLIST_ORIGINS).length>0;
 
 export function allowsOpenList(env:Env,origin:string){
- if(!acceptsPublicDomains(env))return httpsOrigins(env.SERIES_OPENLIST_ORIGINS).includes(origin);
+ return acceptsPublicDomains(env)?isHttpsDomain(origin):httpsOrigins(env.SERIES_OPENLIST_ORIGINS).includes(origin);
+}
+
+function isHttpsDomain(origin:string){
  try{
   const url=new URL(origin);
   const host=url.hostname;
@@ -78,24 +81,30 @@ async function xmlText(response:Response,signal:AbortSignal){
 export function openList(env:Env,origin:string,credential:{username:string;password:string}){
  if(!allowsOpenList(env,origin))fail('SERIES_ORIGIN_DISABLED',403);
  const auth='Basic '+btoa(String.fromCharCode(...new TextEncoder().encode(credential.username+':'+credential.password)));
+ const mediaOrigins=env.SERIES_MEDIA_REDIRECT_ORIGINS?.trim();
+ const allowedMedia=httpsOrigins(mediaOrigins);
+ const dynamicMedia=env.SERIES_PUBLIC_HTTPS===true&&!mediaOrigins;
+ const maxRedirects=env.SERIES_PUBLIC_HTTPS===true?5:1;
  async function call(path:string,init:RequestInit,signal:AbortSignal,timeout:AbortSignal,allowMediaRedirect=false){
+  let current=davUrl(origin,path);
   let response:Response;
   try{
-   response=await fetch(davUrl(origin,path),{...init,redirect:'manual',cache:'no-store',
+   response=await fetch(current,{...init,redirect:'manual',cache:'no-store',
     signal:AbortSignal.any([signal,timeout]),headers:{Authorization:auth,...init.headers}});
   }catch{fail('SERIES_UPSTREAM',502,true);}
-  if(response.status>=300&&response.status<400){
+  for(let hop=0;response.status>=300&&response.status<400;hop++){
    const location=response.headers.get('location');
    await response.body?.cancel();
    let redirect:URL;
-   try{redirect=new URL(location||'',davUrl(origin,path));}catch{fail('SERIES_REDIRECT',502);}
-   if(!location||!allowMediaRedirect||![301,302,303,307,308].includes(response.status)||
-      redirect.username||redirect.password||redirect.hash||!httpsOrigins(env.SERIES_MEDIA_REDIRECT_ORIGINS).includes(redirect.origin))
+   try{redirect=new URL(location||'',current);}catch{fail('SERIES_REDIRECT',502);}
+   if(!location||hop>=maxRedirects||!allowMediaRedirect||![301,302,303,307,308].includes(response.status)||
+      redirect.username||redirect.password||redirect.hash||
+      !(dynamicMedia?isHttpsDomain(redirect.origin):allowedMedia.includes(redirect.origin)))
     fail('SERIES_REDIRECT',502);
-   // 下载地址只在 Worker 使用。OpenList 的 Basic 凭证不会随跳转发送。
-   try{response=await fetch(redirect,{...init,redirect:'manual',cache:'no-store',signal:AbortSignal.any([signal,timeout])});}
+   // 每跳沿用 Range 和同一超时，只有第一次 WebDAV 请求带凭证。
+   current=redirect.href;
+   try{response=await fetch(current,{...init,redirect:'manual',cache:'no-store',signal:AbortSignal.any([signal,timeout])});}
    catch{fail('SERIES_UPSTREAM',502,true);}
-   if(response.status>=300&&response.status<400){await response.body?.cancel();fail('SERIES_REDIRECT',502);}
   }
   if(response.status===401||response.status===403){
    await response.body?.cancel();fail(response.status===401?'SERIES_BAD_LOGIN':'SERIES_DAV_DENIED',422);

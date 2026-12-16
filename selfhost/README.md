@@ -1,6 +1,6 @@
 # Reader 服务器版
 
-默认运行 Node、MySQL 和本地私有文件服务。Web 使用 Next.js 静态导出。真实 RSS、封面和 Open Library 通过 HTTPS 访问，新增订阅无需修改配置。每次连接时检查 DNS 结果，拒绝私网和本机地址，重定向由各服务逐跳校验。OpenList 仍需配置受信任的服务地址。
+默认运行 Node、MySQL 和本地私有文件服务。Web 使用 Next.js 静态导出。真实 RSS、封面和 Open Library 通过 HTTPS 访问，新增订阅无需修改配置。每次连接时检查 DNS 结果，拒绝私网和本机地址，重定向由各服务逐跳校验。OpenList 地址在导入专栏时填写。
 
 ## 运行配置
 
@@ -96,7 +96,7 @@ fresh-lab.mjs 在临时 MySQL 使用原 RssArchive 和内存 SQLite 生成 61 �
 
 ## 只读 OpenList 联调
 
-专栏默认不配置站点。推荐自行部署 [OpenList](https://github.com/OpenListTeam/OpenList)。在本机 selfhost/.env 中设置 SERIES_OPENLIST_ORIGINS 为受信任的 HTTPS 站点源，SERIES_MEDIA_REDIRECT_ORIGINS 为实际返回的 HTTPS 下载源。多项以英文逗号分隔，仅写协议和主机，不能带末尾斜杠或签名链接。重新运行 docker compose -f selfhost/compose.yaml up -d --wait。WebDAV 账号的基本路径已是课程父级时，从根目录 / 浏览。下载仅允许 GET Range，跳转不携带 WebDAV 凭证。新存储节点需核对后再加入列表。
+可用 `SERIES_OPENLIST_ORIGINS` 限制 OpenList 站点。服务器版默认允许 PDF 和音频跳转到公网 HTTPS 域名，最多 5 次。设置 `SERIES_MEDIA_REDIRECT_ORIGINS` 后，每一跳都必须匹配列表中的源。两个列表相互独立，多项以英文逗号分隔，仅写协议和主机，不能带末尾斜杠或签名链接。重新运行 docker compose -f selfhost/compose.yaml up -d --wait。WebDAV 账号的基本路径已是课程父级时，从根目录 / 浏览。下载仅允许 GET Range，跳转不携带 WebDAV 凭证。媒体列表留空时可自动适配新的公网 CDN 域名。
 
 用第一个演练账号在专栏页选择真实站点并导入。应用在演练库加密保存连接，原文件留在 OpenList。测试库和恢复卷可能含目录、密文与进度，勿对外分发。模拟测试仍用 dav.reader.test。
 
