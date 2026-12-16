@@ -20,7 +20,14 @@ export async function executeShelfImport(db:D1Database,actor:Actor,input:ApiRequ
   if(new TextEncoder().encode(JSON.stringify(a.p_rows)).length>500000)fail('PAYLOAD_TOO_LARGE',413);
   return a.p_rows.map(value=>{
    const c=candidateInput(value),duplicate=sources.find(s=>s.provider===c.provider&&s.external_id===c.externalId),key=shelfIdentity(candidateMetadata(c));
-   return {rowId:c.rowId,duplicateId:duplicate?.entry_id||null,candidates:entries.filter(e=>e.identity_key===key).slice(0,10).map(shelfItem)} satisfies ImportMatch;
+   return {rowId:c.rowId,duplicateId:duplicate?.entry_id||null,candidates:entries.filter(e=>{
+    if(c.provider!=='weread')return e.identity_key===key;
+    if(duplicate)return e.id===duplicate.entry_id;
+    if(e.hidden)return false;
+    const existing=JSON.parse(e.metadata);
+    return e.identity_key===key||Boolean(c.isbn&&existing.isbn===c.isbn)||
+     ((!c.isbn||!existing.isbn)&&shelfIdentity({...existing,isbn:null})===shelfIdentity({...c,isbn:null}));
+   }).slice(0,10).map(shelfItem)} satisfies ImportMatch;
   });
  }
  if(typeof a.p_request_id!=='string'||!a.p_request_id||a.p_request_id.length>100)fail('INVALID_INPUT');

@@ -3,7 +3,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import * as THREE from 'three';
 import type {Seat} from '../../lib/types';
-import {Model,ModelMeshes,useFinishes,makeTexture,clothGeometry,addShelf,append,plant,arch,GroundContact,TexturedRug,SoloArmchair,PlushReader,UpholsteryNap} from './SoloSunroom';
+import {windBell,Model,ModelMeshes,useFinishes,makeTexture,clothGeometry,addShelf,append,plant,arch,GroundContact,TexturedRug,SoloArmchair,PlushReader,UpholsteryNap} from './SoloSunroom';
 import type {Vec,Parts,Materials} from './SoloSunroom';
 
 type Kind='armchair'|'sofa'|'wood'|'beanbag'|'rattan';
@@ -88,6 +88,7 @@ function environment(group:boolean){
  for(const z of [rz-rd/2,rz+rd/2])m.tube([[-rw/2,0.063,z],[0,0.063,z],[rw/2,0.063,z]],0.027,cream,'fabric');
  for(const x of [-rw/2,rw/2])m.tube([[x,0.063,rz-rd/2],[x,0.063,rz+rd/2]],0.027,cream,'fabric');
  for(let i=0;i<80;i++)for(const side of [-1,1])m.tube([[-rw/2+i*rw/80,0.05,rz+side*rd/2],[-rw/2+i*rw/80,0.045,rz+side*(rd/2+0.09)]],0.011,cream,'fabric');
+ windBell(m,cx,spring+r-.05,back+.29);
  return {parts:m.build(),lamps,window:{back,cx,r,bottom,spring}};
 }
 
@@ -128,7 +129,7 @@ function SharedChair({location,seat,materials,onSeat,currentUserId,lowPower,curr
  const parts=useMemo(()=>furniture(location.kind),[location.kind]),[hover,setHover]=useState(false),mine=!!seat&&seat.userId===currentUserId;
  useEffect(()=>()=>Object.values(parts).forEach(g=>g?.dispose()),[parts]);
  return <group name={`seat-${location.seatNo}`} position={location.position} rotation={[0,location.rotation,0]} scale={location.scale}>
-  <mesh visible={false} position={[0,location.kind==='beanbag'?.65:.9,0]} onPointerOver={e=>{e.stopPropagation();if(!seat)setHover(true);}} onPointerOut={()=>setHover(false)} onClick={e=>{e.stopPropagation();if(!seat)onSeat(location.seatNo);}}><boxGeometry args={location.kind==='sofa'?[2.7,1.85,1.5]:location.kind==='beanbag'?[1.8,1.3,1.6]:[1.15,1.85,1.2]}/><meshBasicMaterial/></mesh>
+  <mesh visible={false} position={[0,location.kind==='beanbag'?.65:.9,0]} onPointerOver={e=>{e.stopPropagation();if(!seat)setHover(true);}} onPointerOut={()=>setHover(false)} onClick={e=>{e.stopPropagation();if(!seat&&e.delta<4)onSeat(location.seatNo);}}><boxGeometry args={location.kind==='sofa'?[2.7,1.85,1.5]:location.kind==='beanbag'?[1.8,1.3,1.6]:[1.15,1.85,1.2]}/><meshBasicMaterial/></mesh>
   <ModelMeshes parts={parts} materials={materials}/>{parts.fabric&&<UpholsteryNap surface={parts.fabric}/>}
   {location.kind==='sofa'&&<SofaThrow materials={materials}/>}
   <mesh position={[0,0.025,0]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[.79,.83,48]}/><meshBasicMaterial color={mine?'#69865f':'#a6b394'} transparent opacity={mine ? .46 : hover ? .44 : 0} depthWrite={false}/></mesh>

@@ -214,6 +214,16 @@ export function arch(radius: number, bottom: number, spring: number, cx = 0) {
   shape.absarc(cx, spring, radius, 0, Math.PI, false); shape.lineTo(cx - radius, bottom); return shape;
 }
 
+// Enamel wind bell suspended from the arch, with brass clapper and a paper sail.
+export function windBell(m:Model,x:number,y:number,z:number){
+  m.tube([[x,y,z],[x,y-.72,z]],.009,'#865c3f');
+  m.ball([x,y-.32,z],[.16,.15,.16],'#739b8b');
+  m.cylinder([x,y-.39,z],.16,.034,'#e3b464');
+  m.ball([x,y-.49,z],[.043,.055,.043],'#b88444');
+  m.box([.115,.3,.012],[x,y-.77,z],'#f5e2b0','matte',.004,[.13,.28,0]);
+  for(let i=0;i<3;i++)m.ball([x+.014,y-.7-i*.057,z+.016],[.023,.035,.009],'#aa6251');
+}
+
 function roomModel() {
   const m = new Model(), w = 6.9, d = 6.4;
   m.box([w + 0.16, 0.43, d + 0.16], [0, -0.25, 0], '#96714f', 'wood', 0.08);
@@ -311,6 +321,18 @@ function roomModel() {
   m.box([1.44, 0.13, 0.5], [-0.3, -0.22, 3.34], '#ac8258', 'wood', 0.03);
   m.box([1.25, 0.06, 0.55], [-0.3, -0.12, 3.3], '#e4d7bc', 'fabric', 0.025);
   for (const x of [-1.17, 0.57]) m.box([0.15, 0.14, 0.72], [x, -0.13, 3.27], '#a77c54', 'wood', 0.025);
+  windBell(m,1.22,3.52,-2.87);
+  // Open herbarium with sewn binding, pressed leaves and ribbon on the rug.
+  const album=new Model();
+  album.box([1.04,.055,.72],[0,.028,0],'#476e62','matte',.018);
+  for(const side of [-1,1]){
+    album.box([.48,.066,.66],[side*.25,.095,0],'#ffefcb','matte',.012,[0,0,side*.055]);
+    for(let i=0;i<6;i++)album.box([.28-i%3*.025,.006,.012],[side*.25,.142,.06+i*.038],'#a18b6d','matte',0);
+    for(let i=0;i<5;i++)album.ball([side*.25+.053*Math.cos(i*1.257),.145,-.14+.053*Math.sin(i*1.257)],[.055,.01,.035],side<0?'#c98265':'#79956c','matte',[0,-i*1.257,0]);
+    album.ball([side*.25,.16,-.14],[.037,.016,.037],'#e6b05c');
+  }
+  album.box([.036,.012,.56],[.014,.136,.18],'#ad5034','fabric');
+  append(m,album.build(),[1.52,.087,1.94],[0,-.31,0]);
   // Quiet wall print facing into the room.
   m.box([0.09, 0.84, 0.66], [-3.31, 2.32, 1.9], '#a77b4e');
   m.box([0.02, 0.71, 0.54], [-3.245, 2.32, 1.9], '#e9ddc4', 'matte');
@@ -565,7 +587,7 @@ export function SoloArmchair({ seat, onSeat, currentUserId, lowPower, currentUse
   const over = (e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); if (!seat) setHover(true); };
   return <group name={`seat-${location.seatNo}`} position={location.position} rotation={[0, location.rotation, 0]} scale={scale}>
     {/* Raycast the chair envelope, never tens of thousands of individual fibres. */}
-    <mesh visible={false} position={[0,.9,0]} onPointerOver={over} onPointerOut={()=>setHover(false)} onClick={e=>{e.stopPropagation();if(!seat)onSeat(location.seatNo);}}><boxGeometry args={[1.75,1.8,1.5]}/><meshBasicMaterial/></mesh>
+    <mesh visible={false} position={[0,.9,0]} onPointerOver={over} onPointerOut={()=>setHover(false)} onClick={e=>{e.stopPropagation();if(!seat&&e.delta<4)onSeat(location.seatNo);}}><boxGeometry args={[1.75,1.8,1.5]}/><meshBasicMaterial/></mesh>
     <ModelMeshes parts={parts} materials={materials} />
     {parts.fabric && <UpholsteryNap surface={parts.fabric} />}
     <mesh geometry={blanket} scale={[cream?-1:1,1,1]} castShadow receiveShadow><meshStandardMaterial map={plaid} bumpMap={plaid} bumpScale={0.03} roughness={1} side={THREE.DoubleSide} /></mesh>

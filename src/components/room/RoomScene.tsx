@@ -217,7 +217,7 @@ function Chair({ location, seat, onSeat, currentUserId, lowPower, currentUserBoo
   const mine = !!seat && seat.userId === currentUserId;
   const upholstery = mine ? '#91a186' : location.seatNo % 3 === 2 ? '#87989a' : '#91a07c';
   const handleOver = (event: ThreeEvent<PointerEvent>) => { event.stopPropagation(); if (!seat) setHover(true); };
-  return <group position={location.position} rotation={[0, location.rotation, 0]} onPointerOver={handleOver} onPointerOut={() => setHover(false)} onClick={(event) => { event.stopPropagation(); if (!seat) onSeat(location.seatNo); }}>
+  return <group position={location.position} rotation={[0, location.rotation, 0]} onPointerOver={handleOver} onPointerOut={() => setHover(false)} onClick={(event) => { event.stopPropagation(); if (!seat && event.delta<4) onSeat(location.seatNo); }}>
     {mine && <mesh position={[0, 0.022, 0.03]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.71, 0.755, 48]} /><meshBasicMaterial color="#718666" transparent opacity={0.48} side={THREE.DoubleSide} /></mesh>}
     {[-0.43, 0.43].flatMap(x => [-0.29, 0.31].map(z => <Box key={`${x}:${z}`} size={[0.075, 0.43, 0.08]} position={[x, 0.245, z]} color="#8b6647" rotation={[0, 0, x > 0 ? -0.1 : 0.1]} />))}
     <SoftBox size={[1.02, 0.17, 0.88]} position={[0, 0.5, 0.03]} color="#778368" />
@@ -319,13 +319,42 @@ function RoomArchitecture({ solo, lowPower }: { solo: boolean; lowPower: boolean
 
 function SceneLifecycle({ lowPower, visible, locations, seats, onProject, onContextLoss, capacity }: { lowPower: boolean; visible:boolean; locations: SeatLocation[]; seats: Seat[]; onProject: (p: SeatProjection[]) => void; onContextLoss: () => void; capacity: number }) {
   const { camera, size, invalidate, gl } = useThree();
+  const [angle,setAngle]=useState(Math.atan2(12,14));
+  useEffect(()=>{
+    const canvas=gl.domElement;
+    let drag:{id:number;x:number}|null=null;
+    function down(e:PointerEvent){
+      if(!e.isPrimary||e.button!==0)return;
+      drag={id:e.pointerId,x:e.clientX};
+      canvas.setPointerCapture(e.pointerId);
+    }
+    function move(e:PointerEvent){
+      if(!drag||drag.id!==e.pointerId)return;
+      const delta=e.clientX-drag.x;
+      drag.x=e.clientX;
+      setAngle(a=>THREE.MathUtils.clamp(a-delta*2.2/Math.max(1,size.width),0.04,Math.PI/2-0.04));
+    }
+    function end(){drag=null;}
+    function reset(){setAngle(Math.atan2(12,14));}
+    canvas.addEventListener('pointerdown',down);
+    canvas.addEventListener('pointermove',move);
+    canvas.addEventListener('lostpointercapture',end);
+    canvas.addEventListener('dblclick',reset);
+    return ()=>{
+      canvas.removeEventListener('pointerdown',down);
+      canvas.removeEventListener('pointermove',move);
+      canvas.removeEventListener('lostpointercapture',end);
+      canvas.removeEventListener('dblclick',reset);
+    };
+  },[gl,size.width]);
   useEffect(() => {
     const ortho = camera as THREE.OrthographicCamera;
     const solo=capacity===1, shared=capacity===2||capacity===6;
     gl.toneMappingExposure = solo||shared ? 1.04 : 1.12;
     const span=solo?[10.6,8.9]:capacity===2?[12.2,9.7]:capacity===6?[14.2,11.0]:[17,12.9];
     ortho.zoom = Math.min(size.width/span[0],size.height/span[1]);
-    ortho.position.set(12, 10.5, 14);
+    const radius=Math.hypot(12,14);
+    ortho.position.set(radius*Math.sin(angle), 10.5, radius*Math.cos(angle));
     ortho.lookAt(solo||shared ? 0 : -0.2, shared?1.85:1.6, 0);
     ortho.updateProjectionMatrix(); ortho.updateMatrixWorld();
     onProject(locations.map(l => {
@@ -336,7 +365,7 @@ function SceneLifecycle({ lowPower, visible, locations, seats, onProject, onCont
       return { seatNo: l.seatNo, x: (p.x + 1) * 50, y: (1 - p.y) * 50 };
     }));
     invalidate();
-  }, [camera, gl, size.width, size.height, locations, seats, onProject, invalidate, capacity]);
+  }, [angle, camera, gl, size.width, size.height, locations, seats, onProject, invalidate, capacity]);
 
   useEffect(() => {
     const lost = (event: Event) => { event.preventDefault(); onContextLoss(); };
@@ -448,7 +477,7 @@ export default function RoomScene(props: RoomSceneProps) {
         })}
       </div>
       </div>
-      <p className="mekuru-scene-instruction">{capacity === 1 ? '一盏灯，一本书，一段属于你的时间。' : '选一个空位，让阅读慢下来。'}</p>
+      <p className="mekuru-scene-instruction">左右拖动旋转 · 双击复位 · 点击空位入座</p>
     </div>
   </SceneBoundary>;
 }

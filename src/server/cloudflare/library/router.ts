@@ -50,7 +50,11 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  if(rssSource){
   const id=rssSource[1];
   if(request.method==='GET')return json(await rssSavedArticle(env.DB,actor,id,u.searchParams.get('article')||'',
-   (url,articleId)=>rssFeedCoordinator(env,url).rssStoredArticle(articleId)));
+   async (url,articleId)=>{
+    const feed=rssFeedCoordinator(env,url);
+    const personal=(env as Env & {personalArticle?:(owner:string,source:string,url:string,guid:string)=>ReturnType<typeof feed.rssStoredArticle>}).personalArticle;
+    return (await personal?.(actor.userId,id,url,articleId))??feed.rssStoredArticle(articleId);
+   }));
   if(request.method==='POST')return json(await rssMarks(env.DB,actor,id,await body(request,256000)));
   if(request.method==='PATCH')return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.mark',id,await body(request,275000)));
   fail('METHOD_NOT_ALLOWED',405);

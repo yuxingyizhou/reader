@@ -30,6 +30,23 @@ class TestUpdates(unittest.TestCase):
             setattr(self, name, mock.start())
             self.addCleanup(mock.stop)
 
+    def test_library_upgrade_is_operator_only_and_pinned(self):
+        old = dict(self.old, schema='d4e1cca6f947f3d2b70e929bd170c60f1f1607fde2b2cc79f8e375239433699b')
+        target = dict(self.new, schema='4bc065a301bb32663c93309de7463afe40e39735ad91a9d1ccc95495697d29e7')
+        self.manager.save(current=old, latest=target)
+        with self.assertRaises(ValueError):
+            self.manager.request(dict(action='install', **target))
+        with self.assertRaises(ValueError):
+            self.manager.switch(self.new, library_migration=True)
+        self.run.side_effect = lambda *args, **kwargs: 'inactive'
+        with patch.object(u, 'candidate', return_value=target):
+            with self.assertRaises(SystemExit):
+                u.main(['migrate-library', 'unrelated'])
+            u.main(['migrate-library', target['revision']])
+        self.backup.assert_called_once_with(old['api'])
+        self.start.assert_called_once_with(target)
+        self.assertEqual(u.Manager().state['current'], target)
+
     def test_immediate_stop_backup_start(self):
         self.manager.work('install', self.new)
         self.assertEqual(self.log[2:], [('compose', ('stop','web','api')), ('backup',('api-old',)), ('start',(self.new,))])

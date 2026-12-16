@@ -140,9 +140,16 @@ class Manager:
         entry = dict(time=int(time.time()), event=event, version=changes.get('current', self.state['current'])['version'])
         self.save(stage='idle', history=[entry, *self.state['history'][:19]], **changes)
 
-    def switch(self, target):
+    def switch(self, target, *, library_migration=False):
         old = self.state['current']
-        if target['schema'] != old['schema']:
+        if library_migration:
+            # Explicit operator upgrade only. No schema exceptions in the HTTP or timer paths.
+            if (old['schema'], target['schema']) != (
+                'd4e1cca6f947f3d2b70e929bd170c60f1f1607fde2b2cc79f8e375239433699b',
+                '4bc065a301bb32663c93309de7463afe40e39735ad91a9d1ccc95495697d29e7',
+            ):
+                raise ValueError('Unexpected schema pair, refusing library migration')
+        elif target['schema'] != old['schema']:
             raise ValueError('manual migration required')
         for service in SERVICES:
             try:
@@ -273,6 +280,23 @@ def main(args):
         atomic(STATE, initial(pair, channel))
         compose('up', '-d', '--wait', 'db')
         start(pair)
+    elif len(args) == 2 and args[0] == 'migrate-library':
+        # Run from the installation directory with reader-updater.service stopped.
+        manager = Manager()
+        if manager.state['stage'] != 'idle' or manager.state['pending']:
+            raise SystemExit('Update already in progress')
+        if run('systemctl', 'show', 'reader-updater.service', '-p', 'ActiveState', '--value') != 'inactive':
+            raise SystemExit('Stop reader-updater.service first')
+        target = candidate('main')
+        if target['revision'] != args[1]:
+            raise SystemExit('Unexpected main revision')
+        try:
+            manager.switch(target, library_migration=True)
+        except Exception:
+            if manager.state['pending']:
+                manager.recover()
+            raise
+        manager.save(latest=target, checked=int(time.time()))
     elif args == ['serve']:
         serve()
     elif args == ['recover']:

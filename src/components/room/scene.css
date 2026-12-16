@@ -1,7 +1,8 @@
 .mekuru-room-scene{position:relative;width:100%;height:100%;min-height:420px;isolation:isolate;overflow:hidden}
 .mekuru-room-viewport{position:relative;width:100%;height:calc(100% - 36px);min-height:0;container-type:inline-size}
 .mekuru-room-canvas{position:absolute!important;inset:0;width:100%!important;height:100%!important;outline:none}
-.mekuru-room-canvas canvas{display:block;width:100%;height:100%;touch-action:pan-y}
+.mekuru-room-canvas canvas{display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+.mekuru-room-canvas canvas:active{cursor:grabbing}
 .mekuru-seat{font:inherit;letter-spacing:0;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;color:#655c4d;transition:background .2s,color .2s,box-shadow .2s,opacity .2s;white-space:nowrap}
 .mekuru-seat:disabled{cursor:default;opacity:1}
 .mekuru-seat:focus-visible{outline:2px solid #6c8071;outline-offset:4px;box-shadow:0 0 0 6px #fff4da80}

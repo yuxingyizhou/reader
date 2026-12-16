@@ -62,6 +62,7 @@ function dialect(sql){
   .replaceAll('expiresAt>?','expiresAt>FROM_UNIXTIME(?/1000)')
   .replace(/ON CONFLICT\((\w+)[^)]*\) DO NOTHING/gi,'ON DUPLICATE KEY UPDATE $1=$1')
   .replace(/json_array_length/gi,'JSON_LENGTH')
+  .replace('MAX(COALESCE(external_read_at','GREATEST(COALESCE(external_read_at')
   .replace('MAX(COALESCE(last_read','GREATEST(COALESCE(last_read')
   .replace(/"([\w]+)"/g,'`$1`')
   .replace(/INSERT OR IGNORE INTO/i,'INSERT IGNORE INTO')

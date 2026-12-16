@@ -1,0 +1,331 @@
+import {shelfIdentity} from '../src/server/cloudflare/shelf/shelf-store.ts'
+import {validateReaderSync} from '../src/server/cloudflare/reader/reader-state-validation.ts'
+import {randomUUID} from 'node:crypto'
+import {pool,transaction} from './db.mjs'
+import {digest} from './files.mjs'
+import {assertOrigin,body} from '../src/server/cloudflare/security.ts'
+import {fail,json,errorResponse} from '../src/server/cloudflare/errors.ts'
+import {feedUrl} from '../src/server/cloudflare/library/rss/rss.ts'
+import {seriesFolder} from '../src/server/cloudflare/series/openlist.ts'
+
+const hash=s=>digest(s).slice(0,32)
+const text=(s,n)=>typeof s==='string'&&s.trim()&&s.length<=n
+const dav=(origin,path)=>origin+'/dav'+path.split('/').map(encodeURIComponent).join('/')
+const deleted={deleted:true}
+const rows=async(c,q,...args)=>(await c.execute(q,args))[0]
+const entryKey=(id,guid)=>'entry:'+id+':'+hash(guid)
+const markKey=key=>'rss:'+hash(key.slice(6))
+const live='SELECT * FROM library_content_items WHERE owner_id=? AND kind=\'newsletter\' AND source_url IS NOT NULL'
+
+// Mobile contributions stay in the owner's namespace and never enter the shared feed cache.
+function webArticle(raw){
+ const {guid,subscription,...article}=raw
+ article.id=guid
+ if(article.content?.value.length>40000)article.content={...article.content,value:article.content.value.slice(0,40000),truncated:true}
+ return article
+}
+
+export async function personalArticle(owner,source,url,guid){
+ const [r]=await rows(pool,'SELECT payload FROM device_documents WHERE owner_id=? AND doc_key=?',owner,entryKey(hash(url),guid))
+ if(!r)return null
+ const raw=JSON.parse(r.payload)
+ return raw.subscription===source&&raw.guid===guid?webArticle(raw):null
+}
+
+export async function personalFeed(owner,url,options,load){
+ const [source]=await rows(pool,live+' AND source_url=?',owner,url)
+ if(!source||options.before)return load()
+ const prefix='entry:'+hash(url)+':'
+ const local=await rows(pool,'SELECT payload FROM device_documents WHERE owner_id=? AND doc_key LIKE ? ORDER BY seq DESC LIMIT 50',owner,prefix+'%')
+ if(!local.length)return load()
+ let feed
+ try{feed=await load()}catch(e){
+  if(!['RSS_TIMEOUT','RSS_UPSTREAM_FAILED','RSS_UPSTREAM_BLOCKED','RSS_UNAVAILABLE','RSS_FETCH_FAILED','RSS_INVALID_FEED','RSS_SOURCE_UNAVAILABLE'].includes(e.code))throw e
+  feed={url,title:source.title,description:'',siteUrl:null,items:[],fetchedAt:new Date().toISOString(),stale:true}
+ }
+ const items=[...feed.items]
+ for(const row of local){
+  const a=JSON.parse(row.payload)
+  if(a.subscription!==source.id)continue
+  const guid=a.guid,article=webArticle(a)
+  if(options.dates&&!(Date.parse(a.publishedAt)>=options.dates[0]&&Date.parse(a.publishedAt)<=options.dates[1]))continue
+  if(options.summaries)delete article.content
+  const match=items.find(i=>i.id===guid||i.url===article.url)
+  if(!match)items.push({...article,id:guid})
+  else if(!match.content&&article.content)match.content=article.content
+ }
+ return {...feed,items:items.sort((a,b)=>(b.publishedAt||'').localeCompare(a.publishedAt||''))}
+}
+
+async function catalog(c,owner){
+ const catalogs=new Map(),docs=new Map(), sources=new Map(), media=new Map(), books=new Map(), marks=new Map()
+ for(const r of await rows(c,live+' FOR UPDATE',owner)){
+  const id=hash(r.source_url)
+  sources.set(id,r)
+  docs.set('source:'+id,{id,title:r.title,url:r.source_url,group:r.category,paused:r.status!=='following',tags:JSON.parse(r.tags_json)})
+ }
+ for(const r of await rows(c,"SELECT s.*,c.source_url FROM library_rss_article_state s JOIN library_content_items c ON c.id=s.subscription_id WHERE c.owner_id=? AND c.kind='newsletter' FOR UPDATE",owner)){
+  const key=entryKey(hash(r.source_url),r.article_id)
+  marks.set(markKey(key),{id:r.subscription_id,guid:r.article_id,article:r.article_json})
+  docs.set(markKey(key),{read:r.read_at!=null,starred:!!r.starred})
+ }
+ for(const s of await rows(c,'SELECT * FROM private_series WHERE owner_id=? FOR UPDATE',owner)){
+  const base=dav(s.origin,s.folder).replace(/\/?$/,'/'),id=hash(base), chapters=new Map()
+  for(const r of await rows(c,`SELECT c.id,c.title,c.number,m.*,p.position,p.complete FROM series_chapters c JOIN series_media m ON m.chapter_id=c.id LEFT JOIN series_progress p USING(chapter_id,kind) WHERE c.series_id=? AND m.available=1 ORDER BY c.number IS NULL,c.number,c.title,c.id FOR UPDATE`,s.id)){
+   const url=dav(s.origin,r.path),k=r.kind+':'+hash(url)
+   if(!url.startsWith(base))continue
+   const chapter=chapters.get(r.id)??{title:r.title,number:r.number}
+   chapter[r.kind]={url,bytes:r.bytes,stamp:r.stamp}
+   chapters.set(r.id,chapter)
+   media.set(k,r)
+   if(r.position!=null)docs.set(k,{position:r.position,complete:!!r.complete})
+  }
+  catalogs.set(id,s.id)
+  docs.set('catalog:'+id,chapters.size?{id,base,title:s.title,files:[...chapters.values()]}:deleted)
+ }
+ for(const b of await rows(c,`SELECT e.*,d.category,d.tags_json FROM shelf_entries e LEFT JOIN library_entry_details d ON d.entry_id=e.id WHERE e.user_id=? AND e.hidden=0 AND e.book_id IS NOT NULL FOR UPDATE`,owner)){
+  const m=JSON.parse(b.metadata)
+  books.set(b.id,b)
+  docs.set('book:'+b.id,{title:m.title,author:m.author,intro:m.intro??b.epub_intro,bookId:b.book_id,status:b.status,category:b.category,tags:JSON.parse(b.tags_json||'[]')})
+ }
+ for(const p of await rows(c,'SELECT * FROM reader_progress WHERE user_id=? AND value_json IS NOT NULL FOR UPDATE',owner)){
+  if([...books.values()].some(b=>b.book_id===p.book_id))docs.set('epub:'+hash(p.book_id+':'+p.hash),{...JSON.parse(p.value_json),bookId:p.book_id,hash:p.hash,updatedAt:p.updated_at})
+ }
+ for(const [kind,table] of [['annotation','reader_annotations'],['bookmark','reader_bookmarks']]){
+  for(const a of await rows(c,'SELECT * FROM '+table+' WHERE user_id=?',owner)){
+   if([...books.values()].some(b=>b.book_id===a.book_id))docs.set(kind+':'+hash(a.book_id+':'+a.hash+':'+a.id),a.deleted?deleted:{...JSON.parse(a.value_json),bookId:a.book_id,hash:a.hash,id:a.id})
+  }
+ }
+ return {docs,sources,media,books,marks,catalogs}
+}
+async function apply(c,owner,state,key,v){
+ const {sources,books,media,marks,docs}=state
+ const [kind,id,aid]=key.split(':')
+ if(v.deleted===true){
+  if(kind==='source'&&sources.has(id)){
+   const source=sources.get(id)
+   await c.execute("DELETE FROM library_content_items WHERE owner_id=? AND id=? AND kind='newsletter'",[owner,source.id])
+   sources.delete(id)
+   for(const [k,mark] of marks)if(mark.id===source.id)marks.delete(k)
+  }else if(kind==='catalog'&&state.catalogs.has(id)){
+   await c.execute('DELETE FROM private_series WHERE owner_id=? AND id=?',[owner,state.catalogs.get(id)])
+   for(const chapter of docs.get(key).files)for(const type of ['audio','pdf']){
+    if(chapter[type])media.delete(type+':'+hash(chapter[type].url))
+   }
+  }else if(kind==='book'&&books.has(id)){
+   await c.execute('UPDATE shelf_entries SET hidden=1 WHERE id=? AND user_id=?',[id,owner])
+   books.delete(id)
+  }else return
+  return deleted
+ }
+ if(kind==='source'){
+  let url
+  try{url=feedUrl(v.url)}catch{return}
+  if(!text(v.title,300)||hash(url)!==id||v.group!=null&&v.group!==''&&!text(v.group,80))return
+  const status=v.paused===true?'paused':'following'
+  const r=sources.get(id)
+  if(r)await c.execute('UPDATE library_content_items SET title=?,category=?,status=?,revision=revision+1 WHERE id=? AND owner_id=?',[v.title,v.group||null,status,r.id,owner])
+  else{
+   const uuid=randomUUID()
+   await c.execute("INSERT INTO library_content_items(id,owner_id,kind,title,source_url,status,category,saved_at) VALUES(?,?,'newsletter',?,?,?,?,?)",[uuid,owner,v.title,url,status,v.group||null,Date.now()])
+   sources.set(id,{id:uuid,source_url:url})
+  }
+  return {...docs.get(key),id,title:v.title,url,group:v.group||null,paused:status==='paused',tags:docs.get(key)?.tags||[]}
+ }
+ if(kind==='entry'){
+  const source=sources.get(id)
+  if(!source||!aid||!text(v.title,1000)||!text(v.url,2000)||!/^https?:\/\//i.test(v.url)||v.content&&(!text(v.content.value,180000)||!['html','text'].includes(v.content.format)))return
+  const guid=text(v.guid,1000)&&hash(v.guid)===aid?v.guid:aid
+  const value={id:aid,guid,subscription:source.id,title:v.title.slice(0,300),url:v.url,
+   publishedAt:Number.isFinite(Date.parse(v.publishedAt))?new Date(v.publishedAt).toISOString():null,
+   summary:String(v.summary??'').slice(0,1200),content:v.content,imageUrl:v.imageUrl}
+  marks.set(markKey(key),{id:source.id,guid,article:JSON.stringify(webArticle(value))})
+  return value
+ }
+ if(kind==='rss'){
+  const r=marks.get(key)
+  if(!r||typeof v.read!=='boolean'||typeof v.starred!=='boolean')return
+  const now=Date.now()
+  await c.execute(`INSERT INTO library_rss_article_state(subscription_id,article_id,article_json,read_at,opened_at,starred,updated_at)
+   VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE read_at=VALUES(read_at),starred=VALUES(starred),updated_at=VALUES(updated_at)`,
+   [r.id,r.guid,r.article,v.read?now:null,v.read?now:null,+v.starred,now])
+  return {read:v.read,starred:v.starred}
+ }
+ if(kind==='book'){
+  const b=books.get(id)
+  if(!b||!text(v.title,120)||!text(v.author,100)||typeof v.intro!=='string'||v.intro.length>4000)return
+  if(v.category!==undefined&&v.tags!==undefined){
+   if(typeof v.category!=='string'||v.category.length>60||!Array.isArray(v.tags)||v.tags.length>30||v.tags.some(t=>!text(t,60)))return
+   await c.execute('INSERT INTO library_entry_details(entry_id,owner_id,category,tags_json,updated_at) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE category=VALUES(category),tags_json=VALUES(tags_json),revision=revision+1,updated_at=VALUES(updated_at)',[id,owner,v.category||null,JSON.stringify(v.tags),Date.now()])
+  }
+  const metadata={...JSON.parse(b.metadata),title:v.title,author:v.author,intro:v.intro||null}
+  await c.execute("UPDATE shelf_entries SET metadata=?,identity_key=?,epub_intro=? WHERE id=? AND user_id=?",[JSON.stringify(metadata),shelfIdentity(metadata),v.intro,id,owner])
+  return {...docs.get(key),title:v.title,author:v.author,intro:v.intro,category:v.category||null,tags:v.tags||[]}
+ }
+ if(kind==='bookmark'||kind==='annotation'){
+  const {bookId,hash:sha,id:uuid,...value}=v
+  if(![...books.values()].some(b=>b.book_id===bookId)||hash(bookId+':'+sha+':'+uuid)!==id||
+   !(await rows(c,"SELECT id FROM reader_uploads WHERE book_id=? AND sha256=? AND owner_id=? AND status='ready'",bookId,sha,owner)).length)return
+  const validated=validateReaderSync({scope:{bookId,hash:sha},operations:[{opId:randomUUID(),deviceId:randomUUID(),baseRevision:0,id:uuid,kind,value}]})
+  const table=kind==='bookmark'?'reader_bookmarks':'reader_annotations'
+  const params=[owner,bookId,sha],now=Date.now()
+  const [existing]=await rows(c,'SELECT deleted FROM '+table+' WHERE user_id=? AND book_id=? AND hash=? AND id=? FOR UPDATE',...params,uuid)
+  if(existing?.deleted)return
+  if(!existing&&(await rows(c,'SELECT COUNT(*) n FROM '+table+' WHERE user_id=? AND book_id=? AND hash=? AND deleted=0',...params))[0].n>=(kind==='bookmark'?100:1000))return
+  await c.execute('INSERT INTO '+table+'(user_id,book_id,hash,id,value_json,revision,created_at,updated_at,deleted) VALUES(?,?,?,?,?,1,?,?,0) ON DUPLICATE KEY UPDATE revision=revision+1,value_json=VALUES(value_json),updated_at=VALUES(updated_at)',[...params,uuid,JSON.stringify(validated.operations[0].value),now,now])
+  await c.execute('INSERT INTO reader_progress(user_id,book_id,hash,state_version) VALUES(?,?,?,1) ON DUPLICATE KEY UPDATE state_version=state_version+1',params)
+  return v
+ }
+ if(kind==='epub'){
+  if(![...books.values()].some(b=>b.book_id===v.bookId)||hash(v.bookId+':'+v.hash)!==id||
+    !Number.isFinite(v.progress)||v.progress<0||v.progress>1||!text(v.sectionHref,2048)||!Number.isSafeInteger(v.index)||v.index<0||v.index>100000)return
+  if(!(await rows(c,"SELECT id FROM reader_uploads WHERE book_id=? AND sha256=? AND owner_id=? AND status='ready'",v.bookId,v.hash,owner)).length)return
+  const fraction=Number.isFinite(v.fraction)?Math.min(1,Math.max(0,v.fraction)):0
+  const point={progress:v.progress,sectionHref:v.sectionHref,sectionLabel:String(v.sectionLabel||'').slice(0,512),cfi:'epubcfi(/6/'+(2*v.index+2)+'[reader-offset-'+Math.round(fraction*1000000)+']!/4/2:0)'}
+  const now=Date.now()
+  await c.execute(`INSERT INTO reader_progress(user_id,book_id,hash,value_json,revision,state_version,updated_at,device_id)
+   VALUES(?,?,?,?,1,1,?,?) ON DUPLICATE KEY UPDATE value_json=VALUES(value_json),revision=revision+1,state_version=state_version+1,updated_at=VALUES(updated_at),device_id=VALUES(device_id)`,
+   [owner,v.bookId,v.hash,JSON.stringify(point),now,randomUUID()])
+  return {...point,bookId:v.bookId,hash:v.hash,updatedAt:now}
+ }
+ if(kind==='catalog'){
+  if(!text(v.base,2000)||hash(v.base)!==id||!text(v.title,300)||!Array.isArray(v.files)||!v.files.length||v.files.length>2000)return
+  const u=new URL(v.base),origin=u.origin
+  if(u.protocol!=='https:'||origin.length>160||u.username||u.password||u.search||u.hash||!u.pathname.startsWith('/dav/')||!u.pathname.endsWith('/'))return
+  const folder=seriesFolder(decodeURIComponent(u.pathname.slice(4,-1))||'/')
+  if(folder.length>160)return
+  const sid=hash(JSON.stringify([owner,origin,folder]))
+  const paths=new Set(),assets=[]
+  for(const row of v.files){
+   if(!row||!text(row.title,160)||!row.pdf&&!row.audio)return
+   const chapter=hash(sid+'\n'+(row.pdf||row.audio).url)
+   for(const type of ['pdf','audio']){
+    const file=row[type]
+    if(!file)continue
+    const path=new URL(file.url)
+    if(!text(file.url,3000)||!file.url.startsWith(v.base)||path.origin!==origin||path.search||path.hash||!path.pathname.startsWith(u.pathname)||paths.has(file.url)||!Number.isSafeInteger(file.bytes)||file.bytes<0)return
+    paths.add(file.url)
+    assets.push({chapter,type,path:seriesFolder(decodeURIComponent(path.pathname.slice(4))),row,file})
+   }
+  }
+  // Android keeps its own WebDAV login. Never return or replace an existing Web credential.
+  await c.execute("INSERT INTO series_connections(owner_id,origin,credential) VALUES(?,?,'') ON DUPLICATE KEY UPDATE credential=credential",[owner,origin])
+  await c.execute("INSERT INTO private_series(id,owner_id,origin,folder,title,author,revision,scan_id,commit_id,updated_at) VALUES(?,?,?,?,?,'',1,?,?,?) ON DUPLICATE KEY UPDATE title=VALUES(title),revision=revision+1,updated_at=VALUES(updated_at)",[sid,owner,origin,folder,v.title,randomUUID(),randomUUID(),Date.now()])
+  const stored=await rows(c,'SELECT m.path,m.chapter_id FROM series_media m JOIN series_chapters c ON c.id=m.chapter_id WHERE c.series_id=?',sid)
+  const existing=new Map(stored.map(m=>[m.path,m.chapter_id]))
+  for(const {chapter:proposed,type,path,row,file} of assets){
+   const chapter=existing.get(path)??proposed
+   await c.execute('INSERT INTO series_chapters(id,series_id,title,number,is_split) VALUES(?,?,?,?,0) ON DUPLICATE KEY UPDATE title=VALUES(title),number=VALUES(number)',[chapter,sid,row.title,row.number??null])
+   await c.execute('INSERT INTO series_media(chapter_id,kind,path,bytes,stamp,available) VALUES(?,?,?,?,?,1) ON DUPLICATE KEY UPDATE bytes=VALUES(bytes),stamp=VALUES(stamp),available=1',[chapter,type,path,file.bytes,file.stamp??null])
+   media.set(type+':'+hash(file.url),{chapter_id:chapter,kind:type})
+  }
+  return {id,base:v.base,title:v.title,files:v.files.map(row=>{
+   const chapter={title:row.title,number:row.number??null}
+   for(const type of ['audio','pdf'])if(row[type]){
+    const {url,bytes,stamp}=row[type]
+    chapter[type]={url,bytes,stamp:stamp??null}
+   }
+   return chapter
+  })}
+ }
+ const m=media.get(key)
+ if(m&&(kind!=='pdf'||Number.isSafeInteger(v.position))&&typeof v.complete==='boolean'&&Number.isFinite(v.position)&&v.position>=0&&v.position<=(kind==='pdf'?1000000:31536000)){
+  await c.execute('INSERT INTO series_progress(chapter_id,kind,position,complete,revision) VALUES(?,?,?,?,1) ON DUPLICATE KEY UPDATE position=VALUES(position),complete=VALUES(complete),revision=revision+1',[m.chapter_id,kind,v.position,+v.complete])
+  return {position:v.position,complete:v.complete,pageOffset:v.pageOffset}
+ }
+}
+export async function deviceSync(request,env){
+ try{
+  if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405)
+  assertOrigin(request,env)
+  const actor=await env.AUTH_RUNTIME.get().resolveActor(request)
+  if(!actor||actor.isAnonymous)fail('UNAUTHORIZED',401)
+  const owner=actor.userId
+  const {cursor,updates,archive=0,initial=false,subscriptions,directory,accountFirst}=await body(request,2000000)??{}
+  if(directory!==undefined&&(!directory||typeof directory!=='object'||Array.isArray(directory)||updates?.length)||
+     accountFirst!==undefined&&typeof accountFirst!=='boolean'||
+     ![cursor,archive].every(n=>Number.isSafeInteger(n)&&n>=0)||!Array.isArray(updates)||updates.length>64||
+     updates.some(u=>!u||typeof u.key!=='string'||!/^([a-z]+:[a-f0-9-]{32,36}|entry:[a-f0-9]{32}:[a-f0-9]{32})$/.test(u.key)||
+      !Number.isSafeInteger(u.rev)||u.rev<0||!u.value||typeof u.value!=='object'||Array.isArray(u.value)||
+      ('deleted' in u.value&&(u.value.deleted!==true||u.rev===0||Object.keys(u.value).length!==1))))fail('INVALID_INPUT')
+  const response=await transaction(async c=>{
+   await c.execute('SELECT id FROM user WHERE id=? FOR UPDATE',[owner])
+   const state=await catalog(c,owner),{docs,sources,marks}=state
+   const previous=new Map((await rows(c,"SELECT * FROM device_documents WHERE owner_id=? AND doc_key NOT LIKE 'entry:%'",owner)).map(r=>[r.doc_key,r]))
+   const write=async(key,value)=>{
+    const payload=JSON.stringify(value),stamp=digest(payload)
+    const [r]=await c.execute('REPLACE INTO device_documents(owner_id,doc_key,payload,stamp) VALUES(?,?,?,?)',[owner,key,payload,stamp])
+    previous.set(key,{seq:r.insertId,payload,stamp})
+   }
+   for(const [key,r] of previous){
+    if(!docs.has(key))docs.set(key,deleted)
+    const v=docs.get(key),old=JSON.parse(r.payload)
+    if(key.startsWith('pdf:')&&v.position===old.position&&!v.deleted&&old.pageOffset!=null)v.pageOffset=old.pageOffset
+   }
+   for(const [key,v] of docs)if(previous.get(key)?.stamp!==digest(JSON.stringify(v)))await write(key,v)
+   // Resolve membership before accepting any device writes. Return unchanged rows by revision only.
+   if(directory && typeof directory==='object' && !updates.length){
+    const members=[]
+    for(const [key,value] of docs){
+     if(!/^(source|catalog):/.test(key))continue
+     const rev=previous.get(key).seq
+     members.push({key,rev,value:directory[key]===rev?undefined:value})
+    }
+    return {members}
+   }
+   const results=[],blocked=[]
+   for(const {key,rev,value} of updates){
+    if(initial && !accountFirst && !cursor && /^(catalog|source):/.test(key) && !previous.has(key)){blocked.push(key);continue}
+    if(key.startsWith('entry:')){
+     const [r]=await rows(c,'SELECT * FROM device_documents WHERE owner_id=? AND doc_key=?',owner,key)
+     if(r)previous.set(key,r)
+    }
+    const old=previous.get(key)
+    if(old&&old.seq!==rev){
+     results.push({key,rev:old.seq,value:JSON.parse(old.payload),accepted:false})
+     continue
+    }
+    if((old&&JSON.parse(old.payload).deleted)||(!old&&rev)||value.deleted&&!accountFirst){blocked.push(key);continue}
+    if(key.startsWith('rss:')&&!marks.has(key)&&value.entry&&markKey(value.entry)===key&&value.entry.startsWith('entry:')){
+     const [r]=await rows(c,'SELECT payload FROM device_documents WHERE owner_id=? AND doc_key=?',owner,value.entry)
+     const article=r&&JSON.parse(r.payload)
+     if(article&&sources.get(value.entry.split(':')[1])?.id===article.subscription)marks.set(key,{id:article.subscription,guid:article.guid,article:JSON.stringify(webArticle(article))})
+    }
+    let next
+    try{next=await apply(c,owner,state,key,value)}
+    catch(error){
+     if(!['INVALID_INPUT','ERR_INVALID_URL'].includes(error.code))throw error
+    }
+    if(!next){blocked.push(key);continue}
+    await write(key,next)
+    results.push({key,rev:previous.get(key).seq,value:next,accepted:true})
+   }
+   // Import shared archive rows only for this account's live subscriptions.
+   const feeds=new Map([...sources].map(([id,s])=>[digest('rss-feed:'+s.source_url),[id,s.id]]))
+   const signature=digest([...sources.values()].map(r=>r.id).sort().join(','))
+   let nextArchive=signature===subscriptions?archive:0,more=false
+   if(feeds.size){
+    const [page]=await c.query('SELECT seq,feed_id,article_id,summary_json,body_json FROM rss_articles WHERE feed_id IN (?) AND seq>? ORDER BY seq LIMIT 17',[[...feeds.keys()],nextArchive])
+    for(const a of page.slice(0,16)){
+     const [id,subscription]=feeds.get(a.feed_id),key=entryKey(id,a.article_id)
+     const [r]=await rows(c,'SELECT seq FROM device_documents WHERE owner_id=? AND doc_key=?',owner,key)
+     if(!r)await write(key,{...JSON.parse(a.summary_json),id:hash(a.article_id),guid:a.article_id,subscription,content:a.body_json?JSON.parse(a.body_json):undefined})
+     nextArchive=a.seq
+    }
+    more=page.length>16
+   }
+   const page=await rows(c,'SELECT seq,doc_key,payload FROM device_documents WHERE owner_id=? AND seq>? ORDER BY seq LIMIT 33',owner,cursor)
+   const changes=[],credentials=[]
+   let bytes=0
+   for(const r of page.slice(0,32)){
+    changes.push({key:r.doc_key,rev:r.seq,value:JSON.parse(r.payload)})
+    bytes+=r.payload.length
+    if(bytes>500000)break
+   }
+   return {results,changes,credentials,blocked,subscriptions:signature,cursor:changes.at(-1)?.rev??cursor,archive:nextArchive,more:more||page.length>changes.length}
+  })
+  const out=json(response)
+  out.headers.set('Cache-Control','private, no-store')
+  return out
+ }catch(error){return errorResponse(error)}
+}

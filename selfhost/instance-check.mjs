@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process'
-import {randomBytes} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 import {request} from 'node:http'
 import assert from 'node:assert/strict'
 
@@ -23,13 +23,13 @@ try{
   const host=new URL(origin).host
   function call(path,data,expected=200,extra={}){
    return new Promise((resolve,reject)=>{
-    const req=request({hostname:'127.0.0.1',port,path:'/api/'+path,method:data?'POST':'GET',
-     headers:{host,origin,cookie,'content-type':'application/json',...extra}},res=>{
+    const req=request({hostname:'127.0.0.1',port,path:'/api/'+path,method:extra.method??(data?'POST':'GET'),
+     headers:{host,origin,cookie,'content-type':'application/json',...(data?{'content-length':Buffer.byteLength(JSON.stringify(data))}:{}),...extra}},res=>{
      let raw=''
      res.on('data',chunk=>raw+=chunk)
      res.on('end',()=>{
       try{
-       assert.equal(res.statusCode,expected,path+' HTTP '+res.statusCode)
+       assert.equal(res.statusCode,expected,req.method+' '+path+' HTTP '+res.statusCode)
        const cookies=res.headers['set-cookie']||[]
        if(path==='instance')assert.equal(cookies.length,0)
        if(path==='auth/sign-in/email'&&expected===200){
@@ -65,7 +65,88 @@ try{
   await call('auth/sign-in/email',{email,password})
   assert.equal((await call('session')).user.email,email)
   assert.deepEqual((await call('series')).items,[])
+  const mark={key:'audio:'+'a'.repeat(32),rev:0,value:{position:25,complete:false}}
+  const sync=updates=>call('local/progress',{cursor:0,updates})
+  const existing=(await sync([])).changes[0]
+  if(existing)mark.rev=existing.rev
+  const first=await sync([mark])
+  assert.equal(first.results[0].accepted,true)
+  assert.equal(first.changes[0].value.position,25)
+  assert.equal((await sync([mark])).results[0].accepted,false)
+  await call('local/progress',{cursor:0,updates:[{...mark,value:{...mark.value,url:'private'}}]},400)
+  const hash=value=>createHash('sha256').update(value).digest('hex').slice(0,32)
+  const base='https://dav.example.org/dav/'+transport+'/',file=base+'lesson.pdf'
+  const directory={key:'catalog:'+hash(base),rev:0,value:{id:hash(base),base,title:'同步课',files:[{title:'示例',number:1,pdf:{url:file,bytes:100}}]}}
+  if(transport==='https')directory.credential={username:'demo',password:random()}
+  const library=(updates,cursor=0)=>call('local/library',{updates,cursor,initial:true,accountFirst:true})
+  const legacy=await call('local/library',{updates:[directory],cursor:0,initial:true})
+  assert.deepEqual(legacy.blocked,[directory.key])
+  const created=await library([directory,{key:'pdf:'+hash(file),rev:0,value:{position:3,complete:false,pageOffset:0.5}}])
+  assert.equal(created.results.length,2)
+  assert.deepEqual(created.credentials,[])
+  assert(!JSON.stringify(created.changes).includes('password'))
+  const snapshot=await call('local/library',{directory:{},cursor:0,updates:[]})
+  assert.equal(snapshot.members.find(m=>m.key===directory.key).value.base,directory.value.base)
+  const [item]=(await call('series')).items
+  const detail=await call('series/'+item.id)
+  assert.equal(detail.chapters[0].pdf.progress.position,3)
+  const chapter=detail.chapters[0]
+  await call('series/chapters/'+chapter.id+'/progress',{kind:'pdf',position:7,complete:false,revision:chapter.pdf.progress.revision},200,{method:'PUT'})
+  const updated=await library([],created.cursor)
+  assert.equal(updated.changes.find(r=>r.key==='pdf:'+hash(file)).value.position,7)
+  const stale=await library([directory])
+  assert.equal(stale.results[0].accepted,false)
+  await call('series/'+item.id,{mode:'all',version:item.version},200,{method:'DELETE'})
+  const removed=await library([directory],created.cursor)
+  assert.equal(removed.results[0].value.deleted,true)
+  assert.equal((await call('series')).items.length,0)
+  const url='https://example.org/'+transport+'/rss'
+  await call('library/content',{kind:'newsletter',title:'同步测试',sourceUrl:url,description:null,status:'following',requestId:random()})
+  const pulled=await library([])
+  const source=pulled.changes.find(change=>change.key==='source:'+hash(url))
+  assert.equal(source.value.title,'同步测试')
+  const guid='sample-'+transport
+  const article={key:'entry:'+hash(url)+':'+hash(guid),rev:0,value:{id:hash(guid),guid,url:url+'/1',title:'设备补全',content:{format:'text',value:'from phone'}}}
+  const pushed=await library([article],pulled.cursor)
+  assert.equal(pushed.results[0].accepted,true)
+  const sourceId=pushed.results[0].value.subscription
+  const web=await call('library/rss/sources/'+sourceId+'?article='+guid)
+  assert.equal(web.article.content.value,'from phone')
+  const selection={ids:[sourceId]}
+  const preview=await call('library/rss/delete/preview',{selection})
+  await call('library/rss/delete',{selection,token:preview.token,keep:false,requestId:random()})
+  const replay=await library([{key:source.key,rev:source.rev,value:source.value}],pushed.cursor)
+  assert.equal(replay.results[0].value.deleted,true)
+  assert.equal(replay.results[0].accepted,false)
+  const androidUrl=url+'-mobile',mobile={key:'source:'+hash(androidUrl),rev:0,value:{id:hash(androidUrl),title:'手机订阅',group:'技术',url:androidUrl,paused:true}}
+  const saved=(await library([mobile])).results[0]
+  assert.equal(saved.accepted,true)
+  const webList=()=>call('library/content?kind=newsletter&page=1')
+  assert(JSON.stringify(await webList()).includes(androidUrl))
+  const other='second-'+transport+'@example.test'
+  await call('admin/users',{email:other,password,name:'Second'},201)
   await call('auth/sign-out',{})
+  cookie=''
+  await call('auth/sign-in/email',{email:other,password})
+  assert.deepEqual((await call('local/library',{directory:{},cursor:0,updates:[]})).members,[])
+  assert.deepEqual((await library([{key:mobile.key,rev:saved.rev,value:{deleted:true}}])).blocked,[mobile.key])
+  await call('auth/sign-out',{})
+  cookie=''
+  await call('auth/sign-in/email',{email,password})
+  assert(JSON.stringify(await webList()).includes(androidUrl))
+  const erased=(await library([{key:mobile.key,rev:saved.rev,value:{deleted:true}}])).results[0]
+  assert.equal(erased.accepted,true)
+  assert.equal(erased.value.deleted,true)
+  assert(!JSON.stringify(await webList()).includes(androidUrl))
+  for(const rev of [saved.rev,0]){
+   const offline=(await library([{...mobile,rev}])).results[0]
+   assert.equal(offline.accepted,false)
+   assert.equal(offline.value.deleted,true)
+  }
+  assert(!JSON.stringify(await webList()).includes(androidUrl))
+  await call('auth/sign-out',{})
+  await call('local/library',{updates:[],cursor:0},401)
+  await call('local/progress',{cursor:0,updates:[]},401)
   console.log(transport,'discovery, origin checks, email login, cookie, session, series and logout OK')
  }
 }finally{

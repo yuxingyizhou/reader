@@ -1,3 +1,6 @@
+import {deviceEpub} from './device-epub.mjs'
+import {deviceSync,personalArticle,personalFeed} from './device-sync.mjs'
+import {localProgress} from './local-progress.mjs'
 import {WebSocketServer} from 'ws'
 import {requireRoom} from '../src/server/cloudflare/rooms/rooms.ts'
 import {createServer} from 'node:http'
@@ -25,7 +28,7 @@ const protocol=transport(APP_ORIGIN,process.env.READER_WEB_BIND,process.env.READ
 const insecureHttp=protocol==='lan-http'||protocol==='public-http'
 if(protocol==='public-http')console.warn('WARNING: Public HTTP exposes passwords, sessions and private content. Use HTTPS.')
 const authority=new URL(APP_ORIGIN).host
-const env={APP_ORIGIN,SELFHOST_HTTP_ORIGIN:insecureHttp?APP_ORIGIN:undefined,AUTH_SECRET,DB,READER_FILES:files,MAIL_ENABLED:process.env.NOTIFICATIONS_ENABLED==='1'&&process.env.RESEND_API_KEY?'true':'false',
+const env={personalArticle,personalFeed,APP_ORIGIN,SELFHOST_HTTP_ORIGIN:insecureHttp?APP_ORIGIN:undefined,AUTH_SECRET,DB,READER_FILES:files,MAIL_ENABLED:process.env.NOTIFICATIONS_ENABLED==='1'&&process.env.RESEND_API_KEY?'true':'false',
  ADMIN_BOOTSTRAP_SECRET:process.env.ADMIN_BOOTSTRAP_SECRET,
  RESEND_API_KEY:process.env.RESEND_API_KEY,EMAIL_FROM:process.env.EMAIL_FROM,
  WEREAD_IMPORT_ENABLED:process.env.WEREAD_IMPORT_ENABLED?.trim()||'true',ISBN_JISU_APPCODE:process.env.ISBN_JISU_APPCODE,
@@ -83,6 +86,9 @@ const server=createServer(async(req,res)=>{
   res.once('close',()=>{if(!res.writableFinished)client.abort()})
   const request=new Request(url,{headers,signal:client.signal,method:req.method,...(['GET','HEAD'].includes(req.method)?{}:{body:Readable.toWeb(req),duplex:'half'})})
   const response=instance&&url.pathname==='/api/instance'?await discover(request):
+   accounts&&url.pathname==='/api/local/epub'?await deviceEpub(request,env):
+   accounts&&url.pathname==='/api/local/library'?await deviceSync(request,env):
+   accounts&&url.pathname==='/api/local/progress'?await localProgress(request,env):
    accounts&&url.pathname==='/api/admin/updates'?await adminUpdates(request,env):
    accounts&&url.pathname==='/api/admin/music'?await adminMusic(request,env):
    await accounts?.(request)??await worker.fetch(request,accounts&&url.pathname.startsWith('/api/music/netease/')?await musicEnv(env):env)

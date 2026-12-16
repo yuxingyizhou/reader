@@ -158,6 +158,14 @@ export async function createEpubEngine(options:{host:HTMLElement;archive:ReaderA
  const targetSpot=async(target:string):Promise<Spot|null>=>{
   if(target.startsWith('epubcfi(')){
    const parsed=new EpubCFI(target),index=sections.findIndex(section=>section.index===parsed.spinePos);if(index<0)return null;
+   const mobile=/\[reader-offset-(\d{1,7})\]/.exec(target);
+   if(mobile){
+    const ch=await chapter(index),doc=ch.frame.contentDocument!,text=chapterText(doc);
+    const fraction=Math.min(1,Number(mobile[1])/1000000);
+    if(!text.text.trim())return {section:index,page:Math.floor(fraction*Math.max(0,ch.count-1))};
+    const range=textRange(doc,text.nodes,Math.round(fraction*text.text.length));
+    return {section:index,page:cfiPage(ch,new EpubCFI(range,ch.section.cfiBase).toString())};
+   }
    return {section:index,page:cfiPage(await chapter(index),target)};
   }
   const path=normalized(target),index=sectionPaths.indexOf(path?.split('#')[0]||'');if(index<0)return null;

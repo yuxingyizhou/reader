@@ -112,3 +112,23 @@ it('permanent deletion clears synced time and prevents a pending preview from re
  expect(await h.db.prepare('SELECT COUNT(*) n FROM weread_book_progress').first('n')).toBe(0);
  expect(await executeBooks(h.db,actor,{method:'my_book_shelf',args:{}},8002)).toEqual([]);
 });
+
+it('previews a matching file without binding until confirmed and skips identical snapshots',async()=>{
+ const file=normalizeCandidate({title:'已有书',author:'作者',isbn:'9780306406157'},'file',0);
+ const added=await run('import_shelf_batch',{p_request_id:'existing-file',p_rows:[{candidate:file,choice:{rowId:file.rowId,action:'new',status:'want',targetId:null}}]});
+ const id=added.items[0].id;
+ const book=normalizeCandidate({title:'已有书',author:'作者',externalId:'wx-existing'},'weread',0);
+ const [match]=await run('preview_shelf_import',{p_rows:[book]});
+ expect(match.candidates[0].id).toBe(id);
+ const check=(seconds:number,who=actor)=>sync.createSyncPreview(h.db,who,'secret','wrk-test',['wx-existing'],10000+seconds,{
+  signal:new AbortController().signal,fetcher:async()=>Response.json({book:{progress:42,readingTime:seconds,updateTime:900}})
+ },[id]);
+ await expect(check(230,{...actor,userId:'other'})).rejects.toThrow('FORBIDDEN');
+ const initial=await check(230);
+ expect(initial.rows[0]).toMatchObject({previousStatus:'want',status:'reading',seconds:230,linkOnConfirm:true});
+ expect(await run('my_weread_sync_targets')).toEqual([]);
+ await sync.commitWereadSync(h.db,actor,'secret',initial.token,10231);
+ expect((await check(231)).rows[0].previousSeconds).toBe(230);
+ expect((await check(230)).rows).toEqual([]);
+ expect((await run('my_weread_sync_targets'))[0]).toMatchObject({entryId:id,status:'reading',externalSeconds:230});
+});

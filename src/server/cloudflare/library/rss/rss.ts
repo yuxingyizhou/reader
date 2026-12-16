@@ -186,5 +186,7 @@ export async function routeRss(request:Request,env:Env,ownerId:string){
   const now=Date.now();
   options.dates=[Math.max(-8640000000000000,now-days*DAY_MS),now];
  }
- return json(await rssFeedCoordinator(env,url).rssPreview(new Request(request.url,{headers:request.headers}),url,input.refresh===true,options));
+ const preview=()=>rssFeedCoordinator(env,url).rssPreview(new Request(request.url,{headers:request.headers}),url,input.refresh===true,options);
+ const merge=(env as Env & {personalFeed?:(owner:string,url:string,options:RssArchivePage,load:typeof preview)=>Promise<unknown>}).personalFeed;
+ return json(merge?await merge(ownerId,url,options,preview):await preview());
 }
