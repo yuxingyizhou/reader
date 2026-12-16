@@ -121,7 +121,7 @@ export default function SeriesPage({embedded=false}:{embedded?:boolean}={}){
    {!target&&notice&&<p role="status">{notice}</p>}
    {owner&&!id&&(items?items.length>0?<ul className={styles.collections}>
     {items.map(item=><li key={item.id} className={styles.manageRow}><Link href={href(item.id)}><BookOpen size={24}/><span><strong>{item.title}</strong><small>{[item.author,item.chapters+' 讲',item.hasFiles?'已完成 '+item.completed+' 讲':'文件已移除 · 可重新扫描'].filter(Boolean).join(' · ')}</small></span></Link>{manage&&<button className="button secondary" aria-label={'删除 '+item.title} onClick={()=>{setTarget(item);setMode(item.hasFiles?'files':'all');setNotice('');}}>删除</button>}</li>)}
-   </ul>:<div className={styles.empty}><p>{canImport?'还没有专栏。':<>站点暂未配置专栏服务。推荐管理员自行部署 <a href="https://github.com/OpenListTeam/OpenList" target="_blank" rel="noopener noreferrer">OpenList</a>。</>}</p></div>:!error&&<p role="status">正在读取专栏…</p>)}
+   </ul>:<div className={styles.empty}><p>{canImport?'点击「导入专栏」，连接你的 OpenList。':<>站点暂未配置专栏服务。推荐管理员自行部署 <a href="https://github.com/OpenListTeam/OpenList" target="_blank" rel="noopener noreferrer">OpenList</a>。</>}</p></div>:!error&&<p role="status">正在读取专栏…</p>)}
    {owner&&id&&!catalog&&!error&&<p role="status">正在读取章节…</p>}
    {owner&&catalog&&<>
     <header className={styles.detailHeading}>

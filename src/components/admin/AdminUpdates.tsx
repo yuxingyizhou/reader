@@ -1,5 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
+import {History,ListChecks,RefreshCw,Settings2} from 'lucide-react';
+import styles from './updates.module.css';
 import {apiFetch} from '@/lib/auth-client';
 
 type Release={version:string;revision:string;schema:string;web:string;api:string};
@@ -28,7 +30,7 @@ export default function AdminUpdates(){
      setDraft(old=>old??{channel:result.channel,auto:result.auto,hour:result.hour});
      if(result.stage!=='idle')delay=2000;
     }
-   }catch{delay=4000;setStatus(undefined);}
+   }catch{if(controller.signal.aborted)return;delay=4000;setStatus(undefined);}
    if(!controller.signal.aborted)timer=setTimeout(poll,delay);
   }
   void poll();
@@ -51,35 +53,61 @@ export default function AdminUpdates(){
  const locked=busy||stage!=='idle';
  const changed=draft.channel!==status.channel||draft.hour!==status.hour||draft.auto!==status.auto;
  const available=latest&&(latest.api!==current.api||latest.web!==current.web);
- return <section className="admin-create-card" style={{maxWidth:720}}>
-  <h2>系统更新</h2>
-  <p>当前版本 {current.version} · {current.revision.slice(0,10)}</p>
-  <p role="status">{labels[stage]} · 上次检查 {stamp(status.checked)}</p>
+ const message=stage!=='idle'?labels[stage]||stage:available?'有新版本':latest?'已是最新版本':status.checked?'检查未完成':'尚未检查';
+ return <section className={styles.panel}>
+  <header className={styles.hero}>
+   <div>
+    <h2>系统更新</h2>
+    <div className={styles.version}><code title={current.revision}>{current.version}</code><span role="status">{message}</span></div>
+    <p>上次检查 · {stamp(status.checked)}</p>
+   </div>
+   <button className="button primary" disabled={locked||changed} onClick={()=>void send('check')}><RefreshCw size={16}/>{stage==='checking'?'正在检查':'检查更新'}</button>
+  </header>
   {error&&<p role="alert">{error}</p>}
-  <button className="button" disabled={locked||changed} onClick={()=>void send('check')}>检查更新</button>
-  {latest&&(available?<div>
-   <h3>可用版本 {latest.version}</h3>
-   <a href={'https://github.com/yuxingyizhou/reader/compare/'+current.revision+'...'+latest.revision} target="_blank" rel="noreferrer">查看代码变更</a>
-   {current.schema===latest.schema?<p><button className="button primary" disabled={locked||changed} onClick={()=>void send('install',latest)}>停机并更新</button></p>
+  {latest&&available&&<div className={styles.card}>
+   <div className={styles.row}><h3>可用版本 {latest.version}</h3>
+    <a href={'https://github.com/yuxingyizhou/reader/compare/'+current.revision+'...'+latest.revision} target="_blank" rel="noreferrer">查看代码变更 ↗</a>
+   </div>
+   {current.schema===latest.schema?<button className="button primary" disabled={locked||changed} onClick={()=>void send('install',latest)}>停机并更新</button>
     :<p>数据库相关代码有变化，请在服务器上核对迁移和恢复方案后手动升级。</p>}
-  </div>:<p>已是当前渠道最新版本。</p>)}
-  <h3>更新偏好</h3>
-  <div className="admin-account-form">
-   <label className="field">更新渠道<select disabled={locked} value={draft.channel} onChange={e=>setDraft({...draft,channel:e.target.value as Settings['channel']})}>
-    <option value="stable">正式版 Stable</option><option value="main">主分支 Main</option>
-   </select></label>
-   <label><input type="checkbox" checked={draft.auto} disabled={locked} onChange={e=>setDraft({...draft,auto:e.target.checked})}/> 自动停机更新</label>
-   {draft.auto&&<label className="field">每日维护时段（服务器时间）<select disabled={locked} value={draft.hour} onChange={e=>setDraft({...draft,hour:Number(e.target.value)})}>
-    {Array.from({length:24},(_,hour)=><option value={hour} key={hour}>{hour}:00 – {hour}:59</option>)}
-   </select></label>}
-   <p>每 6 小时检查并预下载。安装时直接暂停服务并备份，正在进行的操作会中断。</p>
-   <button className="button" disabled={locked||!changed} onClick={()=>void send('settings')}>保存设置</button>
+  </div>}
+  <div className={styles.columns}>
+   <section className={styles.card}>
+    <h3><Settings2 size={18}/>更新偏好</h3>
+    <label className={styles.row}>更新渠道
+     <select disabled={locked} value={draft.channel} onChange={e=>setDraft({...draft,channel:e.target.value as Settings['channel']})}>
+      <option value="stable">正式版 Stable</option><option value="main">主分支 Main</option>
+     </select>
+    </label>
+    <div className={styles.row}>
+     <span>自动停机更新</span>
+     <button type="button" role="switch" aria-label="自动停机更新" aria-checked={draft.auto} className={styles.toggle} disabled={locked} onClick={()=>setDraft({...draft,auto:!draft.auto})}/>
+    </div>
+    {draft.auto&&<label className={styles.row}>维护时段（服务器时间）
+     <select disabled={locked} value={draft.hour} onChange={e=>setDraft({...draft,hour:Number(e.target.value)})}>
+      {Array.from({length:24},(_,hour)=><option value={hour} key={hour}>{hour}:00 – {hour}:59</option>)}
+     </select>
+    </label>}
+    <p>每 6 小时检查并预下载。安装时会暂停服务并备份，阅读、播放和上传会中断。</p>
+    <div className={styles.row}>
+     <button className="button primary" disabled={locked||!changed} onClick={()=>void send('settings')}>保存设置</button>
+     {changed&&<button className="quiet-link" disabled={locked} onClick={()=>setDraft({auto:status.auto,hour:status.hour,channel:status.channel})}>取消修改</button>}
+    </div>
+   </section>
+   <div className={styles.stack}>
+    <section className={styles.card}>
+     <h3><History size={18}/>历史版本</h3>
+     <p>{!status.previous.length&&'首次更新后可回滚。'}回滚会关闭自动安装。</p>
+     {status.previous.map(item=><div className={styles.row} key={item.api+item.web}><code>{item.version}</code>
+      <button className="button secondary" disabled={locked||changed||item.schema!==current.schema} onClick={()=>void send('rollback',item)}>回滚</button></div>)}
+     {status.lastBackup&&<p>最近备份编号 {status.lastBackup}</p>}
+    </section>
+    <section className={styles.card}>
+     <h3><ListChecks size={18}/>更新记录</h3>
+     {!status.history.length&&<p>暂无更新记录</p>}
+     {status.history.map((item,i)=><div key={i} className={styles.event}><strong>{labels[item.event]||item.event}</strong><p>{stamp(item.time)} · {item.version}</p></div>)}
+    </section>
+   </div>
   </div>
-  <h3>历史版本</h3>
-  {status.previous.length===0&&<p>首次更新后可回滚。回滚会关闭自动安装。</p>}
-  {status.previous.map(item=><p key={item.api+item.web}>{item.version} <button className="button" disabled={locked||changed} onClick={()=>void send('rollback',item)}>回滚并关闭自动安装</button></p>)}
-  {status.lastBackup&&<p>最近备份编号 {status.lastBackup}</p>}
-  <h3>更新记录</h3>
-  {status.history.map((item,i)=><p key={i}>{stamp(item.time)} · {item.version} · {labels[item.event]}</p>)}
  </section>;
 }

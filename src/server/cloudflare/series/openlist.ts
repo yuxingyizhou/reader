@@ -17,7 +17,19 @@ function httpsOrigins(value:string|undefined){
  }))];
 }
 
-export const openListOrigins=(env:Env)=>httpsOrigins(env.SERIES_OPENLIST_ORIGINS);
+// Only the self-hosted transport checks public DNS addresses at socket connection time.
+const acceptsPublicDomains=(env:Env)=>env.SERIES_PUBLIC_HTTPS===true&&!env.SERIES_OPENLIST_ORIGINS?.trim();
+export const canImportSeries=(env:Env)=>acceptsPublicDomains(env)||httpsOrigins(env.SERIES_OPENLIST_ORIGINS).length>0;
+
+export function allowsOpenList(env:Env,origin:string){
+ if(!acceptsPublicDomains(env))return httpsOrigins(env.SERIES_OPENLIST_ORIGINS).includes(origin);
+ try{
+  const url=new URL(origin);
+  const host=url.hostname;
+  return origin===url.origin&&url.protocol==='https:'&&host.includes('.')&&
+   /^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/.test(host)&&!host.endsWith('.local')&&!host.endsWith('.localhost');
+ }catch{return false;}
+}
 
 export function seriesFolder(path:unknown):string{
  if(typeof path!=='string'||path.length>700||!path.startsWith('/'))fail('INVALID_INPUT');
@@ -64,7 +76,7 @@ async function xmlText(response:Response,signal:AbortSignal){
 }
 
 export function openList(env:Env,origin:string,credential:{username:string;password:string}){
- if(!openListOrigins(env).includes(origin))fail('SERIES_ORIGIN_DISABLED',403);
+ if(!allowsOpenList(env,origin))fail('SERIES_ORIGIN_DISABLED',403);
  const auth='Basic '+btoa(String.fromCharCode(...new TextEncoder().encode(credential.username+':'+credential.password)));
  async function call(path:string,init:RequestInit,signal:AbortSignal,timeout:AbortSignal,allowMediaRedirect=false){
   let response:Response;

@@ -1,4 +1,5 @@
 'use client';
+import styles from './theme.module.css';
 import dynamic from 'next/dynamic';
 import {useState,useEffect} from 'react';
 import {names} from './names';
@@ -20,9 +21,11 @@ export function useRoomTheme(){
 export function ThemePicker({capacity,active,choose}:{capacity:number;active:boolean;choose:(n:number,v:boolean)=>void}){
  const title=names[capacity as keyof typeof names];
  if(!title)return null;
- return <label style={{display:'flex',alignItems:'center',gap:'1rem',marginBottom:'1rem'}}>书房布景
-  <select style={{flex:1,minWidth:0}} value={active?'garden':'day'} onChange={e=>choose(capacity,e.target.value==='garden')}>
-   <option value="day">日光书房</option><option value="garden">{title}</option>
-  </select>
- </label>;
+ return <div className={styles.picker} role="group" aria-label="书房布景">
+  <span>书房布景</span>
+  <div>
+   <button type="button" aria-pressed={!active} onClick={()=>choose(capacity,false)}>日光书房</button>
+   <button type="button" aria-pressed={!!active} onClick={()=>choose(capacity,true)}>{title}</button>
+  </div>
+ </div>;
 }

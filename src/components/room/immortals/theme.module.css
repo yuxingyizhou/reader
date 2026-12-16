@@ -1,0 +1,6 @@
+.picker{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px;font-size:14px}
+.picker>div{flex:1 1 218px;display:grid;grid-template-columns:1fr 1fr;padding:4px;background:color-mix(in srgb,var(--green) 8%,transparent);border:1px solid var(--line);border-radius:12px}
+.picker button{background:transparent;color:var(--ink);border-radius:8px;min-height:38px;font:inherit;padding:5px}
+.picker button:hover{background:var(--white)}
+.picker button[aria-pressed=true]{background:var(--green);color:white;box-shadow:0 2px 5px #354d301c}
+.picker button:focus-visible{outline:2px solid var(--ink);outline-offset:1px}

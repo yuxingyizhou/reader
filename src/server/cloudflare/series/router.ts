@@ -4,7 +4,7 @@ import {body,assertOrigin} from '../security';
 import {fail,json} from '../errors';
 import {registered} from '../reader/reader-file-state';
 import {removeSeries,importSeries,listSeries,previewSeries,saveSeriesProgress,seriesCredentials,seriesDetail,seriesMedia} from './catalog';
-import {openList,openListOrigins,seriesFolder} from './openlist';
+import {openList,canImportSeries,seriesFolder} from './openlist';
 
 async function input(request:Request,max?:number){
  const data=await body<Record<string,unknown>>(request,max);
@@ -29,7 +29,7 @@ export async function routeSeries(request:Request,env:Env){
   }
   fail('METHOD_NOT_ALLOWED',405);
  }
- if(path==='/api/series'&&method==='GET')return json({items:await listSeries(env,actor.userId),canImport:openListOrigins(env).length>0});
+ if(path==='/api/series'&&method==='GET')return json({items:await listSeries(env,actor.userId),canImport:canImportSeries(env)});
  const series=/^\/api\/series\/([a-f0-9]{32})(\/scan)?$/.exec(path);
  if(series&&!series[2]&&method==='GET')return json(await seriesDetail(env,actor.userId,series[1]));
  if(series&&!series[2]&&method==='DELETE'){

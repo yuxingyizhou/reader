@@ -5,7 +5,7 @@ import type {Env} from '../env';
 import type {Actor} from '../protocol';
 import {one,read} from '../db';
 import {fail} from '../errors';
-import {openList,openListOrigins,seriesFolder} from './openlist';
+import {openList,allowsOpenList,seriesFolder} from './openlist';
 import {openOpenList,sealOpenList} from './openlist-vault';
 
 type CollectionRow={id:string;origin:string;folder:string;title:string;author:string;revision:number;credential:string};
@@ -23,7 +23,7 @@ export function seriesText(value:unknown,max:number,empty=false){
 
 export function seriesCredentials(env:Env,input:Record<string,unknown>):SeriesConnection{
  const origin=seriesText(input.origin,240);
- if(!openListOrigins(env).includes(origin))fail('SERIES_ORIGIN_DISABLED',403);
+ if(!allowsOpenList(env,origin))fail('SERIES_ORIGIN_DISABLED',403);
  const username=seriesText(input.username,120);
  const password=input.password;
  if(typeof password!=='string'||!password||password.length>400||/[\0-\x1f\x7f]/.test(password)||username.includes(':'))fail('INVALID_INPUT');
@@ -123,7 +123,7 @@ export async function importSeries(env:Env,actor:Actor,input:Record<string,unkno
   fail('SERIES_PREVIEW_EXPIRED',409);
  }
  const draft=JSON.parse(ticket.payload) as Draft;
- if(!openListOrigins(env).includes(draft.origin))fail('SERIES_ORIGIN_DISABLED',403);
+ if(!allowsOpenList(env,draft.origin))fail('SERIES_ORIGIN_DISABLED',403);
  const {chapters,media}=await chapterRecords(draft,selections);
  const valid='EXISTS(SELECT 1 FROM series_scan_previews WHERE owner_id=? AND id=? AND expires_at>?) AND '+liveSession+
   ' AND COALESCE((SELECT revision FROM private_series WHERE id=? AND owner_id=?),0)=?';

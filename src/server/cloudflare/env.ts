@@ -7,6 +7,7 @@ export interface Env{
  APP_ORIGIN:string;
  SELFHOST_HTTP_ORIGIN?:string;
  AUTH_SECRET:string;
+ SERIES_PUBLIC_HTTPS?:boolean;
  SERIES_OPENLIST_ORIGINS?:string;
  SERIES_MEDIA_REDIRECT_ORIGINS?:string;
  JEV_CREDENTIAL_KEY?:string;

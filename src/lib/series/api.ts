@@ -21,7 +21,7 @@ export const seriesApi={
 const messages:Record<string,string>={
  SERIES_BAD_LOGIN:'OpenList 登录失败。请核对账号和密码。',
  SERIES_DAV_DENIED:'此账号无法读取目录。请检查 OpenList 的 WebDAV 读取权限。',
- SERIES_ORIGIN_DISABLED:'站点还未允许这个 OpenList 地址。',
+ SERIES_ORIGIN_DISABLED:'请填写允许访问的公网 HTTPS 根地址，并检查站点白名单。',
  SERIES_REDIRECT:'媒体跳转地址未获允许。请检查站点的 OpenList 媒体设置。',
  SERIES_RANGE_UNAVAILABLE:'网盘无法分段读取文件。请检查 OpenList 的媒体代理设置。',
  SERIES_BAD_LIST:'OpenList 没有返回可读的目录。',
