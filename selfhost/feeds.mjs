@@ -1,3 +1,4 @@
+import {betterContent} from './rss-body.mjs'
 import {pool,transaction} from './db.mjs'
 import {digest} from './files.mjs'
 import {RSS_FEED_PAGE_SIZE} from '../src/lib/library/rss.ts'
@@ -22,10 +23,12 @@ export class FeedArchive {
    for(let i=items.length-1;i>=0;i--){
     const {content,...item}=items[i],url=digest(item.url)
     await c.execute('DELETE FROM rss_articles WHERE feed_id=? AND url_hash=? AND article_id<>?',[this.key,url,item.id])
+    const [[previous]]=await c.execute('SELECT body_json FROM rss_articles WHERE feed_id=? AND article_hash=UNHEX(SHA2(?,256))',[this.key,item.id])
+    const body=previous?.body_json&&betterContent(JSON.parse(previous.body_json),content)?previous.body_json:content?JSON.stringify(content):null
     await c.execute(`INSERT INTO rss_articles(feed_id,article_id,url_hash,published_at,summary_json,body_json)
      VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE url_hash=VALUES(url_hash),published_at=VALUES(published_at),
      summary_json=VALUES(summary_json),body_json=COALESCE(VALUES(body_json),body_json)`,
-     [this.key,item.id,url,item.publishedAt?Date.parse(item.publishedAt):-8640000000000001,JSON.stringify(item),content?JSON.stringify(content):null])
+     [this.key,item.id,url,item.publishedAt?Date.parse(item.publishedAt):-8640000000000001,JSON.stringify(item),body])
    }
   }
   for(let attempt=0;;attempt++){

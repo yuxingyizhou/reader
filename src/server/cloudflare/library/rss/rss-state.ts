@@ -44,7 +44,7 @@ function savedRow(row:SavedRow):SavedRssArticle{
 }
 
 export async function rssSavedArticle(db:D1Database, actor:Actor, sourceId:string, id:string,
- archivedArticle:(url:string,id:string)=>Promise<FeedArticle|null>) {
+ archivedArticle:(url:string,id:string)=>Promise<FeedArticle|null>, comparePrivate=false) {
  if(!id||id.length>2000)fail('INVALID_INPUT');
  const [archive]=await read<SavedRow>(db,statement(`SELECT subscription_id,article_id,source_title AS title,source_url,
   article_json,1 AS starred,1 AS archived,NULL AS read_at,NULL AS opened_at,saved_at AS updated_at
@@ -54,8 +54,9 @@ export async function rssSavedArticle(db:D1Database, actor:Actor, sourceId:strin
  const [row]=await read<SavedRow>(db,statement(`SELECT * FROM library_rss_article_state
    WHERE subscription_id=? AND article_id=?`,sourceId,id));
  const saved=row?savedRow({...row,title:source.title,source_url:source.sourceUrl}):null;
- if(saved?.article.content)return saved;
+ if(saved?.article.content&&!comparePrivate)return saved;
  const article=source.sourceUrl?await archivedArticle(source.sourceUrl,id):null;
+ if(saved?.article.content && (!article?.content || (saved.article.content.value.length>=article.content.value.length && !saved.article.content.truncated)))return saved;
  if(saved)return article?.content?{...saved,article:{...saved.article,content:article.content}}:saved;
  if(!article)fail('NOT_FOUND',404);
  return {sourceId,sourceTitle:source.title,sourceUrl:source.sourceUrl,article,mark:{id,readAt:null,starred:false},openedAt:null,savedAt:null};

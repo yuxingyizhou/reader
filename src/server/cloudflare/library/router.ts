@@ -53,8 +53,15 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
    async (url,articleId)=>{
     const feed=rssFeedCoordinator(env,url);
     const personal=(env as Env & {personalArticle?:(owner:string,source:string,url:string,guid:string)=>ReturnType<typeof feed.rssStoredArticle>}).personalArticle;
-    return (await personal?.(actor.userId,id,url,articleId))??feed.rssStoredArticle(articleId);
-   }));
+    if(!personal)return feed.rssStoredArticle(articleId);
+    const own=await personal(actor.userId,id,url,articleId);
+    const shared=await feed.rssStoredArticle(articleId);
+    if(!own?.content)return shared??own;
+    if(!shared?.content)return own;
+    const a=own.content,b=shared.content;
+    return !!a.truncated!==!!b.truncated&&Math.min(a.value.length,b.value.length)>1200?
+     (a.truncated?shared:own):(a.value.length>=b.value.length?own:shared);
+   },!!(env as Env & {personalArticle?:unknown}).personalArticle));
   if(request.method==='POST')return json(await rssMarks(env.DB,actor,id,await body(request,256000)));
   if(request.method==='PATCH')return json(await coordinator(env).libraryAction(new Request(request.url,{headers:request.headers}),'rss.mark',id,await body(request,275000)));
   fail('METHOD_NOT_ALLOWED',405);

@@ -6,7 +6,7 @@ export const DEFAULT_RSS_REFRESH_DAYS=30;
 export interface RssSettings {days:number|null}
 export interface FeedArticleContent {format:'html'|'text';value:string;truncated?:boolean}
 export interface FeedArticle {id:string;title:string;url:string;publishedAt:string|null;summary:string;content?:FeedArticleContent;imageUrl?:string}
-export interface RssFeed {url:string;title:string;description:string;siteUrl:string|null;iconUrl?:string;items:FeedArticle[];fetchedAt:string;stale?:boolean}
+export interface RssFeed {url:string;title:string;description:string;siteUrl:string|null;iconUrl?:string;items:FeedArticle[];fetchedAt:string;stale?:boolean;supplemented?:boolean}
 export const RSS_FEED_PAGE_SIZE=50;
 export type RssFeedCursor=[publishedAt:number,sequence:number];
 export interface RssFeedPage extends RssFeed {nextCursor?:RssFeedCursor}

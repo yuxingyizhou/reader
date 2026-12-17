@@ -1,3 +1,4 @@
+import {betterContent} from './rss-body.mjs'
 import {shelfIdentity} from '../src/server/cloudflare/shelf/shelf-store.ts'
 import {validateReaderSync} from '../src/server/cloudflare/reader/reader-state-validation.ts'
 import {randomUUID} from 'node:crypto'
@@ -18,10 +19,10 @@ const markKey=key=>'rss:'+hash(key.slice(6))
 const live='SELECT * FROM library_content_items WHERE owner_id=? AND kind=\'newsletter\' AND source_url IS NOT NULL'
 
 // Mobile contributions stay in the owner's namespace and never enter the shared feed cache.
-function webArticle(raw){
- const {guid,subscription,...article}=raw
+function webArticle(raw,limit=40000){
+ const {guid,subscription,fromDevice,...article}=raw
  article.id=guid
- if(article.content?.value.length>40000)article.content={...article.content,value:article.content.value.slice(0,40000),truncated:true}
+ if(article.content?.value.length>limit)article.content={...article.content,value:article.content.value.slice(0,limit),truncated:true}
  return article
 }
 
@@ -29,32 +30,58 @@ export async function personalArticle(owner,source,url,guid){
  const [r]=await rows(pool,'SELECT payload FROM device_documents WHERE owner_id=? AND doc_key=?',owner,entryKey(hash(url),guid))
  if(!r)return null
  const raw=JSON.parse(r.payload)
- return raw.subscription===source&&raw.guid===guid?webArticle(raw):null
+ return raw.subscription===source&&raw.guid===guid?webArticle(raw,180000):null
 }
 
+// The private tail has its own cursor below the shared archive's undated timestamp.
+const privateCursor=-8640000000000002,offlineCursor=privateCursor-1
 export async function personalFeed(owner,url,options,load){
  const [source]=await rows(pool,live+' AND source_url=?',owner,url)
- if(!source||options.before)return load()
+ if(!source)return load()
+ const offline=options.before?.[0]===offlineCursor
+ const tail=offline||options.before?.[0]===privateCursor
+ let feed={url,title:source.title,description:'',siteUrl:null,items:[],fetchedAt:new Date().toISOString()}
+ let failure
+ if(!tail)try{feed=await load()}catch(e){
+  if(!['RSS_TIMEOUT','RSS_SOURCE_GONE','RSS_UPSTREAM_FAILED','RSS_UPSTREAM_BLOCKED','RSS_UNAVAILABLE','RSS_FETCH_FAILED','RSS_INVALID_FEED','RSS_SOURCE_UNAVAILABLE'].includes(e.code))throw e
+  failure=e
+  feed.stale=true
+ }
+ if(feed.nextCursor)return feed
  const prefix='entry:'+hash(url)+':'
- const local=await rows(pool,'SELECT payload FROM device_documents WHERE owner_id=? AND doc_key LIKE ? ORDER BY seq DESC LIMIT 50',owner,prefix+'%')
- if(!local.length)return load()
- let feed
- try{feed=await load()}catch(e){
-  if(!['RSS_TIMEOUT','RSS_UPSTREAM_FAILED','RSS_UPSTREAM_BLOCKED','RSS_UNAVAILABLE','RSS_FETCH_FAILED','RSS_INVALID_FEED','RSS_SOURCE_UNAVAILABLE'].includes(e.code))throw e
-  feed={url,title:source.title,description:'',siteUrl:null,items:[],fetchedAt:new Date().toISOString(),stale:true}
+ const args=[owner,prefix+'%',source.id]
+ let filter="owner_id=? AND doc_key LIKE ? AND CAST(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.subscription')) AS BINARY)=?"
+ if(tail){filter+=' AND seq<?';args.push(options.before[1])}
+ if(options.dates){
+  filter+=" AND CAST(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.publishedAt')) AS BINARY) BETWEEN ? AND ?"
+  args.push(...options.dates.map(t=>new Date(t).toISOString()))
  }
+ // Do not duplicate archive entries in the private tail. Private bodies are read on detail.
+ if(!failure&&!offline){
+  filter+=` AND NOT EXISTS (SELECT 1 FROM rss_articles a WHERE a.feed_id=? AND
+    (a.article_hash=UNHEX(SHA2(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.guid')),256))
+     OR a.url_hash=SHA2(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.url')),256)))`
+  args.push(digest('rss-feed:'+url))
+ }
+ const cursorType=failure||offline?offlineCursor:privateCursor
+ const limit=50-feed.items.length
+ const [local]=await pool.query('SELECT seq,payload FROM device_documents WHERE '+filter+' ORDER BY seq DESC LIMIT ?', [...args,Math.max(1,limit+1)])
+ if(failure&&!local.length)throw failure
+ if(!local.length)return feed
+ if(limit<=0)return {...feed,nextCursor:[cursorType,local[0].seq+1]}
  const items=[...feed.items]
- for(const row of local){
+ let supplemented=false
+ for(const row of local.slice(0,limit)){
   const a=JSON.parse(row.payload)
-  if(a.subscription!==source.id)continue
-  const guid=a.guid,article=webArticle(a)
-  if(options.dates&&!(Date.parse(a.publishedAt)>=options.dates[0]&&Date.parse(a.publishedAt)<=options.dates[1]))continue
+  const article=webArticle(a)
   if(options.summaries)delete article.content
-  const match=items.find(i=>i.id===guid||i.url===article.url)
-  if(!match)items.push({...article,id:guid})
-  else if(!match.content&&article.content)match.content=article.content
+  if(!items.some(i=>i.id===article.id||i.url===article.url)){
+   items.push(article)
+   if(a.fromDevice!==false)supplemented=true
+  }
  }
- return {...feed,items:items.sort((a,b)=>(b.publishedAt||'').localeCompare(a.publishedAt||''))}
+ return {...feed,supplemented,items:items.sort((a,b)=>(b.publishedAt||'').localeCompare(a.publishedAt||'')),
+  ...(local.length>limit?{nextCursor:[cursorType,local[limit-1].seq]}:{})}
 }
 
 async function catalog(c,owner){
@@ -136,7 +163,7 @@ async function apply(c,owner,state,key,v){
   const source=sources.get(id)
   if(!source||!aid||!text(v.title,1000)||!text(v.url,2000)||!/^https?:\/\//i.test(v.url)||v.content&&(!text(v.content.value,180000)||!['html','text'].includes(v.content.format)))return
   const guid=text(v.guid,1000)&&hash(v.guid)===aid?v.guid:aid
-  const value={id:aid,guid,subscription:source.id,title:v.title.slice(0,300),url:v.url,
+  const value={id:aid,guid,fromDevice:true,subscription:source.id,title:v.title.slice(0,300),url:v.url,
    publishedAt:Number.isFinite(Date.parse(v.publishedAt))?new Date(v.publishedAt).toISOString():null,
    summary:String(v.summary??'').slice(0,1200),content:v.content,imageUrl:v.imageUrl}
   marks.set(markKey(key),{id:source.id,guid,article:JSON.stringify(webArticle(value))})
@@ -297,6 +324,10 @@ export async function deviceSync(request,env){
      if(!['INVALID_INPUT','ERR_INVALID_URL'].includes(error.code))throw error
     }
     if(!next){blocked.push(key);continue}
+    if(key.startsWith('entry:')&&old){
+     const prior=JSON.parse(old.payload)
+     if(prior.subscription===next.subscription&&betterContent(prior.content,next.content))next.content=prior.content
+    }
     await write(key,next)
     results.push({key,rev:previous.get(key).seq,value:next,accepted:true})
    }
@@ -308,8 +339,10 @@ export async function deviceSync(request,env){
     const [page]=await c.query('SELECT seq,feed_id,article_id,summary_json,body_json FROM rss_articles WHERE feed_id IN (?) AND seq>? ORDER BY seq LIMIT 17',[[...feeds.keys()],nextArchive])
     for(const a of page.slice(0,16)){
      const [id,subscription]=feeds.get(a.feed_id),key=entryKey(id,a.article_id)
-     const [r]=await rows(c,'SELECT seq FROM device_documents WHERE owner_id=? AND doc_key=?',owner,key)
-     if(!r)await write(key,{...JSON.parse(a.summary_json),id:hash(a.article_id),guid:a.article_id,subscription,content:a.body_json?JSON.parse(a.body_json):undefined})
+     const [r]=await rows(c,'SELECT seq,payload FROM device_documents WHERE owner_id=? AND doc_key=?',owner,key)
+     const prior=r&&JSON.parse(r.payload),content=a.body_json?JSON.parse(a.body_json):undefined
+     if(!prior||prior.subscription!==subscription||betterContent(content,prior.content))
+      await write(key,{...JSON.parse(a.summary_json),id:hash(a.article_id),guid:a.article_id,subscription,content,fromDevice:false})
      nextArchive=a.seq
     }
     more=page.length>16

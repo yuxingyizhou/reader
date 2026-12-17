@@ -128,7 +128,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
       for(const state of states.items)articleStates.set(state.id,state);
       const previousItems=result?.feed.items??[];
       const seen=new Set(previousItems.map(article=>article.id));
-      result={feed:{...page,stale:result?.feed.stale||page.stale,items:[...previousItems,...page.items.filter(article=>!seen.has(article.id))]},marks:articleStates};
+      result={feed:{...page,supplemented:result?.feed.supplemented||page.supplemented,stale:result?.feed.stale||page.stale,items:[...previousItems,...page.items.filter(article=>!seen.has(article.id))]},marks:articleStates};
       fetched.current={...fetched.current,[id]:result};
       setFeeds(fetched.current);
       cursor=page.nextCursor;
@@ -279,6 +279,7 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
   const failure=feedFailures[source.id];
   return failure&&failure.url===source.sourceUrl?[{id:source.id,title:source.title,message:failure.message}]:[];
  });
+ const supplemented=filter==="starred"?0:loaded.filter(source=>feeds[source.id]?.feed.supplemented).length;
  const cachedSources=filter==='starred'?0:loaded.filter(source=>feeds[source.id]?.feed.stale).length;
  const hasFeedError=filter==='starred'?Boolean(starError):failures.length>0;
  const unread=(source:LibraryContentItem)=>{
@@ -322,7 +323,8 @@ export default function RssSubscriptions({onChanged,onManageArticles}:{onChanged
     {fetching&&<p role="status" className={styles.meta}>正在更新订阅…</p>}
     {cacheCleared&&!fetching&&filter!=='starred'&&active.length>0&&
      <p role="status" className={styles.meta}>刷新缓存已清除，点击刷新可检查新文章。</p>}
-    {cachedSources>0&&<p role="status" className={styles.meta}>{cachedSources===1?'有一个订阅源暂时无法更新，已显示缓存文章。':`${cachedSources} 个订阅源暂时无法更新，已显示缓存文章。`}</p>}
+    {supplemented>0&&<p role="status" className={styles.meta}>{supplemented} 个订阅源已由手机补全</p>}
+    {cachedSources>0&&<p role="status" className={styles.meta}>{cachedSources===1?'服务器未能刷新 1 个订阅源，已显示可用文章。':`服务器未能刷新 ${cachedSources} 个订阅源，已显示可用文章。`}</p>}
     {filter==='starred'&&starError&&<p className={styles.feedWarning} role="alert">{starError}</p>}
     {failures.length===1&&<p className={styles.feedWarning} role="alert"><strong>{failures[0].title}</strong> · {failures[0].message}</p>}
     {failures.length>1&&<details className={styles.feedWarning}>

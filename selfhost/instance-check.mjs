@@ -26,10 +26,11 @@ try{
     const req=request({hostname:'127.0.0.1',port,path:'/api/'+path,method:extra.method??(data?'POST':'GET'),
      headers:{host,origin,cookie,'content-type':'application/json',...(data?{'content-length':Buffer.byteLength(JSON.stringify(data))}:{}),...extra}},res=>{
      let raw=''
+     res.setEncoding('utf8')
      res.on('data',chunk=>raw+=chunk)
      res.on('end',()=>{
       try{
-       assert.equal(res.statusCode,expected,req.method+' '+path+' HTTP '+res.statusCode)
+       assert.equal(res.statusCode,expected,req.method+' '+path+' HTTP '+res.statusCode+(res.statusCode===expected?'':' '+raw.slice(0,120)))
        const cookies=res.headers['set-cookie']||[]
        if(path==='instance')assert.equal(cookies.length,0)
        if(path==='auth/sign-in/email'&&expected===200){
@@ -112,6 +113,43 @@ try{
   const sourceId=pushed.results[0].value.subscription
   const web=await call('library/rss/sources/'+sourceId+'?article='+guid)
   assert.equal(web.article.content.value,'from phone')
+  if(transport==='https'){
+   const entries=Array.from({length:55},(_,i)=>{
+    const guid='history-'+i
+    return {key:'entry:'+hash(url)+':'+hash(guid),rev:0,value:{guid,url:url+'/'+guid,title:guid,publishedAt:new Date().toISOString(),content:{format:'text',value:'正文'.repeat(25000)}}}
+   })
+   const sent=await library(entries.map(e=>({...e,value:{...e.value,content:undefined}})))
+   assert.equal(sent.results.length,55)
+   const [full]=(await library([{...entries[0],rev:sent.results[0].rev}])).results
+   const [short]=(await library([{...entries[0],rev:full.rev,value:{...entries[0].value,content:{format:'text',value:'摘要'}}}])).results
+   assert(short.value.content.value===entries[0].value.content.value)
+   const detail=await call('library/rss/sources/'+sourceId+'?article=history-0')
+   assert(detail.article.content.value===entries[0].value.content.value)
+   const page=await call('library/rss',{url,cacheOnly:true,summaries:true})
+   assert.equal(page.items.length,50)
+   assert(page.supplemented&&page.nextCursor)
+   const next=await call('library/rss',{url,before:page.nextCursor,summaries:true})
+   assert.equal(new Set([...page.items,...next.items].map(a=>a.id)).size,55+(next.items.some(a=>a.id===guid)||page.items.some(a=>a.id===guid)?1:0))
+   assert(!next.nextCursor)
+   // A second subscriber to the same URL must see only their own private history.
+   const peer='rss-peer@example.test'
+   await call('admin/users',{email:peer,password,name:'Peer'},201)
+   await call('auth/sign-out',{})
+   cookie=''
+   await call('auth/sign-in/email',{email:peer,password})
+   await call('library/content',{kind:'newsletter',title:'Peer',sourceUrl:url,description:null,status:'following',requestId:random()})
+   const peerSync=await library([])
+   assert(!peerSync.changes.some(change=>change.key.startsWith('entry:')))
+   const [mine]=(await library([{...article,value:{...article.value,publishedAt:new Date().toISOString(),content:{format:'text',value:'peer only'}}}])).results
+   assert(mine.accepted)
+   const own=await call('library/rss',{url,cacheOnly:true,summaries:true})
+   assert.deepEqual(own.items.map(a=>a.id),[guid])
+   await call('library/rss/sources/'+mine.value.subscription+'?article=history-0',null,404)
+   await call('auth/sign-out',{})
+   cookie=''
+   await call('auth/sign-in/email',{email,password})
+   assert.equal((await call('library/rss/sources/'+sourceId+'?article='+guid)).article.content.value,'from phone')
+  }
   const selection={ids:[sourceId]}
   const preview=await call('library/rss/delete/preview',{selection})
   await call('library/rss/delete',{selection,token:preview.token,keep:false,requestId:random()})

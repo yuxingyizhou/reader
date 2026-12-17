@@ -1,7 +1,7 @@
 import {clientId} from '../client-id';
 import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,PublicationScope,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
 import type {OrganizerSettings,OrganizerSettingsPatch,OrganizerProposal,OrganizerAcceptance,OrganizerPreviewInput,OrganizerFields,OrganizerField,OrganizerActivity,OrganizerBookSummary,OrganizerBatch,OrganizerPilotDecision,OrganizerPilotResult,OrganizerReceipt} from './book-organizer';
-import {RSS_CACHE_CLEAR_BATCH,type RssCacheClearResult} from './rss';
+import {RSS_BODY_LIMIT,RSS_CACHE_CLEAR_BATCH,type RssCacheClearResult} from './rss';
 import type {FeedArticle,RssArticleDetail,RssFeedCursor,RssFeedPage,RssMark,RssSettings,SavedRssArticle,RssFeishuSettings,RssFeishuPatch,RssImportPreview,RssImportResult,RssDeleteSelection,RssDeletePreview,RssDeleteResult} from './rss';
 export class LibraryApiError extends Error{
  constructor(code:string,public providerCode?:number|null,public providerStatus?:number){super(code);}
@@ -31,7 +31,7 @@ export const libraryApi={
  rssSettings:(signal?:AbortSignal)=>request<RssSettings>('rss/settings','GET',undefined,signal),
  saveRssSettings:(days:number|null)=>request<RssSettings>('rss/settings','PATCH',{days}),
  rssMarks:(sourceId:string,ids:string[],signal?:AbortSignal)=>request<{items:RssMark[]}>(`rss/sources/${encodeURIComponent(sourceId)}`,'POST',{ids},signal),
- rssMark:(sourceId:string,article:FeedArticle,patch:{read?:boolean;starred?:boolean;opened?:true})=>request<RssMark>(`rss/sources/${encodeURIComponent(sourceId)}`,'PATCH',{article,...patch}),
+ rssMark:(sourceId:string,article:FeedArticle,patch:{read?:boolean;starred?:boolean;opened?:true})=>request<RssMark>(`rss/sources/${encodeURIComponent(sourceId)}`,'PATCH',{article:article.content&&article.content.value.length>RSS_BODY_LIMIT?{...article,content:{...article.content,value:article.content.value.slice(0,RSS_BODY_LIMIT),truncated:true}}:article,...patch}),
  rssSaved:(mode:'starred'|'recent',page=1,signal?:AbortSignal,query='')=>request<{items:SavedRssArticle[];more:boolean}>(`rss/saved?mode=${mode}&page=${page}&q=${encodeURIComponent(query)}`,'GET',undefined,signal),
  rssArticle:(sourceId:string,id:string,signal?:AbortSignal)=>request<RssArticleDetail>(`rss/sources/${encodeURIComponent(sourceId)}?${new URLSearchParams({article:id})}`,'GET',undefined,signal),
  annualSnapshot:(year:number,signal?:AbortSignal)=>request<{report:WereadAnnualReport|null;snapshotRevision:number}>(`weread/annual?year=${year}`,'GET',undefined,signal),
