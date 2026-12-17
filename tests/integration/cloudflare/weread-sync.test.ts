@@ -2,6 +2,7 @@ import {afterAll,beforeAll,expect,it} from 'vitest';
 import {createHarness} from './harness';
 import {executeShelf} from '../../../src/server/cloudflare/shelf/shelf';
 import {executeBooks} from '../../../src/server/cloudflare/catalog/books';
+import {initialImportChoice} from '../../../src/lib/bookshelf/import-runner';
 import {normalizeCandidate} from '../../../src/lib/bookshelf/normalize';
 import * as weread from '../../../src/lib/weread/client';
 import * as sync from '../../../src/server/cloudflare/catalog/weread-sync';
@@ -131,4 +132,34 @@ it('previews a matching file without binding until confirmed and skips identical
  expect((await check(231)).rows[0].previousSeconds).toBe(230);
  expect((await check(230)).rows).toEqual([]);
  expect((await run('my_weread_sync_targets'))[0]).toMatchObject({entryId:id,status:'reading',externalSeconds:230});
+});
+
+it('links a unique existing book without importing progress or replacing local data',async()=>{
+ const file=normalizeCandidate({title:'保留书目',author:'作者',intro:'我的简介',isbn:'9780306406157'},'file',0);
+ const added=await run('import_shelf_batch',{p_request_id:'keep-file',p_rows:[{candidate:file,choice:{rowId:file.rowId,action:'new',status:'read',targetId:null}}]});
+ const id=added.items[0].id;
+ const snapshot=()=>h.db.prepare('SELECT * FROM shelf_entries WHERE id=?').bind(id).first();
+ const before=await snapshot();
+ const candidate=normalizeCandidate({title:'保留书目',author:'作者',externalId:'wx-link-only',intro:'不同简介',externalProgress:72,externalReadAt:'2026-01-01',sourcePrivate:true},'weread',1);
+ const match=async()=>(await run('preview_shelf_import',{p_rows:[candidate]}))[0];
+ const m=await match();
+ const choice=initialImportChoice(candidate,m,false);
+ expect(choice).toMatchObject({action:'link',targetId:id});
+ expect(initialImportChoice(candidate,{...m,candidates:[...m.candidates,...m.candidates]},false).action).toBe('skip');
+ const pending=await sync.createSyncPreview(h.db,actor,'secret','wrk-test',['wx-link-only'],12000,{
+  signal:new AbortController().signal,fetcher:async()=>Response.json({book:{progress:72,readingTime:321,updateTime:900}})
+ },[id]);
+ expect(pending.rows[0].linkOnConfirm).toBe(true);
+ const request={p_request_id:'link-only',p_rows:[{candidate,choice}]};
+ await expect(run('import_shelf_batch',request,{...actor,userId:'other'})).rejects.toThrow('FORBIDDEN');
+ const result=await run('import_shelf_batch',request);
+ expect(result).toMatchObject({added:0,updated:0});
+ expect(await run('import_shelf_batch',request)).toEqual(result);
+ expect(await snapshot()).toEqual(before);
+ expect(initialImportChoice(candidate,await match(),false).action).toBe('skip');
+ expect(await h.db.prepare("SELECT external_progress,source_private FROM shelf_sources WHERE entry_id=? AND provider='weread'").bind(id).first()).toEqual({external_progress:null,source_private:1});
+ expect(await run('my_weread_sync_targets')).toContainEqual({entryId:id,externalId:'wx-link-only',title:'保留书目',status:'read',lastReadAt:null,externalSeconds:0});
+ await sync.commitWereadSync(h.db,actor,'secret',pending.token,12001);
+ expect(await run('my_weread_sync_targets')).toContainEqual(expect.objectContaining({entryId:id,externalId:'wx-link-only',externalSeconds:321}));
+ expect((await snapshot())?.metadata).toEqual(before?.metadata);
 });

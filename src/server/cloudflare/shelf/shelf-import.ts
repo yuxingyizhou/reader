@@ -50,14 +50,14 @@ export async function executeShelfImport(db:D1Database,actor:Actor,input:ApiRequ
    const planned={id,metadata,identity:shelfIdentity(metadata),status:choice.status,source:c.provider,addedAt:now,externalReadAt:c.externalReadAt?Date.parse(c.externalReadAt):null};additions.push(planned);
    target={id,user_id:actor.userId,book_id:null,metadata:JSON.stringify(metadata),identity_key:planned.identity,status:choice.status,source:c.provider,hidden:0,added_at:now,external_read_at:planned.externalReadAt,seconds:0,amber:null,last_read:null,external_progress:c.externalProgress};entries.push(target);
   }else{
-   target=entries.find(e=>e.id===choice.targetId);if(!target)fail('FORBIDDEN',403);id=target.id;if(bound&&bound.entry_id!==id)fail('SOURCE_ALREADY_LINKED',409);
+   target=entries.find(e=>e.id===choice.targetId);if(!target)fail('FORBIDDEN',403);if(c.provider==='weread'&&choice.action==='link'&&target.hidden)fail('FORBIDDEN',403);id=target.id;if(bound&&bound.entry_id!==id)fail('SOURCE_ALREADY_LINKED',409);
    if(choice.action==='update'){
     checkLinkedMetadata(target,metadata);const planned={id,metadata,identity:shelfIdentity(metadata),status:target.status,source:target.source,addedAt:target.added_at,externalReadAt:c.externalReadAt?Date.parse(c.externalReadAt):target.external_read_at};updates.push(planned);
     target={...target,metadata:JSON.stringify(metadata),identity_key:planned.identity,external_read_at:planned.externalReadAt,external_progress:c.externalProgress};entries[entries.findIndex(e=>e.id===id)]=target;
    }else skipped++;
   }
   const incoming=(c as typeof c&{libraryDetails?:unknown}).libraryDetails;if(incoming!==undefined&&['new','update'].includes(choice.action)){const previous=detailMap.get(id)||detailsRow(null),next={...previous,...validateImportDetails(incoming),revision:previous.revision+1,updatedAt:now};detailMap.set(id,next);detailChanges.push({...next,id});}
-  const source={provider:c.provider,externalId:c.externalId,entryId:id,progress:c.externalProgress,private:c.sourcePrivate?1:0};(choice.action==='update'?updatedSources:newSources).push(source);
+  const source={provider:c.provider,externalId:c.externalId,entryId:id,progress:c.provider==='weread'&&choice.action==='link'?null:c.externalProgress,private:c.sourcePrivate?1:0};(choice.action==='update'?updatedSources:newSources).push(source);
   if(!bound)sources.push({provider:c.provider,external_id:c.externalId,entry_id:id});items.push(shelfItem(target));
  }
  const statements:Statement[]=[];
