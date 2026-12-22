@@ -102,14 +102,13 @@ export default function AboutContent({embedded=false}:{embedded?:boolean}){
               <div className={styles.feature}>
                 <Detail>留下一段记录</Detail>
                 <div>
-                  <p>单次实际阅读满 10 分钟，结束后会留下记录；休息时间不计入。未满 10 分钟的阅读不保存记录，也不累加时长。</p>
+                  <p>休息时间不计入阅读时长。</p>
                   <p>结束时可以写一句最多 50 字的私人笔记，也可以直接结束，以后再补。在个人资料或书籍详情里，可以查看、修改和删除私人笔记，也可以单独删除阅读记录。记录每页显示五条。</p>
                   <p>同一本书累计五小时，会形成一枚可以查看的琥珀，和这本书的笔记放在一起。同步微信读书后，琥珀取本站与微信读书累计时长的较大值，避免重复相加。删除本站记录会扣除对应时长，并重新计算琥珀进度。</p>
                 </div>
               </div>
 
               <dl className={styles.rules} aria-label="阅读记录规则">
-                <div><dt>10 分钟</dt><dd>单次实际阅读的记录门槛</dd></div>
                 <div><dt>50 字</dt><dd>私人“一句话”的上限，可留空</dd></div>
                 <div><dt>5 小时</dt><dd>同一本书形成琥珀的累计时长</dd></div>
               </dl>
@@ -144,7 +143,7 @@ export default function AboutContent({embedded=false}:{embedded?:boolean}){
                 <li><Detail>先让这里认得你</Detail><p>在个人资料里取一个名字，选一个喜欢的人物。已有账户可以用邮箱和密码登录。登录窗口有“注册账号”时，可以自行注册。没有这个入口时，请联系管理员创建账号。</p></li>
                 <li><Detail>选房间，也选一本书</Detail><p>从首页进入书房，选房间和本次要读的书。也可以在书架添加 EPUB，从书籍详情点“直接阅读”，不用先进入共读房间。</p></li>
                 <li><Detail>把书放到手边</Detail><p>阅读期间可以休息、继续，或在有空位时换座位。声音和低功耗模式按需要开启。想在这里读 EPUB，点“打开电子书”，选择本地文件或自己上传的版本。</p></li>
-                <li><Detail>读完，再把时间收好</Detail><p>点“结束阅读”。满 10 分钟后保存记录，一句话可写可不写。下次从书架或个人资料找回这本书和记录。</p></li>
+                <li><Detail>读完，再把时间收好</Detail><p>点“结束阅读”。下次从书架或个人资料找回这本书和记录。</p></li>
               </ol>
               <Link className={styles.inlineAction} href="/">回到书房，开始阅读 <ArrowUpRight size={15} aria-hidden="true" /></Link>
             </section>

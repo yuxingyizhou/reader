@@ -19,6 +19,16 @@ export async function sanitizeReaderHtml(source:string,base:string,resources:Rea
   for(const attr of [...element.attributes])if(/^on/i.test(attr.name)||['srcdoc','xlink:href','xml:base'].includes(attr.name))element.removeAttribute(attr.name);
   if(element.hasAttribute('style'))element.setAttribute('style',(await sanitizeReaderCss('x{'+element.getAttribute('style')+'}',base,resources)).replace(/^x\{|\}$/g,''));
   if(element.tagName==='STYLE')element.textContent=await sanitizeReaderCss(element.textContent||'',base,resources);
+  // Check original filenames before rewriting them to blob URLs.
+  if(element.tagName==='IMG'){
+   const link=element.closest('a'),file=element.getAttribute('src')?.split('/').pop()||'';
+   const marker=/^(?:注|注释|脚注|footnote|noteref|note|zhushi|zhu)(?:[-_ ]?\d+)?(?:\.\w+)?$/i;
+   if(link?.getAttribute('epub:type')?.split(/\s+/).includes('noteref')||link?.getAttribute('role')==='doc-noteref'||
+      marker.test(element.getAttribute('alt')?.trim()||'')||marker.test(file)||
+      (link&&/^(?:#|[^:]*#)(?:fn|note|footnote|zhu)[-_.\d]/i.test(link.getAttribute('href')||link.getAttribute('data-reader-target')||''))){
+    element.setAttribute('data-reader-note','');
+   }
+  }
   for(const attr of ['src','href'])if(element.hasAttribute(attr)&&element.tagName!=='LINK'){
    const value=element.getAttribute(attr)||'';
    if(element.tagName==='A'&&attr==='href'){

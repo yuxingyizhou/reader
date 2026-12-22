@@ -24,7 +24,7 @@ it('pages catalog by the current reader latest use, keeps unused order stable an
  await visit('recent-reader',readerId,'catalog-7',3000);
  await visit('older-reader',readerId,'catalog-8',2000);
  await visit('other-reader','someone-else','catalog-6',9000);
- // Picking a book counts as use even before the ten-minute credit threshold.
+ // Picking a book counts as use even before the credit threshold.
  await h.db.prepare('UPDATE reading_visits SET seconds=0 WHERE id=?').bind('recent-reader').run();
  const first=await rpc('catalog_books_page',{p_query:'Catalog',p_page:1});
  expect(first).toMatchObject({page:1,pages:2,total:9,pageSize:6});

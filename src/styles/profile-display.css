@@ -40,6 +40,6 @@
 .admin-delete-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:22px}
 .admin-danger{background:#965e4c;color:#fffaf2}
 .admin-danger:hover{background:#814d3d}
-.shelf-dialog a[href='/admin/users']{display:inline-flex;align-items:center;gap:10px;padding:12px 16px;margin:12px 0 8px;border:1px solid #dce1d1;border-radius:7px;background:#eef1e6;font-size:13px;color:#52664b}
+
 @media(max-width:700px){.admin-book-list{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:420px){.amber-collection .amber-grid{gap:8px}.amber-collection .amber-card{padding:7px 7px 13px}.amber-collection .amber-card h3{font-size:12px}.amber-collection .amber-card-hint{display:none}.avatar-picker>div{gap:6px}.book-picks{grid-template-columns:minmax(0,1fr)}}

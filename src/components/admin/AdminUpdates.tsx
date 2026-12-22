@@ -14,6 +14,38 @@ const labels:Record<string,string>={idle:'空闲',checking:'正在检查并下�
  installed:'切换成功',restored:'已恢复原版本',failed:'操作失败，请查看主机更新日志'};
 const stamp=(time:number)=>time?new Date(time*1000).toLocaleString():'尚未检查';
 
+type StorageReport={total:number;free:number;used:number;backups:number;complete:number;partial:number;extra:number;
+ images:null|{count:number;size:number;candidates:number;candidateSize:number}};
+function size(bytes:number){
+ const unit=bytes>=2**30?3:bytes>=2**20?2:bytes>=1024?1:0;
+ return (bytes/1024**unit).toFixed(unit?2:0)+' '+['B','KiB','MiB','GiB'][unit];
+}
+function StoragePreview({locked}:{locked:boolean}){
+ const [data,setData]=useState<StorageReport>(),[error,setError]=useState(false),[busy,setBusy]=useState(false);
+ async function scan(){
+  setBusy(true);setError(false);setData(undefined);
+  try{setData(await apiFetch<StorageReport>(path,{method:'POST',body:JSON.stringify({action:'storage'})}));}
+  catch{setError(true);}
+  finally{setBusy(false);}
+ }
+ return <section className={styles.card}>
+  <div className={styles.row}><h3>磁盘空间</h3>
+   <button className="button secondary" disabled={locked||busy} onClick={()=>void scan()}>{busy?'统计中…':'查看清理预览'}</button>
+  </div>
+  {error&&<p role="alert">无法读取空间。请确认主机更新器已升级且处于空闲状态。</p>}
+  {data&&<div role="status">
+   <p>部署分区已用 {size(data.used)} / {size(data.total)}，可用 {size(data.free)}</p>
+   <progress style={{width:'100%'}} aria-label="部署分区已用空间" value={data.used} max={data.total}/>
+   <p>备份共 {size(data.backups)} · 完整 {data.complete} 份，未完成 {data.partial} 份</p>
+   <p>最近 3 份完整备份之外另有 {size(data.extra)}。</p>
+   {data.images?<><p>Reader 镜像 {data.images.count} 个 · 逻辑大小 {size(data.images.size)}</p>
+    <p>可复核的旧镜像 {data.images.candidates} 个 · {size(data.images.candidateSize)}</p>
+    <small>仅列出未被容器、当前版本、回滚版本或待安装版本引用的无标签镜像。共享层会重复计入，实际可释放空间可能更小。</small></>:<p>暂时无法读取 Docker 镜像信息。</p>}
+   <p>仅预览，未删除任何内容。</p>
+  </div>}
+ </section>;
+}
+
 export default function AdminUpdates(){
  const [status,setStatus]=useState<Status>(),[draft,setDraft]=useState<Settings>();
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[epoch,refresh]=useState(0);
@@ -95,15 +127,16 @@ export default function AdminUpdates(){
     </div>
    </section>
    <div className={styles.stack}>
+    <StoragePreview locked={locked}/>
     <section className={styles.card}>
-     <h3><History size={18}/>历史版本</h3>
+     <h3><History size={18}/>历史版本 · 最多 3 个</h3>
      <p>{!status.previous.length&&'首次更新后可回滚。'}回滚会关闭自动安装。</p>
      {status.previous.map(item=><div className={styles.row} key={item.api+item.web}><code>{item.version}</code>
       <button className="button secondary" disabled={locked||changed||item.schema!==current.schema} onClick={()=>void send('rollback',item)}>回滚</button></div>)}
      {status.lastBackup&&<p>最近备份编号 {status.lastBackup}</p>}
     </section>
     <section className={styles.card}>
-     <h3><ListChecks size={18}/>更新记录</h3>
+     <h3><ListChecks size={18}/>更新记录 · 最多 20 条</h3>
      {!status.history.length&&<p>暂无更新记录</p>}
      {status.history.map((item,i)=><div key={i} className={styles.event}><strong>{labels[item.event]||item.event}</strong><p>{stamp(item.time)} · {item.version}</p></div>)}
     </section>

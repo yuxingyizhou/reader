@@ -77,7 +77,7 @@ it('keeps reports private between owners and available while provider access is 
 });
 it('aggregates only qualified visit segments across Shanghai midnight, independent of visible shelf rows',async()=>{
  const start=Date.parse('2024-12-31T15:59:50Z'),room=await h.db.prepare('SELECT id FROM rooms LIMIT 1').first('id');
- for(const [id,seconds] of [['qualified',600],['short',599]] as const){
+ for(const [id,seconds] of [['qualified',60],['short',59]] as const){
   await h.db.prepare("INSERT INTO reading_visits(id,user_id,room_id,client_id,epoch,seat_no,state,started_at,ended_at,last_tick,last_activity,lease_until,seconds) VALUES(?,?,?,'client','epoch',1,'reading',?,?,?, ?,?,?)").bind(id,owner,room,start,start+20000,start,start,start,seconds).run();
   await h.db.prepare('INSERT INTO reading_segments(id,visit_id,user_id,started_at,ended_at,seconds) VALUES(?,?,?,?,?,20)').bind(id,id,owner,start,start+20000).run();
  }

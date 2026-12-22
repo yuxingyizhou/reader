@@ -125,6 +125,62 @@ def initial(pair, channel):
                 pending=None, failed=None, lastDay='', lastBackup=None)
 
 
+def image_preview(state):
+    # Inventory only. Docker shares layers, so logical sizes are not reclaimable bytes.
+    pinned = set()
+    for pair in [state['current'], *state['previous'], state.get('latest'), state.get('pending')]:
+        if pair:
+            pinned.update(pair[k] for k in SERVICES)
+    containers = run('docker', 'ps', '-aq', timeout=3).split()
+    used = set(run('docker', 'container', 'inspect', '--format', '{{.Image}}',
+                   *containers, timeout=4).split()) if containers else set()
+    ids = run('docker', 'image', 'ls', '-aq', '--no-trunc', '--filter',
+              'reference=' + PREFIX + '-*', timeout=3).split()
+    if not ids:
+        return dict(count=0, size=0, candidates=0, candidateSize=0)
+    lines = run('docker', 'image', 'inspect', '--format',
+                '{{.Id}} {{.Size}} {{json .RepoDigests}} {{json .RepoTags}}',
+                *sorted(set(ids)), timeout=5)
+    sizes, candidates = [], []
+    repos = {PREFIX + '-' + k for k in SERVICES}
+    for line in lines.splitlines():
+        ident, size, raw = line.split(' ', 2)
+        digests, offset = json.JSONDecoder().raw_decode(raw)
+        tags = json.loads(raw[offset:]) or []
+        refs = set(digests or []) | set(tags)
+        if not any(ref.split('@')[0].split(':')[0] in repos for ref in refs):
+            continue
+        sizes.append(int(size))
+        if (ident not in used and not tags and digests and not pinned.intersection(refs)
+                and all(ref.split('@')[0] in repos for ref in digests)):
+            candidates.append(int(size))
+    return dict(count=len(sizes), size=sum(sizes), candidates=len(candidates),
+                candidateSize=sum(candidates))
+
+
+def storage_preview(state):
+    disk = shutil.disk_usage('.')
+    folders = sorted((p for p in Path('backups').glob('*')
+                      if p.name.isdigit() and not p.is_symlink() and p.is_dir()), reverse=True)
+    total = extra = complete = partial = 0
+    for folder in folders:
+        size = sum(p.stat().st_size for p in folder.iterdir()
+                   if not p.is_symlink() and p.is_file())
+        total += size
+        if (folder / 'complete').is_file():
+            complete += 1
+            if complete > 3:
+                extra += size
+        else:
+            partial += 1
+    try:
+        images = image_preview(state)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        images = None
+    return dict(total=disk.total, free=disk.free, used=disk.used, backups=total,
+                complete=complete, partial=partial, extra=extra, images=images)
+
+
 class Manager:
     def __init__(self):
         self.state = json.loads(STATE.read_text())
@@ -206,6 +262,8 @@ class Manager:
                 return s
             if self.busy or s['stage'] != 'idle':
                 raise ValueError()
+            if action == 'storage':
+                return storage_preview(s)
             if action == 'settings':
                 channel, auto, hour = data['channel'], data['auto'], data['hour']
                 if channel not in CHANNELS or type(auto) != bool or type(hour) != int or not 0 <= hour <= 23:

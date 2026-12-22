@@ -1,3 +1,4 @@
+import {initIsbn,adminIsbn,isbnEnv} from './isbn.mjs'
 import {deviceEpub} from './device-epub.mjs'
 import {deviceSync,personalArticle,personalFeed} from './device-sync.mjs'
 import {localProgress} from './local-progress.mjs'
@@ -18,11 +19,13 @@ import {installLabNetwork} from './lab.mjs'
 import {transport,instanceId} from './instance.mjs'
 import {ready} from '../src/server/cloudflare/health.ts'
 import {json,errorResponse} from '../src/server/cloudflare/errors.ts'
-import {DB,migrate,pool} from './db.mjs'
+import {creditPriorVisits} from './reading-migration.mjs'
+import {DB,migrate,pool,transaction} from './db.mjs'
 import {files,FixedLengthStream} from './files.mjs'
 
 globalThis.FixedLengthStream=FixedLengthStream
 await migrate()
+await transaction(creditPriorVisits)
 const {APP_ORIGIN,AUTH_SECRET}=process.env
 const protocol=transport(APP_ORIGIN,process.env.READER_WEB_BIND,process.env.READER_ALLOW_PUBLIC_HTTP==='1')
 const insecureHttp=protocol==='lan-http'||protocol==='public-http'
@@ -44,7 +47,7 @@ const storage={sql:{exec(sql,...args){const rows=rates.prepare(sql).all(...args)
 const singleton=instance=>({get:()=>instance,idFromName:n=>n})
 env.AUTH_RUNTIME=singleton(new AuthRuntime({storage},env))
 const accounts=process.env.READER_LAB_FIXTURES==='1'?null:accountRoutes(env,storage)
-if(accounts){await initAccounts();await initMusic()}
+if(accounts){await initAccounts();await initMusic();await initIsbn()}
 const instance=accounts?await instanceId(pool):null
 async function discover(request){
  if(request.method!=='GET')return json({error:{code:'METHOD_NOT_ALLOWED'}},405)
@@ -90,8 +93,9 @@ const server=createServer(async(req,res)=>{
    accounts&&url.pathname==='/api/local/library'?await deviceSync(request,env):
    accounts&&url.pathname==='/api/local/progress'?await localProgress(request,env):
    accounts&&url.pathname==='/api/admin/updates'?await adminUpdates(request,env):
+   accounts&&url.pathname==='/api/admin/isbn'?await adminIsbn(request,env):
    accounts&&url.pathname==='/api/admin/music'?await adminMusic(request,env):
-   await accounts?.(request)??await worker.fetch(request,accounts&&url.pathname.startsWith('/api/music/netease/')?await musicEnv(env):env)
+   await accounts?.(request)??await worker.fetch(request,accounts&&url.pathname.startsWith('/api/music/netease/')?await musicEnv(env):accounts&&url.pathname==='/api/bookshelf/isbn'?await isbnEnv(env):env)
   res.statusCode=response.status
   for(const [key,v] of response.headers)if(key!=='set-cookie')res.setHeader(key,v)
   if(response.status===206&&response.headers.get('content-type')==='application/pdf'&&url.pathname.endsWith('/media/pdf')){

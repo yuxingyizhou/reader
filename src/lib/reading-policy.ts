@@ -1,1 +1,1 @@
-export const MIN_READING_SECONDS=600;
+export const MIN_READING_SECONDS=60;

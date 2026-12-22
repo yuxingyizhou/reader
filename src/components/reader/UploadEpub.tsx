@@ -1,4 +1,5 @@
 'use client';
+import {Upload} from 'lucide-react';
 import {useEffect,useRef,useState} from 'react';
 import {shelfApi} from '@/lib/bookshelf/api';
 import type {ShelfItem} from '@/lib/bookshelf/types';
@@ -8,7 +9,7 @@ import {inspectEpub,uploadEpub,sharedError} from '@/lib/reader/shared-api';
 import type {EpubMetadata} from '@/lib/reader/epub-metadata';
 import type {Book} from '@/lib/types';
 
-export default function UploadEpub({book,entry,onUploaded}:{book?:Book;entry?:ShelfItem;onUploaded:()=>void}){
+export default function UploadEpub({compact=false,book,entry,onUploaded}:{compact?:boolean;book?:Book;entry?:ShelfItem;onUploaded:()=>void}){
  const [file,setFile]=useState<File|null>(null),[title,setTitle]=useState(''),[author,setAuthor]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[progress,setProgress]=useState(0),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [metadata,setMetadata]=useState<EpubMetadata|null>(null),[coverUrl,setCoverUrl]=useState('');
  const controller=useRef<AbortController|null>(null),generation=useRef(0),prepared=useRef<{book:Book;entryId?:string}|null>(null);
@@ -48,7 +49,11 @@ export default function UploadEpub({book,entry,onUploaded}:{book?:Book;entry?:Sh
  }
  function cancel(){generation.current++;controller.current?.abort();setBusy(false);setProgress(0);setNotice('已取消这次上传。');}
  const isbnConflict=entry?.isbn&&metadata?.isbn&&canonicalIsbn(entry.isbn)!==canonicalIsbn(metadata.isbn);
- return <section className="shared-upload-form" aria-label="添加私人 EPUB"><h3>添加 EPUB</h3><p className="small-copy">文件只供你自己阅读。管理员可以管理和删除文件，不能读取正文。</p><label className="button secondary reader-file-button">选择 EPUB<input type="file" aria-label="上传 EPUB 文件" accept=".epub,application/epub+zip" disabled={busy} onChange={e=>void select(e.currentTarget)}/></label><small className="shared-file-limit">单份最多 30 MiB · 支持可调整字号的 EPUB</small>
+ return <section className="shared-upload-form" aria-label="添加私人 EPUB"><h3>添加 EPUB</h3>{compact?<div className="version-upload">
+   <span>仅本人可读，管理员可管理和删除文件。</span>
+   <label className="button secondary reader-file-button" title="单份最多 30 MiB · 支持可调整字号的 EPUB"><Upload size={18}/>选择 EPUB<input type="file" aria-label="上传 EPUB 文件" accept=".epub,application/epub+zip" disabled={busy} onChange={e=>void select(e.currentTarget)}/></label>
+  </div>:<><p className="small-copy">文件只供你自己阅读。管理员可以管理和删除文件，不能读取正文。</p><label className="button secondary reader-file-button">选择 EPUB<input type="file" aria-label="上传 EPUB 文件" accept=".epub,application/epub+zip" disabled={busy} onChange={e=>void select(e.currentTarget)}/></label><small className="shared-file-limit">单份最多 30 MiB · 支持可调整字号的 EPUB</small>
+</>}
   {file&&<form onSubmit={upload}><p className="shared-file-name">{file.name}</p>{coverUrl&&<img className="epub-cover-preview" src={coverUrl} alt="EPUB 封面预览" width={82} height={116}/>}<div className="shared-metadata"><label className="field">确认书名<input required aria-label="确认书名" maxLength={120} disabled={busy||Boolean(book||entry)} value={title} onChange={e=>{prepared.current=null;setTitle(e.target.value);}}/></label><label className="field">确认作者<input required aria-label="确认作者" maxLength={100} disabled={busy||Boolean(book||entry)} value={author} onChange={e=>{prepared.current=null;setAuthor(e.target.value);}}/></label></div>{metadata?.isbn&&<p className="small-copy">文件 ISBN {metadata.isbn}{isbnConflict&&` · 书架 ISBN ${entry?.isbn}。上传后保留书架资料。`}</p>}{metadata?.intro&&<details className="epub-intro-preview"><summary>文件内简介</summary><p>{metadata.intro}</p></details>}<label className="shared-confirm"><input type="checkbox" aria-label="确认保存" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>确认资料并保存到我的私人书架</label><div className="shared-upload-actions"><button className="button primary" disabled={busy||!confirmed||!title.trim()||!author.trim()}>{busy?(progress>=99?'正在校验文件…':`正在上传 ${progress}%`):'确认上传'}</button>{busy&&<button type="button" className="text-button" onClick={cancel}>取消上传</button>}</div>{busy&&<progress aria-label="上传进度" value={progress} max={100}/>}</form>}
   {busy&&!file&&<p role="status">正在检查文件…<button className="text-button" onClick={cancel}>取消</button></p>}{notice&&<p role="status" className="small-copy">{notice}</p>}{error&&<p role="alert" className="reader-error">{error}</p>}
  </section>;

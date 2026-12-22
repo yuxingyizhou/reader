@@ -22,7 +22,7 @@ export function creditStatements(v:VisitRow,seq:number,start:number,end:number,n
  const result=[statement('INSERT INTO reading_segments(id,visit_id,user_id,book_id,started_at,ended_at,seconds) VALUES(?,?,?,?,?,?,?)',`${v.id}:${v.epoch}:${seq}`,v.id,v.user_id,v.book_id,start,end,seconds)];
  if(v.seconds+seconds<MIN_READING_SECONDS)return result;
  const crossing=v.seconds<MIN_READING_SECONDS;
- if(crossing){const pieces=dailyPieces('visit_id=?');result.push(statement(`INSERT INTO daily_totals(user_id,day,seconds) WITH pieces AS (${pieces}) SELECT ?,day,SUM(seconds) FROM pieces WHERE true GROUP BY day ON CONFLICT(user_id,day) DO UPDATE SET seconds=seconds+excluded.seconds`,v.id,v.id,v.user_id));}
+ if(crossing){const pieces=dailyPieces('visit_id=?');result.push(statement(`INSERT INTO daily_totals(user_id,day,seconds) WITH pieces AS (${pieces}) SELECT ?,day,SUM(seconds) FROM pieces WHERE true GROUP BY day ON CONFLICT(user_id,day) DO UPDATE SET seconds=daily_totals.seconds+excluded.seconds`,v.id,v.id,v.user_id));}
  else for(const piece of splitShanghai(start,end))result.push(statement('INSERT INTO daily_totals(user_id,day,seconds) VALUES(?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET seconds=seconds+excluded.seconds',v.user_id,piece.day,piece.seconds));
  if(v.book_id){
   result.push(statement('INSERT INTO book_totals(user_id,book_id,seconds) VALUES(?,?,?) ON CONFLICT(user_id,book_id) DO UPDATE SET seconds=seconds+excluded.seconds',v.user_id,v.book_id,crossing?v.seconds+seconds:seconds));

@@ -1,8 +1,23 @@
 'use client';
+import {Eye,EyeOff,Users,Mail,LogOut,ArrowUpRight} from 'lucide-react';
+import {useId} from 'react';
 import Link from 'next/link';
 import {useEffect,useState} from 'react';
 import {apiFetch,getConfig,getSession,subscribeIdentity,signIn,signOut,changePassword,changeAdminEmail,type SessionView} from '@/lib/auth-client';
 import Dialog from '../shared/Dialog';
+
+function PasswordField({value,onChange,fresh=false}:{value:string;onChange:(value:string)=>void;fresh?:boolean}){
+ const [visible,toggle]=useState(false),id=useId();
+ const title=fresh?'新密码':'当前密码',Icon=visible?EyeOff:Eye;
+ return <div className="field"><label htmlFor={id}>{title}</label>
+  <div className="profile-secret">
+   <input id={id} type={visible?'text':'password'} required minLength={fresh?12:1} maxLength={128}
+    placeholder={fresh?'至少 12 位':'请输入当前密码'} autoComplete={fresh?'new-password':'current-password'}
+    value={value} onChange={e=>onChange(e.target.value)}/>
+   <button type="button" aria-label={(visible?'隐藏':'显示')+title} onClick={()=>toggle(!visible)}><Icon size={18}/></button>
+  </div>
+ </div>;
+}
 
 export default function AccountDialog({onClose,onChanged,readingActive=false,onNavigate}:{onClose:()=>void;onChanged?:()=>void;readingActive?:boolean;onNavigate?:(path:string)=>void}){
  const [session,setSession]=useState<SessionView>(null),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[nextPassword,setNextPassword]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -40,21 +55,25 @@ export default function AccountDialog({onClose,onChanged,readingActive=false,onN
  const emailField=<label className="field">{editEmail?'新邮箱':'邮箱'}<input type="email" required maxLength={254} autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)}/></label>;
  const current=<label className="field">{formal?'当前密码':setup?'初始密码':'密码'}<input type="password" required minLength={register?12:1} maxLength={128} autoComplete={register?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)}/></label>;
  const next=<label className="field">新密码<input type="password" required minLength={12} maxLength={128} autoComplete="new-password" placeholder="至少 12 位" value={nextPassword} onChange={e=>setNextPassword(e.target.value)}/></label>;
- return <Dialog label="阅读账户" onClose={onClose}>
+ return <Dialog className={formal?'profile-dialog':''} label="阅读账户" onClose={onClose}>
   <h2>{formal?'我的账户':setup?'初始化管理员':register?'注册阅读账户':'登录阅读账户'}</h2>
-  {formal?<><p>{session.user.email}</p>
-   {session.user.role==='admin'&&<>
-    <p><Link href="/admin/users" onClick={e=>{if(onNavigate){e.preventDefault();onNavigate('/admin/users');}}}>管理用户账户 →</Link></p>
-    {config?.selfHosted&&<button type="button" className="button secondary" disabled={disabled} onClick={()=>{setEditEmail(!editEmail);setEmail('');setPassword('');setNextPassword('');setError('');setNotice('');}}>{editEmail?'返回修改密码':'修改邮箱'}</button>}
-   </>}
+  {formal?<><p className="profile-email">{session.user.email}</p>
+   {session.user.role==='admin'&&<div className="profile-links">
+    <Link href="/admin/users" onClick={e=>{if(onNavigate){e.preventDefault();onNavigate('/admin/users');}}}><Users size={17}/>管理用户账户<ArrowUpRight size={15}/></Link>
+    {config?.selfHosted&&<button type="button" disabled={disabled} onClick={()=>{setEditEmail(!editEmail);setEmail('');setPassword('');setNextPassword('');setError('');setNotice('');}}><Mail size={17}/>{editEmail?'返回修改密码':'修改邮箱'}</button>}
+   </div>}
    <form onSubmit={e=>{e.preventDefault();void run(async()=>{
     if(editEmail){await changeAdminEmail(email,password);setNotice('邮箱已修改，其他设备需重新登录。');}
     else{await changePassword(password,nextPassword);setNotice('密码已修改，其他设备需重新登录。');}
    });}}>
-    {editEmail&&emailField}{current}{!editEmail&&next}
-    <button className="button" disabled={disabled}>{editEmail?'保存邮箱':'修改密码'}</button>
+    <div className="profile-fields">{editEmail&&emailField}
+     <PasswordField key={editEmail?'email':'current'} value={password} onChange={setPassword}/>
+     {!editEmail&&<PasswordField fresh value={nextPassword} onChange={setNextPassword}/>}</div>
+    <div className="profile-actions">
+     <button type="button" className="profile-exit" disabled={disabled} onClick={()=>void run(signOut)}><LogOut size={18}/>退出登录</button>
+     <button type="submit" className="button primary" disabled={disabled}>{editEmail?'保存邮箱':'保存密码'}</button>
+    </div>
    </form>
-   <button className="button" disabled={disabled} onClick={()=>void run(signOut)}>退出登录</button>
   </>:<>
    <form onSubmit={e=>{e.preventDefault();void run(login);}}>
     {emailField}{current}{setup&&next}
