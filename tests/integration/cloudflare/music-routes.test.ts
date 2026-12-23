@@ -11,6 +11,11 @@ beforeAll(async()=>{h=await createHarness({musicEnabled:true,outbound:async requ
  if(p==='/login/status'){loginStarted?.();if(holdLogin)await holdLogin;return Response.json({data:{profile:{userId:999999,nickname:'PRIVATE_NAME',email:'PRIVATE_EMAIL'}}});}
  if(p==='/user/playlist'){expect(data.get('cookie')).toBe('PRIVATE_COOKIE');expect(data.get('uid')).toBe('999999');return Response.json({code:200,playlist:[{id:1,name:'Playlist',creator:{nickname:'PRIVATE_NAME'},trackCount:3}]});}
  if(p==='/song/url/v1')return Response.json({code:200,data:[{id:wrongSong?'999':data.get('id'),url:'https://m701.music.126.net/'+data.get('id')+'.mp3'}]});
+ if(p==='/lyric'){
+  expect(data.get('id')).toBe('12');
+  expect(data.has('cookie')).toBe(false);
+  return Response.json({code:200,lrc:{lyric:'[00:01.00]sample'},tlyric:{lyric:'[00:01]translation'}});
+ }
  if(p==='/cloudsearch')return failSearch?new Response('private error',{status:404}):Response.json({code:200,result:{songs:[{id:12,name:'Piano',ar:[{name:'Artist'}],al:{name:'Album'},dt:120000,cookie:'PRIVATE_COOKIE'}],songCount:1}});
  return Response.json({code:200,data:[]});
  }});
@@ -20,6 +25,12 @@ beforeAll(async()=>{h=await createHarness({musicEnabled:true,outbound:async requ
 });afterAll(()=>h?.dispose());
 it('requires a real account and rejects forged origin and credential fields',async()=>{expect((await call('qr',{},'')).status).toBe(401);expect((await call('qr',{},other)).status).toBe(403);expect((await call('qr',{},cookie,'https://evil.test')).status).toBe(403);expect((await call('search',{q:'piano',cookie:'FAKE'})).status).toBe(400);});
 it('connects using private credentials without returning them',async()=>{const created=await call('qr',{});expect(created.status,await created.clone().text()).toBe(200);const q=await created.json() as any;expect(JSON.stringify(q)).not.toContain('PRIVATE_KEY');expect((await call('qr/check',{id:q.id},other)).status).toBe(403);const checked=await call('qr/check',{id:q.id});expect(checked.status,await checked.clone().text()).toBe(200);expect(await checked.json()).toEqual({state:'connected'});expect(checked.headers.get('set-cookie')).toBeNull();expect(await (await call('connection')).json()).toEqual({enabled:true,connected:true,requiresLogin:false});const lists=await call('playlists',{});expect(await lists.text()).not.toContain('PRIVATE_');});
+it('serves only timed original lyrics to signed-in connected readers',async()=>{
+ expect((await call('lyrics',{id:'12'},'')).status).toBe(401);
+ expect((await call('lyrics',{id:'12'},other)).status).toBe(403);
+ expect((await call('lyrics',{id:'invalid'})).status).toBe(400);
+ expect(await (await call('lyrics',{id:'12'})).json()).toEqual({lines:[{ms:1000,text:'sample'}]});
+});
 it('reserves QR order before the upstream responds and disconnect cancels an in-flight creation',async()=>{
  let release!:()=>void,started!:()=>void;holdQr=new Promise(r=>release=r);const ready=new Promise<void>(r=>started=r);qrStarted=started;const old=call('qr',{});await ready;
  const current=await (await call('qr',{})).json() as any;expect((await call('qr/check',{id:current.id})).status).toBe(200);release();expect((await old).status).toBe(410);

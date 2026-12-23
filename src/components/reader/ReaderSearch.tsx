@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {EpubEngine} from '@/lib/reader/epub-engine';
 import type {ReaderSearchResult} from '@/lib/reader/types';
 export default function ReaderSearch({engine,onGo}:{engine:EpubEngine;onGo:(cfi:string)=>void}){
- const [query,setQuery]=useState(''),[results,setResults]=useState<ReaderSearchResult[]>([]),[searching,setSearching]=useState(false),[status,setStatus]=useState('输入关键词，在这本书中查找。');
+ const [query,setQuery]=useState(''),[results,setResults]=useState<ReaderSearchResult[]>([]),[searching,setSearching]=useState(false),[status,setStatus]=useState('');
  const pending=useRef<AbortController|null>(null);
  useEffect(()=>()=>{pending.current?.abort();},[engine]);
  const cancel=()=>{pending.current?.abort();setSearching(false);setStatus('已取消搜索。');};

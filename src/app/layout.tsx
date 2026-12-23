@@ -22,6 +22,7 @@ import '../styles/ui-cleanup.css';
 import '../styles/room-entry.css';
 import '../styles/ui-usability.css';
 import '../styles/reader-mobile.css';
+import '../styles/music-dock.css';
 import MusicProvider from '@/components/music/MusicProvider';
 import SeriesPlayer from '@/components/series/SeriesPlayer';
 export const metadata:Metadata={title:'朝生暮死 · 安静共读书房',description:'把一本书放在手边，与另一个人安静地读一会儿。没有聊天，没有排行，只有阅读的时间。'};

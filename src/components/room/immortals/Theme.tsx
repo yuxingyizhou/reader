@@ -18,11 +18,11 @@ export function useRoomTheme(){
  }
  return {enabled,choose};
 }
-export function ThemePicker({capacity,active,choose}:{capacity:number;active:boolean;choose:(n:number,v:boolean)=>void}){
+export function ThemePicker({capacity,active,choose,compact=false}:{compact?:boolean;capacity:number;active:boolean;choose:(n:number,v:boolean)=>void}){
  const title=names[capacity as keyof typeof names];
  if(!title)return null;
- return <div className={styles.picker} role="group" aria-label="书房布景">
-  <span>书房布景</span>
+ return <div className={compact?styles.compact:styles.picker} role="group" aria-label="书房布景">
+  {!compact&&<span>书房布景</span>}
   <div>
    <button type="button" aria-pressed={!active} onClick={()=>choose(capacity,false)}>日光书房</button>
    <button type="button" aria-pressed={!!active} onClick={()=>choose(capacity,true)}>{title}</button>

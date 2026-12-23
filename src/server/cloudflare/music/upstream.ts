@@ -2,6 +2,7 @@ import type {Env} from '../env';
 import {DomainError,fail} from '../errors';
 import type {MusicTrack,MusicPlaylist,Playback} from '../../../lib/music/types';
 const actions={
+ lyrics:{path:'/lyric',keys:['id']},
  qrKey:{path:'/login/qr/key',keys:[]},qrCreate:{path:'/login/qr/create',keys:['key']},qrCheck:{path:'/login/qr/check',keys:['key']},
  login:{path:'/login/status',keys:[]},playlists:{path:'/user/playlist',keys:['uid','offset']},tracks:{path:'/playlist/track/all',keys:['id','offset']},
  search:{path:'/cloudsearch',keys:['keywords','offset']},details:{path:'/song/detail',keys:['ids']},playback:{path:'/song/url/v1',keys:['id']}

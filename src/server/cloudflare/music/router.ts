@@ -1,3 +1,4 @@
+import {lyricLines} from '../../../lib/music/lyrics';
 import type {Env} from '../env';
 import {authRuntime} from '../auth/auth';
 import {assertOrigin,body} from '../security';
@@ -5,7 +6,7 @@ import {fail,json} from '../errors';
 import {netease,object,musicId,toTrack,toPlaylist,toPlayback} from './upstream';
 import {beginChallenge,createChallenge,claimPoll,openMusic,saveConnection,disconnectMusic,readConnection} from './vault';
 import {musicConfiguration} from './configuration';
-const inputs:Record<string,string[]>={qr:[],'qr/check':['id'],disconnect:[],search:['q','page'],playlists:['page'],tracks:['id','page'],details:['ids'],playback:['id']};
+const inputs:Record<string,string[]>={qr:[],'qr/check':['id'],disconnect:[],search:['q','page'],playlists:['page'],tracks:['id','page'],details:['ids'],lyrics:['id'],playback:['id']};
 function page(value:unknown){if(value===undefined)return 1;if(!Number.isInteger(value)||Number(value)<1||Number(value)>200)fail('INVALID_INPUT');return Number(value);}
 function id(value:unknown){const n=musicId(value);if(!n)fail('INVALID_INPUT');return n;}
 function successful(value:unknown){const r=object(value);if(r.code&&r.code!==200)fail(r.code===301?'MUSIC_RECONNECT_REQUIRED':'MUSIC_UPSTREAM_UNAVAILABLE',r.code===301?409:502);return r;}
@@ -51,6 +52,11 @@ export async function routeMusic(request:Request,env:Env):Promise<Response>{
  if(action==='playlists'){
   const n=page(input.page),r=successful(await netease(env,'playlists',{uid:connection.uid,offset:(n-1)*20},connection.cookie));
   const source=Array.isArray(r.playlist)?r.playlist:[];return json({items:source.slice(0,20).map(toPlaylist).filter(Boolean),page:n,hasMore:!!r.more||source.length>20});
+ }
+ if(action==='lyrics'){
+  const song=successful(await netease(env,'lyrics',{id:id(input.id)}));
+  const lines=song.nolyric||song.uncollected?[]:lyricLines(object(song.lrc).lyric);
+  return json({lines});
  }
  if(action==='playback'){
   const requested=id(input.id),r=successful(await netease(env,'playback',{id:requested},connection.cookie)),rows=Array.isArray(r.data)?r.data:[],song=rows.find(row=>musicId(object(row).id)===requested);

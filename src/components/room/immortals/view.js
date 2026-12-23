@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
+import {seatedReader} from './seatedReader'
 import {build} from './world'
 
 function landscape(n){
@@ -32,47 +33,51 @@ function sky(){
  t.mapping=T.EquirectangularReflectionMapping;t.needsUpdate=true;return t
 }
 // Local origin is the centre of the chair cushion. Positive Z faces the book.
-function seatedReader(){
- const root=new T.Group(),head=new T.Group()
- const shape=new T.SphereGeometry(1,20,14)
- const fur=new T.MeshStandardMaterial(),robe=new T.MeshStandardMaterial({color:0x407972})
- const cream=new T.MeshStandardMaterial({color:0xffedcd}),ink=new T.MeshStandardMaterial({color:0x392520})
- function part(parent,mat,x,y,z,w,h,d){
-  const mesh=new T.Mesh(shape,mat)
-  mesh.scale.set(w,h,d);mesh.position.set(x,y,z);mesh.castShadow=true;parent.add(mesh)
-  return mesh
- }
- part(root,robe,0,.16,.05,.218,.25,.19)
- part(root,cream,0,.29,.11,.224,.054,.18)
- root.add(head);head.position.set(0,.565,.14);head.rotation.x=.31
- part(head,fur,0,0,0,.28,.246,.25)
- part(head,cream,0,-.069,.204,.139,.092,.075)
- part(head,ink,0,-.036,.274,.037,.025,.021)
- const ears=[],patches=[]
- for(const q of [-1,1]){
-  ears.push(part(head,fur,q*.18,.18,0,.084,.091,.061))
-  patches.push(part(head,ink,q*.104,.015,.217,.068,.078,.019))
-  part(head,ink,q*.104,.012,.234,.024,.031,.02)
-  part(head,cream,q*.104-.006,.023,.252,.008,.009,.006)
-  part(root,robe,q*.188,.255,.286,.081,.086,.245).rotation.x=-.24
-  part(root,fur,q*.178,.307,.537,.068,.049,.08)
-  part(root,robe,q*.108,.032,.187,.097,.083,.2)
-  part(root,fur,q*.108,-.09,.341,.073,.158,.074)
- }
- return {root,update(avatar){
-  root.visible=!!avatar
-  fur.color.set(({fox:0xcc692e,rabbit:0xffeddc,bear:0x956041,panda:0xfff4de,sheep:0xeee1c4,dog:0xc18a56})[avatar]??0xcc692e)
-  ears.forEach((ear,i)=>{
-   const long=avatar==='rabbit',drop=avatar==='dog'
-   ear.material=avatar==='panda'||drop?ink:fur
-   ear.position.set((i?1:-1)*(drop?.255:long?.12:.18),drop?0:long?.31:.187,0)
-   ear.scale.y=long?.215:drop?.165:avatar==='fox'?.126:.092
-   ear.rotation.z=i?-.35:.35
-   patches[i].visible=avatar==='panda'
+// Pick chair volumes in world space so the target follows orbit and zoom.
+function bindChairs(canvas,cam,seats,readers,onSeat){
+ const boxes=seats.map(([x,y,z])=>new T.Box3().setFromCenterAndSize(
+  new T.Vector3(x,y+.1,z),new T.Vector3(.85,.99,.82)))
+ const ray=new T.Raycaster(),point=new T.Vector3()
+ function pick(e){
+  const r=canvas.getBoundingClientRect()
+  ray.setFromCamera({x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},cam)
+  let nearest=Infinity,seat=-1
+  boxes.forEach((box,i)=>{
+   if(!ray.ray.intersectBox(box,point))return
+   const distance=point.distanceTo(ray.ray.origin)
+   if(distance<nearest){nearest=distance;seat=i}
   })
- }}
+  return seat>=0&&!readers[seat].root.visible?seat+1:0
+ }
+ let start=null
+ const cancel=()=>{start=null}
+ const events={
+  pointerdown(e){
+   start=e.isPrimary&&e.button===0?{x:e.clientX,y:e.clientY,id:e.pointerId,no:pick(e)}:null
+  },
+  pointermove(e){
+   if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>4)cancel()
+   canvas.style.cursor=e.buttons?'grabbing':pick(e)?'pointer':'grab'
+  },
+  pointercancel:cancel,
+  pointerup(e){
+   const down=start
+   cancel()
+   if(down?.no&&down.id===e.pointerId&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<=4&&down.no===pick(e))onSeat(down.no)
+  },
+  keydown(e){
+   const no=Number(e.key)
+   if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.repeat&&no>=1&&no<=seats.length&&!readers[no-1].root.visible)onSeat(no)
+  }
+ }
+ canvas.tabIndex=0
+ canvas.setAttribute('aria-label','点击空椅子或按座位数字键换座')
+ for(const [name,fn] of Object.entries(events))canvas.addEventListener(name,fn)
+ return ()=>{for(const [name,fn] of Object.entries(events))canvas.removeEventListener(name,fn)}
 }
-export function mount(el,n,lowPower=false){
+
+/** @param {((no:number)=>void)} [onSeat] */
+export function mount(el,n,lowPower=false,onSeat){
  const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:false})
  const canvas=renderer.domElement;el.append(canvas)
  canvas.style.cssText='display:block;width:100%;height:100%;touch-action:none'
@@ -94,11 +99,15 @@ export function mount(el,n,lowPower=false){
   const l=new T.PointLight(0xffb34d,group?.87:n===1?1.08:2.18,2.55,1.7)
   l.position.set(x+(n===1?.66:.32),y+.73,z+(z>0?-.64:.63));scene.add(l)
  }
- const reader=n===1?seatedReader():null
- if(reader){
-  const [x,y,z]=m.seats[0]
-  reader.root.position.set(x,y-.067,z);reader.root.visible=false;scene.add(reader.root)
- }
+ const readers=m.seats.map(([x,y,z,side])=>{
+  const reader=seatedReader()
+  reader.root.position.set(x,y-.067,z)
+  if(side===-1)reader.root.rotation.y=Math.PI
+  reader.root.visible=false
+  scene.add(reader.root)
+  return reader
+ })
+ const unbind=onSeat?bindChairs(canvas,cam,m.seats,readers,onSeat):null
  const controls=new OrbitControls(cam,canvas)
  controls.enablePan=false;controls.enableDamping=true;controls.dampingFactor=.13
  controls.minPolarAngle=.53;controls.maxPolarAngle=1.37
@@ -134,14 +143,18 @@ export function mount(el,n,lowPower=false){
   last=now;dirty=false
   const t=reduced?0:now*.001
   m.time.value=t;m.motion.forEach(fn=>fn(t))
+  readers.forEach((reader,i)=>reader.animate(t,i,reduced))
   renderer.render(scene,cam)
  }
  draw(0)
- return {pose,cam,renderer,seats:m.seats,setReader(avatar){
-  if(!reader)return
-  reader.update(avatar);sun.shadow.needsUpdate=true;dirty=true
+ return {pose,cam,renderer,seats:m.seats,syncSeats(seats){
+  let changed=false
+  readers.forEach((reader,i)=>{
+   if(reader.update(seats.find(s=>s.seatNo===i+1)))changed=true
+  })
+  if(changed){sun.shadow.needsUpdate=true;dirty=true}
  },dispose(){
-  cancelAnimationFrame(frame);controls.dispose();observer.disconnect();visible.disconnect()
+  unbind?.();cancelAnimationFrame(frame);controls.dispose();observer.disconnect();visible.disconnect()
   const dispose=new Set([scene.background,scene.environment,sun.shadow])
   scene.traverse(o=>{
    if(o.isInstancedMesh)dispose.add(o)

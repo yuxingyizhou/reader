@@ -44,3 +44,5 @@
 
 
 .room-entry-preview .mekuru-room-scene{min-height:0}
+
+.mekuru-seat-label[data-occupied="false"]:not(:focus-visible){opacity:0;pointer-events:none}

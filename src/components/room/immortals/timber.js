@@ -144,7 +144,7 @@ export function timber(m,capacity){
  }
  function seat(x,y,z,side=1){
   const Z=z-.83*side
-  m.seats.push([x,y+.61,Z])
+  m.seats.push([x,y+.61,Z,side])
   ao(x,y,Z,1.18,1.05)
   for(const q of [-1,1])for(const f of [-1,1])post(x+.25*q,y+.24,Z+.21*f,.037,.48,dark)
   box(x,y+.45,Z,.64,.075,.58,wood)

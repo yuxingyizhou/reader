@@ -36,7 +36,9 @@ export default function MusicPanel(){
       <div className="music-transport"><button aria-label="上一首" onClick={()=>void m.previous()}><SkipBack/></button><button className="music-main-play" aria-label={m.loading?'正在加载音乐':m.playing?'暂停音乐':'播放音乐'} disabled={m.loading} onClick={()=>{if(m.playing)m.pause();else void m.resume();}}>{m.loading?<LoaderCircle className="music-spinner"/>:m.playing?<Pause/>:<Play/>}</button><button aria-label="下一首" onClick={()=>void m.next()}><SkipForward/></button></div>
      </div>
      <MusicProgress key={m.currentTrack.id}/>
-     <div className="music-player-bottom"><button className="music-mode" aria-pressed={m.mode==='single'} onClick={()=>m.setMode(m.mode==='order'?'single':'order')}><Repeat size={14}/>{m.mode==='order'?'顺序播放':'单曲循环'}</button><label className="music-volume"><Volume2 size={15}/><span>音量</span><input aria-label="音乐音量" type="range" min={0} max={1} step=".01" value={m.volume} onChange={e=>m.setVolume(Number(e.target.value))}/></label></div>
+     <div className="music-player-bottom"><button className="music-mode" aria-pressed={m.mode==='single'} onClick={()=>m.setMode(m.mode==='order'?'single':'order')}><Repeat size={14}/>{m.mode==='order'?'顺序播放':'单曲循环'}</button><select className="music-lyric-mode" aria-label="浮窗歌词" value={m.lyricMode} onChange={e=>m.setLyricMode(e.target.value as typeof m.lyricMode)}>
+      <option value="original">原文歌词</option><option value="off">关闭歌词</option>
+     </select><label className="music-volume"><Volume2 size={15}/><span>音量</span><input aria-label="音乐音量" type="range" min={0} max={1} step=".01" value={m.volume} onChange={e=>m.setVolume(Number(e.target.value))}/></label></div>
     </div>:<p className="music-player-hint">选一首喜欢的歌，陪你读一会儿。</p>}
     {m.error&&<p role="alert" className="music-player-error">{m.error}</p>}
    </footer>

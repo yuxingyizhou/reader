@@ -1,5 +1,4 @@
-/* In-room music shares the action bar, leaving the scene and buttons unobscured. */
-body:has(.reading-site) .music-dock{display:none}
+body:has(.reading-site .active-scene) .music-dock{left:20px;right:auto}
 .reading-site .reading-controls{flex-wrap:wrap;justify-content:center}
 .reading-site .control-cluster{flex-wrap:wrap;justify-content:center}
 /* Active rooms use the available desktop, rather than the landing-page column. */

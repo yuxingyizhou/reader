@@ -4,3 +4,8 @@
 .picker button:hover{background:var(--white)}
 .picker button[aria-pressed=true]{background:var(--green);color:white;box-shadow:0 2px 5px #354d301c}
 .picker button:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+
+.compact>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 16px}
+.compact button{min-height:42px;border:1px solid var(--color-border-strong);border-radius:9px;background:transparent;color:var(--ink);font:inherit;padding:5px}
+.compact button:hover{border-color:var(--green)}
+.compact button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:white}
