@@ -33,39 +33,87 @@ function UpdateHistory({items}:{items:Status['history']}){
  </section>;
 }
 
-type StorageReport={rss?:{articles:number;history:number;sync:number};total:number;free:number;used:number;backups:number;complete:number;partial:number;extra:number;
+type Entry={id:string;kind:'backup'|'partial'|'migration';time:number;size:number;locked:boolean;incomplete?:boolean;due?:boolean};
+type Policy={keep:number;failedDays:number};
+type StorageReport={rss?:{articles:number;history:number;sync:number};total:number;free:number;used:number;backups:number;
+ usage?:{database:number|null;files:number|null};items?:Entry[];policy?:Policy;token?:string;
  images:null|{count:number;size:number;candidates:number;candidateSize:number}};
-function size(bytes:number){
+function size(bytes?:number|null){
+ if(bytes==null)return '未获取';
  const unit=bytes>=2**30?3:bytes>=2**20?2:bytes>=1024?1:0;
  return (bytes/1024**unit).toFixed(unit?2:0)+' '+['B','KiB','MiB','GiB'][unit];
 }
+const kinds={backup:'更新备份',partial:'未完成',migration:'迁移备份'};
 function StoragePreview({locked}:{locked:boolean}){
- const [data,setData]=useState<StorageReport>(),[error,setError]=useState(false),[busy,setBusy]=useState(false);
- async function scan(){
-  setBusy(true);setError(false);setData(undefined);
-  try{setData(await apiFetch<StorageReport>(path,{method:'POST',body:JSON.stringify({action:'storage'})}));}
-  catch{setError(true);}
-  finally{setBusy(false);}
+ const [data,setData]=useState<StorageReport>(),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+ const [policy,setPolicy]=useState<Policy>(),[selected,select]=useState<string[]>([]),[page,setPage]=useState(0);
+ const items=data?.items??[],pages=Math.ceil(items.length/5);
+ const disabled=busy||locked;
+ const chosen=items.filter(i=>selected.includes(i.id));
+ const bytes=chosen.reduce((n,i)=>n+i.size,0);
+ const post=<T,>(body:object)=>apiFetch<T>(path,{method:'POST',body:JSON.stringify(body)},60000);
+ async function run(action:'storage'|'cleanup'|'retention',images=false){
+  if(disabled)return;
+  if(action==='cleanup'){
+   const detail=images?'清理未引用的 Reader 旧镜像？共享层可能保留。':
+    '清理选中的 '+chosen.length+' 份备份，预计释放 '+size(bytes)+'？'+
+    (chosen.some(i=>i.kind==='migration')?' 将永久删除迁移前的数据库卷、文件卷和配置，无法再用这份备份恢复。':' 删除后无法恢复。');
+   if(!window.confirm(detail))return;
+  }
+  if(action==='retention'&&!window.confirm('保存后，超出保留范围的备份将在下次维护时被永久清理。迁移备份仅手动清理。'))return;
+  setBusy(true);setNotice('');
+  let done='';
+  try{
+   if(action==='retention'){await post({action,...policy});done='保留设置已保存。';}
+   if(action==='cleanup'){await post({action,ids:images?['images']:selected,token:data?.token});done='已清理。';}
+   const result=await post<StorageReport>({action:'storage'});
+   setData(result);setPolicy(result.policy);setNotice(done);
+  }catch{
+   setData(undefined);setNotice(done+'请刷新核对清理结果和更新器状态。');
+  }finally{setBusy(false);select([]);setPage(0);}
  }
  return <section className={styles.card}>
-  <div className={styles.row}><h3>磁盘空间</h3>
-   <button className="button secondary" disabled={locked||busy} onClick={()=>void scan()}>{busy?'统计中…':'查看清理预览'}</button>
+  <div className={styles.row}><h3>备份与存储管理</h3>
+   <button className="button secondary" disabled={disabled} onClick={()=>void run('storage')}>{busy?'处理中…':data?'刷新':'查看空间'}</button>
   </div>
-  {error&&<p role="alert">无法读取空间。请确认主机更新器已升级且处于空闲状态。</p>}
-  {data&&<div role="status">
-   <p>部署分区已用 {size(data.used)} / {size(data.total)}，可用 {size(data.free)}</p>
-   <progress style={{width:'100%'}} aria-label="部署分区已用空间" value={data.used} max={data.total}/>
-   {data.rss&&<p>数据量 · RSS 归档及正文 {size(data.rss.articles)} · 阅读状态及收藏 {size(data.rss.history)} · 同步文档 {size(data.rss.sync)}</p>}
-   <p>备份共 {size(data.backups)} · 完整 {data.complete} 份，未完成 {data.partial} 份</p>
-   <p>最近 3 份完整备份之外另有 {size(data.extra)}。</p>
-   {data.images?<><p>Reader 镜像 {data.images.count} 个 · 逻辑大小 {size(data.images.size)}</p>
-    <p>可复核的旧镜像 {data.images.candidates} 个 · {size(data.images.candidateSize)}</p>
-    <small>仅列出未被容器、当前版本、回滚版本或待安装版本引用的无标签镜像。共享层会重复计入，实际可释放空间可能更小。</small></>:<p>暂时无法读取 Docker 镜像信息。</p>}
-   <p>仅预览，未删除任何内容。</p>
-  </div>}
+  {notice&&<p role="status">{notice}</p>}
+  {data&&<>
+   <div><p>部署分区已用 {size(data.used)} / {size(data.total)}，可用 {size(data.free)}</p>
+    <progress className={styles.space} aria-label="部署分区已用空间" value={data.used} max={data.total}/></div>
+   <div className={styles.metrics}>
+    <div>数据库卷<strong>{size(data.usage?.database)}</strong></div>
+    <div>文件卷<strong>{size(data.usage?.files)}</strong></div>
+    <div>备份合计<strong>{items.some(i=>i.incomplete)?'≥ ':''}{size(data.backups)}</strong></div>
+    <div>镜像逻辑大小<strong>{size(data.images?.size)}</strong></div>
+   </div>
+   {data.rss&&<p>数据库内 · RSS 归档及正文 {size(data.rss.articles)} · 阅读状态及收藏 {size(data.rss.history)} · 同步文档 {size(data.rss.sync)}</p>}
+   {policy&&data.items?<fieldset disabled={disabled} className={styles.storage}>
+    <h3>历史备份 · {items.length} 份</h3>
+    {!items.length&&<p>暂无备份</p>}
+    {items.slice(page*5,page*5+5).map(i=><label key={i.id} className={styles.backup}>
+     <input type="checkbox" disabled={i.locked||(!selected.includes(i.id)&&selected.length>=20)} checked={selected.includes(i.id)}
+      onChange={e=>select(e.target.checked?[...selected,i.id]:selected.filter(id=>id!==i.id))}/>
+     <span>{kinds[i.kind]}{i.locked?' · 已保护':i.due?' · 待自动清理':''}<time>{stamp(i.time)}</time></span>
+     <span>{i.incomplete?'未核实':size(i.size)}</span>
+    </label>)}
+    {pages>1&&<div className={styles.row}><button className="button secondary" disabled={!page} onClick={()=>setPage(page-1)}>上一页</button>
+     {page+1} / {pages}<button className="button secondary" disabled={page+1>=pages} onClick={()=>setPage(page+1)}>下一页</button></div>}
+    {!!items.length&&<div className={styles.row}><p>已选 {chosen.length} 份 · 预计释放 {size(bytes)}</p>
+     <button className="button secondary" disabled={!chosen.length} onClick={()=>void run('cleanup')}>清理选中备份</button></div>}
+    <details><summary>自动清理设置</summary>
+     <label className={styles.row}>完整更新备份<select value={policy.keep} onChange={e=>setPolicy({...policy,keep:Number(e.target.value)})}>
+      {[1,3,5,10].map(n=><option key={n} value={n}>保留最近 {n} 份</option>)}</select></label>
+     <label className={styles.row}>未完成备份<select value={policy.failedDays} onChange={e=>setPolicy({...policy,failedDays:Number(e.target.value)})}>
+      {[7,14,30,0].map(n=><option key={n} value={n}>{n?'保留 '+n+' 天':'不自动清理'}</option>)}</select></label>
+     <div className={styles.row}>迁移备份仅手动清理<button className="button primary" disabled={policy.keep===data.policy?.keep&&policy.failedDays===data.policy?.failedDays} onClick={()=>void run('retention')}>保存保留策略</button></div>
+    </details>
+    {data.images?<div className={styles.row}><p>未引用旧镜像 {data.images.candidates} 个 · {size(data.images.candidateSize)}</p>
+     <button className="button secondary" disabled={!data.images.candidates} onClick={()=>void run('cleanup',true)}>清理旧镜像</button>
+    </div>:<p>暂时无法读取镜像信息。</p>}
+   </fieldset>:<p>升级宿主机更新器后可管理备份。</p>}
+  </>}
  </section>;
 }
-
 export default function AdminUpdates(){
  const [status,setStatus]=useState<Status>(),[draft,setDraft]=useState<Settings>();
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[epoch,refresh]=useState(0);

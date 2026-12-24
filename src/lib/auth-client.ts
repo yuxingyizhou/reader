@@ -2,8 +2,8 @@ import {boundedFetch} from './bounded-fetch';
 import type {SessionView} from '../server/cloudflare/protocol';
 export type {SessionView};
 export class ApiError extends Error{constructor(public code:string,public retryable=false,public detail=code){super(`${code}: ${detail}`);}}
-export async function apiFetch<T>(path:string,init?:RequestInit):Promise<T>{
- const response=await boundedFetch(path,{...init,credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/json',...init?.headers}},30000);
+export async function apiFetch<T>(path:string,init?:RequestInit,timeout=30000):Promise<T>{
+ const response=await boundedFetch(path,{...init,credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/json',...init?.headers}},timeout);
  const data=await response.json() as {error?:{code:string;message:string;retryable:boolean}};
  if(!response.ok){const e=data?.error;throw new ApiError(e?.code||'SERVICE_UNAVAILABLE',e?.retryable||response.status>=500,e?.message);}
  return data as T;

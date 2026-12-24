@@ -9,12 +9,12 @@ function exchange(message){
  return new Promise((resolve,reject)=>{
   const socket=createConnection('/run/reader-updater/control.sock')
   let text=''
-  socket.setTimeout(message.action==='storage'?20000:4000,()=>socket.destroy(Error('timeout')))
+  socket.setTimeout(['storage','cleanup'].includes(message.action)?55000:4000,()=>socket.destroy(Error('timeout')))
   socket.on('connect',()=>socket.write(JSON.stringify(message)+'\n'))
   socket.on('error',reject)
   socket.on('data',chunk=>{
    text+=chunk
-   if(text.length>65536)socket.destroy(Error('oversize'))
+   if(text.length>1048576)socket.destroy(Error('oversize'))
   })
   socket.on('end',()=>{
    try{resolve(JSON.parse(text))}catch(error){reject(error)}
@@ -29,7 +29,7 @@ export async function adminUpdates(request,env){
   if(request.method==='POST'){
    assertOrigin(request,env)
    message=await body(request,1024)
-   if(!['storage','check','settings','install','rollback'].includes(message?.action))fail('INVALID_INPUT')
+   if(!['storage','cleanup','retention','check','settings','install','rollback'].includes(message?.action))fail('INVALID_INPUT')
   }else if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405)
   const result=await exchange(message).catch(()=>null)
   if(!result){
