@@ -14,7 +14,26 @@ const labels:Record<string,string>={idle:'空闲',checking:'正在检查并下�
  installed:'切换成功',restored:'已恢复原版本',failed:'操作失败，请查看主机更新日志'};
 const stamp=(time:number)=>time?new Date(time*1000).toLocaleString():'尚未检查';
 
-type StorageReport={total:number;free:number;used:number;backups:number;complete:number;partial:number;extra:number;
+function UpdateHistory({items}:{items:Status['history']}){
+ const [index,setIndex]=useState(0);
+ const pages=Math.ceil(items.length/3),page=Math.max(0,Math.min(index,pages-1));
+ return <section className={styles.card}>
+  <div className={styles.row}><h3><ListChecks size={18}/>更新记录</h3><span>共 {items.length} 条</span></div>
+  {!items.length&&<p>暂无更新记录</p>}
+  <div aria-live="polite" className={pages>1?styles.events:undefined}>
+   {items.slice(page*3,page*3+3).map((item,i)=><div key={i} className={styles.event}>
+    <strong>{labels[item.event]||item.event}</strong><time>{stamp(item.time)}</time><code>{item.version}</code>
+   </div>)}
+  </div>
+  {pages>1&&<nav className={styles.row} aria-label="更新记录分页">
+   <button className="button secondary" disabled={!page} onClick={()=>setIndex(page-1)}>上一页</button>
+   <span>{page+1} / {pages}</span>
+   <button className="button secondary" disabled={page+1>=pages} onClick={()=>setIndex(page+1)}>下一页</button>
+  </nav>}
+ </section>;
+}
+
+type StorageReport={rss?:{articles:number;history:number;sync:number};total:number;free:number;used:number;backups:number;complete:number;partial:number;extra:number;
  images:null|{count:number;size:number;candidates:number;candidateSize:number}};
 function size(bytes:number){
  const unit=bytes>=2**30?3:bytes>=2**20?2:bytes>=1024?1:0;
@@ -36,6 +55,7 @@ function StoragePreview({locked}:{locked:boolean}){
   {data&&<div role="status">
    <p>部署分区已用 {size(data.used)} / {size(data.total)}，可用 {size(data.free)}</p>
    <progress style={{width:'100%'}} aria-label="部署分区已用空间" value={data.used} max={data.total}/>
+   {data.rss&&<p>数据量 · RSS 归档及正文 {size(data.rss.articles)} · 阅读状态及收藏 {size(data.rss.history)} · 同步文档 {size(data.rss.sync)}</p>}
    <p>备份共 {size(data.backups)} · 完整 {data.complete} 份，未完成 {data.partial} 份</p>
    <p>最近 3 份完整备份之外另有 {size(data.extra)}。</p>
    {data.images?<><p>Reader 镜像 {data.images.count} 个 · 逻辑大小 {size(data.images.size)}</p>
@@ -135,11 +155,7 @@ export default function AdminUpdates(){
       <button className="button secondary" disabled={locked||changed||item.schema!==current.schema} onClick={()=>void send('rollback',item)}>回滚</button></div>)}
      {status.lastBackup&&<p>最近备份编号 {status.lastBackup}</p>}
     </section>
-    <section className={styles.card}>
-     <h3><ListChecks size={18}/>更新记录 · 最多 20 条</h3>
-     {!status.history.length&&<p>暂无更新记录</p>}
-     {status.history.map((item,i)=><div key={i} className={styles.event}><strong>{labels[item.event]||item.event}</strong><p>{stamp(item.time)} · {item.version}</p></div>)}
-    </section>
+    <UpdateHistory key={status.history[0]?.time} items={status.history}/>
    </div>
   </div>
  </section>;

@@ -13,7 +13,10 @@
 .version span{padding:4px 11px;border-radius:20px;background:var(--white);font-size:13px}
 .columns{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}
 .card select{min-height:42px;min-width:145px;max-width:100%;font:inherit;border:1px solid var(--line);border-radius:9px;background:var(--paper);color:inherit;padding:6px 10px}
-.row+.row,.event{border-top:1px solid var(--line);padding-top:16px}
+.events{min-height:156px}
+.event{display:flex;gap:4px 12px;align-items:center;justify-content:space-between;flex-wrap:wrap;min-height:52px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.event time{color:var(--muted);font-variant-numeric:tabular-nums}
+.row+.row{border-top:1px solid var(--line);padding-top:16px}
 .card .toggle{position:relative;width:46px;height:26px;padding:0;border:0;border-radius:18px;background:#909789}
 .toggle:after{content:'';position:absolute;width:20px;height:20px;top:3px;left:3px;border-radius:50%;background:white;box-shadow:0 1px 4px #20302030}
 .toggle[aria-checked=true]{background:var(--green)}

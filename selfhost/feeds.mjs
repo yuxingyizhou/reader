@@ -1,3 +1,4 @@
+import {pack,unpack,archive} from './rss-storage.mjs'
 import {betterContent} from './rss-body.mjs'
 import {pool,transaction} from './db.mjs'
 import {digest} from './files.mjs'
@@ -5,7 +6,7 @@ import {RSS_FEED_PAGE_SIZE} from '../src/lib/library/rss.ts'
 
 function article(row){
  const item=JSON.parse(row.summary_json)
- if(row.body_json)item.content=JSON.parse(row.body_json)
+ if(row.packed||row.body_json)item.content=unpack(row)
  return item
 }
 export class FeedArchive {
@@ -23,11 +24,13 @@ export class FeedArchive {
    for(let i=items.length-1;i>=0;i--){
     const {content,...item}=items[i],url=digest(item.url)
     await c.execute('DELETE FROM rss_articles WHERE feed_id=? AND url_hash=? AND article_id<>?',[this.key,url,item.id])
-    const [[previous]]=await c.execute('SELECT body_json FROM rss_articles WHERE feed_id=? AND article_hash=UNHEX(SHA2(?,256))',[this.key,item.id])
-    const body=previous?.body_json&&betterContent(JSON.parse(previous.body_json),content)?previous.body_json:content?JSON.stringify(content):null
-    await c.execute(`INSERT INTO rss_articles(feed_id,article_id,url_hash,published_at,summary_json,body_json)
+    const [[previous]]=await c.execute(archive+'WHERE feed_id=? AND article_hash=UNHEX(SHA2(?,256))',[this.key,item.id])
+    const prior=previous&&unpack(previous)
+    const next=betterContent(prior,content)?prior:content
+    const body=previous?.rss_body_id&&JSON.stringify(next)===JSON.stringify(prior)?previous.rss_body_id:await pack(c,next)
+    await c.execute(`INSERT INTO rss_articles(feed_id,article_id,url_hash,published_at,summary_json,rss_body_id)
      VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE url_hash=VALUES(url_hash),published_at=VALUES(published_at),
-     summary_json=VALUES(summary_json),body_json=COALESCE(VALUES(body_json),body_json)`,
+     summary_json=VALUES(summary_json),body_json=NULL,rss_body_id=VALUES(rss_body_id)`,
      [this.key,item.id,url,item.publishedAt?Date.parse(item.publishedAt):-8640000000000001,JSON.stringify(item),body])
    }
   }
@@ -44,12 +47,12 @@ export class FeedArchive {
   let filter='feed_id=?'
   if(dates){filter+=' AND published_at BETWEEN ? AND ?';args.push(...dates)}
   if(before){filter+=' AND (published_at,seq)<(?,?)';args.push(...before)}
-  const [rows]=await pool.query(`SELECT seq,published_at,summary_json${summaries?'':',body_json'} FROM rss_articles WHERE ${filter} ORDER BY published_at DESC,seq DESC LIMIT ?`,[...args,RSS_FEED_PAGE_SIZE+1])
+  const [rows]=await pool.query(`${summaries?'SELECT seq,published_at,summary_json FROM rss_articles ':archive}WHERE ${filter} ORDER BY published_at DESC,seq DESC LIMIT ?`,[...args,RSS_FEED_PAGE_SIZE+1])
   const page=rows.slice(0,RSS_FEED_PAGE_SIZE),last=page.at(-1)
   return {...feed,items:page.map(article),...(rows.length>page.length?{nextCursor:[last.published_at,last.seq]}:{})}
  }
  async article(id){
-  const [[row]]=await pool.execute('SELECT summary_json,body_json FROM rss_articles WHERE feed_id=? AND article_id=?',[this.key,id])
+  const [[row]]=await pool.execute(archive+'WHERE feed_id=? AND article_id=?',[this.key,id])
   return row?article(row):null
  }
 }

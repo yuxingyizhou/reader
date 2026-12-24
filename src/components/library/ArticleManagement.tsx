@@ -5,6 +5,7 @@ import {ExternalLink} from 'lucide-react';
 import {libraryApi} from '@/lib/library/api';
 import {rssImageUrl,type SavedRssArticle} from '@/lib/library/rss';
 import OverflowMenu from '../shared/OverflowMenu';
+import RssCleanup from './RssCleanup';
 import ContentCollection from './ContentCollection';
 import styles from './rss.module.css';
 
@@ -26,7 +27,7 @@ export default function ArticleManagement({onChanged,onOpenRss,active}:{onChange
   history.pushState(null,'',url);
  }
  return <>
-  <nav className={styles.filters} aria-label="文章管理内容"><button aria-pressed={view==='manual'} onClick={()=>choose('manual')}>手动收藏</button><button aria-pressed={view==='rss'} onClick={()=>choose('rss')}>RSS 收藏</button></nav>
+  <nav className={styles.filters} aria-label="文章管理内容"><button aria-pressed={view==='manual'} onClick={()=>choose('manual')}>手动收藏</button><button aria-pressed={view==='rss'} onClick={()=>choose('rss')}>RSS 收藏</button><RssCleanup onChanged={onChanged}/></nav>
   {view==='manual'&&<ContentCollection kind="article" onChanged={onChanged}/>}
   {(view==='rss'||visitedRss)&&<div hidden={view!=='rss'}><FavoriteTimeline onOpenRss={onOpenRss}/></div>}
  </>;

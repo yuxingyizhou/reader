@@ -1,3 +1,4 @@
+import {compactSnapshot,documents,archive as archiveSql,documentValue,unpack,pack} from './rss-storage.mjs'
 import {betterContent} from './rss-body.mjs'
 import {shelfIdentity} from '../src/server/cloudflare/shelf/shelf-store.ts'
 import {validateReaderSync} from '../src/server/cloudflare/reader/reader-state-validation.ts'
@@ -14,8 +15,8 @@ const text=(s,n)=>typeof s==='string'&&s.trim()&&s.length<=n
 const dav=(origin,path)=>origin+'/dav'+path.split('/').map(encodeURIComponent).join('/')
 const deleted={deleted:true}
 const rows=async(c,q,...args)=>(await c.execute(q,args))[0]
-const entryKey=(id,guid)=>'entry:'+id+':'+hash(guid)
-const markKey=key=>'rss:'+hash(key.slice(6))
+export const entryKey=(id,guid)=>'entry:'+id+':'+hash(guid)
+export const markKey=key=>'rss:'+hash(key.slice(6))
 const live='SELECT * FROM library_content_items WHERE owner_id=? AND kind=\'newsletter\' AND source_url IS NOT NULL'
 
 // Mobile contributions stay in the owner's namespace and never enter the shared feed cache.
@@ -27,9 +28,10 @@ function webArticle(raw,limit=40000){
 }
 
 export async function personalArticle(owner,source,url,guid){
- const [r]=await rows(pool,'SELECT payload FROM device_documents WHERE owner_id=? AND doc_key=?',owner,entryKey(hash(url),guid))
+ const [r]=await rows(pool,documents+'WHERE owner_id=? AND doc_key=?',owner,entryKey(hash(url),guid))
  if(!r)return null
- const raw=JSON.parse(r.payload)
+ const raw=documentValue(r)
+ if(raw.deleted)fail("NOT_FOUND",404)
  return raw.subscription===source&&raw.guid===guid?webArticle(raw,180000):null
 }
 
@@ -46,6 +48,12 @@ export async function personalFeed(owner,url,options,load){
   if(!['RSS_TIMEOUT','RSS_SOURCE_GONE','RSS_UPSTREAM_FAILED','RSS_UPSTREAM_BLOCKED','RSS_UNAVAILABLE','RSS_FETCH_FAILED','RSS_INVALID_FEED','RSS_SOURCE_UNAVAILABLE'].includes(e.code))throw e
   failure=e
   feed.stale=true
+ }
+ if(feed.items.length){
+  const keys=feed.items.map(item=>entryKey(hash(url),item.id))
+  const [removed]=await pool.query("SELECT doc_key FROM device_documents WHERE owner_id=? AND doc_key IN (?) AND payload=?", [owner,keys,JSON.stringify(deleted)])
+  const hidden=new Set(removed.map(r=>r.doc_key))
+  feed={...feed,items:feed.items.filter((_,i)=>!hidden.has(keys[i]))}
  }
  if(feed.nextCursor)return feed
  const prefix='entry:'+hash(url)+':'
@@ -65,14 +73,14 @@ export async function personalFeed(owner,url,options,load){
  }
  const cursorType=failure||offline?offlineCursor:privateCursor
  const limit=50-feed.items.length
- const [local]=await pool.query('SELECT seq,payload FROM device_documents WHERE '+filter+' ORDER BY seq DESC LIMIT ?', [...args,Math.max(1,limit+1)])
+ const [local]=await pool.query((options.summaries?'SELECT seq,payload FROM device_documents ':documents)+'WHERE '+filter+' ORDER BY seq DESC LIMIT ?', [...args,Math.max(1,limit+1)])
  if(failure&&!local.length)throw failure
  if(!local.length)return feed
  if(limit<=0)return {...feed,nextCursor:[cursorType,local[0].seq+1]}
  const items=[...feed.items]
  let supplemented=false
  for(const row of local.slice(0,limit)){
-  const a=JSON.parse(row.payload)
+  const a=documentValue(row)
   const article=webArticle(a)
   if(options.summaries)delete article.content
   if(!items.some(i=>i.id===article.id||i.url===article.url)){
@@ -91,9 +99,9 @@ async function catalog(c,owner){
   sources.set(id,r)
   docs.set('source:'+id,{id,title:r.title,url:r.source_url,group:r.category,paused:r.status!=='following',tags:JSON.parse(r.tags_json)})
  }
- for(const r of await rows(c,"SELECT s.*,c.source_url FROM library_rss_article_state s JOIN library_content_items c ON c.id=s.subscription_id WHERE c.owner_id=? AND c.kind='newsletter' FOR UPDATE",owner)){
+ for(const r of await rows(c,"SELECT s.subscription_id,s.article_id,s.read_at,s.starred,c.source_url FROM library_rss_article_state s JOIN library_content_items c ON c.id=s.subscription_id WHERE c.owner_id=? AND c.kind='newsletter' FOR UPDATE",owner)){
   const key=entryKey(hash(r.source_url),r.article_id)
-  marks.set(markKey(key),{id:r.subscription_id,guid:r.article_id,article:r.article_json})
+  marks.set(markKey(key),{id:r.subscription_id,guid:r.article_id,article:null})
   docs.set(markKey(key),{read:r.read_at!=null,starred:!!r.starred})
  }
  for(const s of await rows(c,'SELECT * FROM private_series WHERE owner_id=? FOR UPDATE',owner)){
@@ -175,7 +183,7 @@ async function apply(c,owner,state,key,v){
   const now=Date.now()
   await c.execute(`INSERT INTO library_rss_article_state(subscription_id,article_id,article_json,read_at,opened_at,starred,updated_at)
    VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE read_at=VALUES(read_at),starred=VALUES(starred),updated_at=VALUES(updated_at)`,
-   [r.id,r.guid,r.article,v.read?now:null,v.read?now:null,+v.starred,now])
+   [r.id,r.guid,r.article?compactSnapshot(r.article):JSON.stringify({id:r.guid}),v.read?now:null,v.read?now:null,+v.starred,now])
   return {read:v.read,starred:v.starred}
  }
  if(kind==='book'){
@@ -268,7 +276,7 @@ export async function deviceSync(request,env){
   const actor=await env.AUTH_RUNTIME.get().resolveActor(request)
   if(!actor||actor.isAnonymous)fail('UNAUTHORIZED',401)
   const owner=actor.userId
-  const {cursor,updates,archive=0,initial=false,subscriptions,directory,accountFirst}=await body(request,2000000)??{}
+  const {rssCleanup,cursor,updates,archive=0,initial=false,subscriptions,directory,accountFirst}=await body(request,2000000)??{}
   if(directory!==undefined&&(!directory||typeof directory!=='object'||Array.isArray(directory)||updates?.length)||
      accountFirst!==undefined&&typeof accountFirst!=='boolean'||
      ![cursor,archive].every(n=>Number.isSafeInteger(n)&&n>=0)||!Array.isArray(updates)||updates.length>64||
@@ -281,7 +289,9 @@ export async function deviceSync(request,env){
    const previous=new Map((await rows(c,"SELECT * FROM device_documents WHERE owner_id=? AND doc_key NOT LIKE 'entry:%'",owner)).map(r=>[r.doc_key,r]))
    const write=async(key,value)=>{
     const payload=JSON.stringify(value),stamp=digest(payload)
-    const [r]=await c.execute('REPLACE INTO device_documents(owner_id,doc_key,payload,stamp) VALUES(?,?,?,?)',[owner,key,payload,stamp])
+    const {content,...metadata}=value
+    const id=key.startsWith('entry:')?await pack(c,content):null
+    const [r]=await c.execute('REPLACE INTO device_documents(owner_id,doc_key,payload,stamp,rss_body_id) VALUES(?,?,?,?,?)',[owner,key,id?JSON.stringify(metadata):payload,stamp,id])
     previous.set(key,{seq:r.insertId,payload,stamp})
    }
    for(const [key,r] of previous){
@@ -304,8 +314,9 @@ export async function deviceSync(request,env){
    for(const {key,rev,value} of updates){
     if(initial && !accountFirst && !cursor && /^(catalog|source):/.test(key) && !previous.has(key)){blocked.push(key);continue}
     if(key.startsWith('entry:')){
-     const [r]=await rows(c,'SELECT * FROM device_documents WHERE owner_id=? AND doc_key=?',owner,key)
-     if(r)previous.set(key,r)
+     const [r]=await rows(c,documents+'WHERE owner_id=? AND doc_key=?',owner,key)
+     if(r)previous.set(key,r.packed?{...r,payload:JSON.stringify(documentValue(r))}:r)
+     if(r&&rssCleanup!==true&&JSON.parse(r.payload).deleted){blocked.push(key);continue}
     }
     const old=previous.get(key)
     if(old&&old.seq!==rev){
@@ -314,9 +325,9 @@ export async function deviceSync(request,env){
     }
     if((old&&JSON.parse(old.payload).deleted)||(!old&&rev)||value.deleted&&!accountFirst){blocked.push(key);continue}
     if(key.startsWith('rss:')&&!marks.has(key)&&value.entry&&markKey(value.entry)===key&&value.entry.startsWith('entry:')){
-     const [r]=await rows(c,'SELECT payload FROM device_documents WHERE owner_id=? AND doc_key=?',owner,value.entry)
-     const article=r&&JSON.parse(r.payload)
-     if(article&&sources.get(value.entry.split(':')[1])?.id===article.subscription)marks.set(key,{id:article.subscription,guid:article.guid,article:JSON.stringify(webArticle(article))})
+     const [r]=await rows(c,documents+'WHERE owner_id=? AND doc_key=?',owner,value.entry)
+     const article=r&&documentValue(r)
+     if(article&&!article.deleted&&article.subscription&&sources.get(value.entry.split(':')[1])?.id===article.subscription)marks.set(key,{id:article.subscription,guid:article.guid,article:JSON.stringify(webArticle(article))})
     }
     let next
     try{next=await apply(c,owner,state,key,value)}
@@ -336,26 +347,28 @@ export async function deviceSync(request,env){
    const signature=digest([...sources.values()].map(r=>r.id).sort().join(','))
    let nextArchive=signature===subscriptions?archive:0,more=false
    if(feeds.size){
-    const [page]=await c.query('SELECT seq,feed_id,article_id,summary_json,body_json FROM rss_articles WHERE feed_id IN (?) AND seq>? ORDER BY seq LIMIT 17',[[...feeds.keys()],nextArchive])
+    const [page]=await c.query(archiveSql+'WHERE feed_id IN (?) AND seq>? ORDER BY seq LIMIT 17',[[...feeds.keys()],nextArchive])
     for(const a of page.slice(0,16)){
      const [id,subscription]=feeds.get(a.feed_id),key=entryKey(id,a.article_id)
-     const [r]=await rows(c,'SELECT seq,payload FROM device_documents WHERE owner_id=? AND doc_key=?',owner,key)
-     const prior=r&&JSON.parse(r.payload),content=a.body_json?JSON.parse(a.body_json):undefined
+     const [r]=await rows(c,documents+'WHERE owner_id=? AND doc_key=?',owner,key)
+     const prior=r&&documentValue(r),content=unpack(a)
+     nextArchive=a.seq
+     if(prior?.deleted)continue
      if(!prior||prior.subscription!==subscription||betterContent(content,prior.content))
       await write(key,{...JSON.parse(a.summary_json),id:hash(a.article_id),guid:a.article_id,subscription,content,fromDevice:false})
-     nextArchive=a.seq
     }
     more=page.length>16
    }
-   const page=await rows(c,'SELECT seq,doc_key,payload FROM device_documents WHERE owner_id=? AND seq>? ORDER BY seq LIMIT 33',owner,cursor)
+   const page=await rows(c,documents+'WHERE owner_id=? AND seq>? ORDER BY seq LIMIT 33',owner,cursor)
    const changes=[],credentials=[]
    let bytes=0
    for(const r of page.slice(0,32)){
-    changes.push({key:r.doc_key,rev:r.seq,value:JSON.parse(r.payload)})
-    bytes+=r.payload.length
+    const value=documentValue(r)
+    changes.push({key:r.doc_key,rev:r.seq,value})
+    bytes+=JSON.stringify(value).length
     if(bytes>500000)break
    }
-   return {results,changes,credentials,blocked,subscriptions:signature,cursor:changes.at(-1)?.rev??cursor,archive:nextArchive,more:more||page.length>changes.length}
+   return {results,changes:rssCleanup===true?changes:changes.filter(x=>!x.key.startsWith("entry:")||!x.value.deleted),credentials,blocked,subscriptions:signature,cursor:changes.at(-1)?.rev??cursor,archive:nextArchive,more:more||page.length>changes.length}
   })
   const out=json(response)
   out.headers.set('Cache-Control','private, no-store')

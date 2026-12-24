@@ -1,3 +1,5 @@
+import {rssUsage} from './rss-storage.mjs'
+import {pool} from './db.mjs'
 import {createConnection} from 'node:net'
 import {requireAdmin} from '../src/server/cloudflare/auth/auth-guard.ts'
 import {assertOrigin,body} from '../src/server/cloudflare/security.ts'
@@ -34,6 +36,7 @@ export async function adminUpdates(request,env){
    if(request.method==='GET')return json({enabled:false})
    fail('SERVICE_UNAVAILABLE',503)
   }
+  if(message.action==='storage'&&!result.error)result.rss=await rssUsage(pool)
   return json(result,result.error?409:200)
  }catch(error){return errorResponse(error)}
 }

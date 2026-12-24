@@ -1,4 +1,5 @@
 import {refreshReceipts} from './receipts.mjs'
+import {expandSnapshot,compactSnapshot} from './rss-storage.mjs'
 import {extend} from './migrate.mjs'
 import mysql from 'mysql2/promise'
 import {readFile} from 'node:fs/promises'
@@ -82,7 +83,10 @@ class Statement{
    if(row?.version!==this.args[1])throw Error('VERSION_CONFLICT')
   }
   try{
-   const [r]=await c.query(this.sql,this.args)
+   const args=this.args.slice()
+   if(/^\s*INSERT INTO library_rss_article_state\b/i.test(this.sql))args[2]=compactSnapshot(args[2])
+   const [r]=await c.query(this.sql,args)
+   if(Array.isArray(r)&&r[0]?.article_json)for(const row of r)row.article_json=expandSnapshot(row.article_json)
    return {success:true,results:Array.isArray(r)?r:[],meta:{changes:r.affectedRows??0,last_row_id:r.insertId??0}}
   }catch(e){if(e.code==='ER_SIGNAL_EXCEPTION')throw Error(e.sqlMessage);console.error(e.code,this.sql.slice(0,160));throw Error('SQL_FAILURE')}
  }

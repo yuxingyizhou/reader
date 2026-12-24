@@ -51,6 +51,7 @@ const triggers={
  DELETE FROM library_publications WHERE owner_id=OLD.id; END`
 }
 
+import {storageSchema} from './rss-storage.mjs'
 export async function extend(c){
  await c.query(`CREATE TABLE IF NOT EXISTS device_documents(
  seq BIGINT PRIMARY KEY AUTO_INCREMENT,owner_id VARCHAR(160) NOT NULL,doc_key VARCHAR(128) NOT NULL,
@@ -58,6 +59,7 @@ export async function extend(c){
  FOREIGN KEY(owner_id) REFERENCES user(id) ON DELETE CASCADE)`)
  await c.query(`CREATE TABLE IF NOT EXISTS device_progress(seq BIGINT PRIMARY KEY AUTO_INCREMENT,owner_id VARCHAR(160) NOT NULL,media_key VARCHAR(40) NOT NULL,payload TEXT NOT NULL,UNIQUE(owner_id,media_key),INDEX(owner_id,seq),FOREIGN KEY(owner_id) REFERENCES user(id) ON DELETE CASCADE)`)
  await archives(c)
+ await storageSchema(c)
  const [[done]]=await c.query('SELECT version FROM server_migrations WHERE version=3')
  if(done)return
  const [columns]=await c.query("SHOW COLUMNS FROM rss_articles LIKE 'source_sequence'")

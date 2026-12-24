@@ -1,5 +1,6 @@
 import {initIsbn,adminIsbn,isbnEnv} from './isbn.mjs'
 import {deviceEpub} from './device-epub.mjs'
+import {rssCleanup} from './rss-cleanup.mjs'
 import {deviceSync,personalArticle,personalFeed} from './device-sync.mjs'
 import {localProgress} from './local-progress.mjs'
 import {WebSocketServer} from 'ws'
@@ -90,6 +91,7 @@ const server=createServer(async(req,res)=>{
   const request=new Request(url,{headers,signal:client.signal,method:req.method,...(['GET','HEAD'].includes(req.method)?{}:{body:Readable.toWeb(req),duplex:'half'})})
   const response=instance&&url.pathname==='/api/instance'?await discover(request):
    accounts&&url.pathname==='/api/local/epub'?await deviceEpub(request,env):
+   accounts&&url.pathname==='/api/local/rss-cleanup'?await rssCleanup(request,env):
    accounts&&url.pathname==='/api/local/library'?await deviceSync(request,env):
    accounts&&url.pathname==='/api/local/progress'?await localProgress(request,env):
    accounts&&url.pathname==='/api/admin/updates'?await adminUpdates(request,env):

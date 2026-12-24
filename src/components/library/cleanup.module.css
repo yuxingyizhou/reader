@@ -1,0 +1,19 @@
+.trigger{margin-left:auto;border:1px solid var(--line);color:var(--green)}
+.modal{margin:auto;width:min(530px,94vw);max-height:90dvh;overflow:auto;padding:clamp(16px,4vw,28px);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--white);color:var(--ink);box-shadow:var(--shadow-modal);text-align:left}
+.modal::backdrop{background:color-mix(in srgb,var(--ink) 32%,transparent)}
+.modal header,.days,.modal label,.modal footer,.estimate{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.modal h2{font:400 var(--font-section)/1.5 var(--serif);margin:0}
+.modal header button{font-size:24px}
+.days{margin:18px 0 10px}
+.modal .days button,.modal footer button{min-height:42px;border-radius:var(--radius-sm);border:1px solid var(--line);white-space:normal;padding:8px 10px}
+.modal .days button[aria-pressed=false],.modal footer button:not(.primary,.danger){background:var(--white);color:var(--green)}
+.days button{flex:1}
+.modal .days button[aria-pressed=true],.modal footer button.primary{background:var(--green);color:var(--white)}
+.modal footer button.danger{background:var(--color-danger);color:var(--white)}
+.modal label{justify-content:flex-start;padding:14px 0;border-bottom:1px solid var(--line)}
+.modal label input{width:17px;height:17px;min-height:0;accent-color:var(--green);margin:0}
+.modal span{margin-left:auto}
+.estimate{background:var(--color-surface-subtle);border-radius:var(--radius-md);padding:16px;margin:18px 0}
+.estimate strong{color:var(--green);font:400 24px Georgia,serif}
+.modal p{font-size:var(--font-control);color:var(--muted);line-height:1.7;margin:14px 0}
+.modal footer{justify-content:flex-end;margin-top:16px;flex-wrap:wrap}

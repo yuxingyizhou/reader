@@ -1,4 +1,6 @@
-import {pool} from './db.mjs'
+import {dailyCleanup} from './rss-cleanup.mjs'
+import {compactBatch,collectBodies,compactSnapshots} from './rss-storage.mjs'
+import {pool,transaction} from './db.mjs'
 import {runFeishuDaily} from '../src/server/cloudflare/library/rss/rss-feishu.ts'
 import {processOrganizerJobs} from '../src/server/cloudflare/library/organizer/book-organizer-jobs.ts'
 import {processCoverJobs,drainCoverCleanup} from '../src/server/cloudflare/book-covers/store.ts'
@@ -25,6 +27,21 @@ export async function runJobs(env,now=Date.now(),maintenance=false){
  })
 }
 export function startJobs(env){
+ const cursors=new Map([['rss_articles',0],['device_documents',0],['library_rss_article_state',null],['library_rss_archives',null]])
+ async function storage(){
+  try{
+   for(const [table,after] of cursors){
+    const migrate=table.startsWith('library_')?compactSnapshots:compactBatch
+    const next=await transaction(c=>migrate(c,table,after),{readCommitted:true})
+    if(next===null)cursors.delete(table)
+    else cursors.set(table,next)
+   }
+   await dailyCleanup()
+   await collectBodies(pool)
+  }catch(e){console.error('RSS maintenance failed',e.code||e.name)}
+  finally{setTimeout(storage,cursors.size?5000:600000).unref()}
+ }
+ setTimeout(storage,30000).unref()
  // Slow image hosts must not hold the digest lock or delay notifications.
  if(process.env.READER_LAB_FIXTURES!=='1'){
   async function covers(){
