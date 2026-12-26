@@ -92,7 +92,22 @@ export async function personalFeed(owner,url,options,load){
   ...(local.length>limit?{nextCursor:[cursorType,local[limit-1].seq]}:{})}
 }
 
-async function catalog(c,owner){
+// A shelf entry can outlive its files. Only advertise an available private copy.
+async function bookFiles(c,owner,storage){
+ const uploads=await rows(c,`SELECT book_id,filename,object_key,bytes FROM reader_uploads
+  WHERE owner_id=? AND status='ready' ORDER BY created_at DESC,id`,owner)
+ const names=new Map()
+ for(let i=0;i<uploads.length;i+=16){
+  const batch=uploads.slice(i,i+16).filter(u=>!names.has(u.book_id)&&/\.(epub|pdf|mobi)$/i.test(u.filename))
+  const objects=await Promise.all(batch.map(u=>storage.get(u.object_key)))
+  batch.forEach((u,j)=>{
+   if(!names.has(u.book_id)&&objects[j]?.size===Number(u.bytes)&&u.bytes>0)names.set(u.book_id,u.filename)
+  })
+ }
+ return names
+}
+
+async function catalog(c,owner,storage){
  const catalogs=new Map(),docs=new Map(), sources=new Map(), media=new Map(), books=new Map(), marks=new Map()
  for(const r of await rows(c,live+' FOR UPDATE',owner)){
   const id=hash(r.source_url)
@@ -118,10 +133,11 @@ async function catalog(c,owner){
   catalogs.set(id,s.id)
   docs.set('catalog:'+id,chapters.size?{id,base,title:s.title,files:[...chapters.values()]}:deleted)
  }
+ const names=await bookFiles(c,owner,storage)
  for(const b of await rows(c,`SELECT e.*,d.category,d.tags_json FROM shelf_entries e LEFT JOIN library_entry_details d ON d.entry_id=e.id WHERE e.user_id=? AND e.hidden=0 AND e.book_id IS NOT NULL FOR UPDATE`,owner)){
   const m=JSON.parse(b.metadata)
   books.set(b.id,b)
-  docs.set('book:'+b.id,{title:m.title,author:m.author,intro:m.intro??b.epub_intro,bookId:b.book_id,status:b.status,category:b.category,tags:JSON.parse(b.tags_json||'[]')})
+  docs.set('book:'+b.id,{filename:names.get(b.book_id),title:m.title,author:m.author,intro:m.intro??b.epub_intro,bookId:b.book_id,status:b.status,category:b.category,tags:JSON.parse(b.tags_json||'[]')})
  }
  for(const p of await rows(c,'SELECT * FROM reader_progress WHERE user_id=? AND value_json IS NOT NULL FOR UPDATE',owner)){
   if([...books.values()].some(b=>b.book_id===p.book_id))docs.set('epub:'+hash(p.book_id+':'+p.hash),{...JSON.parse(p.value_json),bookId:p.book_id,hash:p.hash,updatedAt:p.updated_at})
@@ -216,7 +232,7 @@ async function apply(c,owner,state,key,v){
     !Number.isFinite(v.progress)||v.progress<0||v.progress>1||!text(v.sectionHref,2048)||!Number.isSafeInteger(v.index)||v.index<0||v.index>100000)return
   if(!(await rows(c,"SELECT id FROM reader_uploads WHERE book_id=? AND sha256=? AND owner_id=? AND status='ready'",v.bookId,v.hash,owner)).length)return
   const fraction=Number.isFinite(v.fraction)?Math.min(1,Math.max(0,v.fraction)):0
-  const point={progress:v.progress,sectionHref:v.sectionHref,sectionLabel:String(v.sectionLabel||'').slice(0,512),cfi:'epubcfi(/6/'+(2*v.index+2)+'[reader-offset-'+Math.round(fraction*1000000)+']!/4/2:0)'}
+  const point={...(/^(pdf|mobi)\/\d+$/.test(v.sectionHref) ? {offset:Number.isSafeInteger(v.offset)?Math.max(0,Math.min(100000,v.offset)):0}:{}),progress:v.progress,sectionHref:v.sectionHref,sectionLabel:String(v.sectionLabel||'').slice(0,512),cfi:'epubcfi(/6/'+(2*v.index+2)+'[reader-offset-'+Math.round(fraction*1000000)+']!/4/2:0)'}
   const now=Date.now()
   await c.execute(`INSERT INTO reader_progress(user_id,book_id,hash,value_json,revision,state_version,updated_at,device_id)
    VALUES(?,?,?,?,1,1,?,?) ON DUPLICATE KEY UPDATE value_json=VALUES(value_json),revision=revision+1,state_version=state_version+1,updated_at=VALUES(updated_at),device_id=VALUES(device_id)`,
@@ -285,7 +301,7 @@ export async function deviceSync(request,env){
       ('deleted' in u.value&&(u.value.deleted!==true||u.rev===0||Object.keys(u.value).length!==1))))fail('INVALID_INPUT')
   const response=await transaction(async c=>{
    await c.execute('SELECT id FROM user WHERE id=? FOR UPDATE',[owner])
-   const state=await catalog(c,owner),{docs,sources,marks}=state
+   const state=await catalog(c,owner,env.READER_FILES),{docs,sources,marks}=state
    const previous=new Map((await rows(c,"SELECT * FROM device_documents WHERE owner_id=? AND doc_key NOT LIKE 'entry:%'",owner)).map(r=>[r.doc_key,r]))
    const write=async(key,value)=>{
     const payload=JSON.stringify(value),stamp=digest(payload)

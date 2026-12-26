@@ -1,3 +1,4 @@
+import {verifyDocument} from './verify-document.mjs'
 import {randomUUID} from 'node:crypto'
 import {transaction} from './db.mjs'
 import {assertOrigin} from '../src/server/cloudflare/security.ts'
@@ -9,7 +10,7 @@ import {metadataInput,shelfIdentity} from '../src/server/cloudflare/shelf/shelf-
 
 // The object has a random private key and cannot be read through Reader until commit.
 export async function deviceEpub(request,env){
- const object_key='epub/'+randomUUID()+'.epub'
+ let object_key
  let stored=false,committing=false
  try{
   if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405)
@@ -22,13 +23,19 @@ export async function deviceEpub(request,env){
   let input
   try{input=JSON.parse(Buffer.from(header,'base64').toString())}catch{fail('INVALID_INPUT')}
   const {filename,hash,title,author}=input??{}
-  if(typeof filename!=='string'||filename.length>240||!filename.toLowerCase().endsWith('.epub')||
-    /[\x00-\x1f/\\]/.test(filename)||!/^[a-f0-9]{64}$/.test(hash))fail('INVALID_INPUT')
-  const metadata=metadataInput({title,author})
+  if(typeof filename!=='string'||filename.length>240||!/\.(epub|pdf|mobi)$/i.test(filename)||
+    /[\x00-\x1f/\\]/.test(filename)||typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash))fail('INVALID_INPUT')
+  const format=filename.split('.').pop().toLowerCase()
+  object_key='epub/'+randomUUID()+'.'+format
+  const metadata=metadataInput({title,author,isbn:input.isbn||null})
   try{
    await env.READER_FILES.put(object_key,request.body,{sha256:hash,onlyIf:{etagDoesNotMatch:'*'}})
    stored=true
-   await verifyStoredEpub(env.READER_FILES,{bytes,object_key})
+   if(format==='epub')await verifyStoredEpub(env.READER_FILES,{bytes,object_key})
+   else {
+    const read=async(offset,length)=>Buffer.from(await (await env.READER_FILES.get(object_key,{range:{offset,length}})).arrayBuffer())
+    await verifyDocument(format,bytes,read)
+   }
   }catch{fail('INVALID_EPUB')}
   const result=await transaction(async c=>{
    await c.query("INSERT IGNORE INTO mutation_versions(scope,version) VALUES('business',0)")
