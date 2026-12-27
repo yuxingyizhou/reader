@@ -1,3 +1,4 @@
+import {isLevel} from '../../../lib/music/quality';
 import type {Env} from '../env';
 import {DomainError,fail} from '../errors';
 import type {MusicTrack,MusicPlaylist,Playback} from '../../../lib/music/types';
@@ -5,7 +6,7 @@ const actions={
  lyrics:{path:'/lyric',keys:['id']},
  qrKey:{path:'/login/qr/key',keys:[]},qrCreate:{path:'/login/qr/create',keys:['key']},qrCheck:{path:'/login/qr/check',keys:['key']},
  login:{path:'/login/status',keys:[]},playlists:{path:'/user/playlist',keys:['uid','offset']},tracks:{path:'/playlist/track/all',keys:['id','offset']},
- search:{path:'/cloudsearch',keys:['keywords','offset']},details:{path:'/song/detail',keys:['ids']},playback:{path:'/song/url/v1',keys:['id']}
+ search:{path:'/cloudsearch',keys:['keywords','offset']},details:{path:'/song/detail',keys:['ids']},playback:{path:'/song/url/v1',keys:['id','level']}
 } as const;
 export type NeteaseAction=keyof typeof actions;
 export function musicApiBase(value:string|undefined):URL{
@@ -24,7 +25,7 @@ export function mediaUrl(value:unknown):string|null{
 }
 export function toTrack(value:unknown):MusicTrack|null{const r=object(value),id=musicId(r.id);if(!id)return null;const a=object(r.al||r.album);return {id,title:text(r.name),artists:(Array.isArray(r.ar||r.artists)?r.ar||r.artists:[]).slice(0,12).map((x:unknown)=>text(object(x).name,100)).filter(Boolean),album:text(a.name),coverUrl:mediaUrl(a.picUrl),durationMs:Math.max(0,Math.min(86400000,Number(r.dt||r.duration)||0))};}
 export function toPlaylist(value:unknown):MusicPlaylist|null{const r=object(value),id=musicId(r.id);return id?{id,title:text(r.name),coverUrl:mediaUrl(r.coverImgUrl),trackCount:Math.max(0,Math.min(100000,Number(r.trackCount)||0))}:null;}
-export function toPlayback(value:unknown):Playback{const r=object(value),url=mediaUrl(r.url);if(!url)fail('MUSIC_UNPLAYABLE',422);return {url,trial:!!r.freeTrialInfo,expiresAt:Number(r.expi)>0?new Date(Date.now()+Math.min(86400,Number(r.expi))*1000).toISOString():null};}
+export function toPlayback(value:unknown):Playback{const r=object(value),url=mediaUrl(r.url);if(!url)fail('MUSIC_UNPLAYABLE',422);return {url,level:isLevel(r.level)?r.level:undefined,trial:!!r.freeTrialInfo,expiresAt:Number(r.expi)>0?new Date(Date.now()+Math.min(86400,Number(r.expi))*1000).toISOString():null};}
 export async function netease(env:Env,action:NeteaseAction,params:Record<string,string|number>,cookie?:string):Promise<unknown>{
  const config=actions[action];if(!config||Object.keys(params).some(k=>!(config.keys as readonly string[]).includes(k)))fail('MUSIC_INVALID_ACTION');
  const base=musicApiBase(env.NETEASE_API_BASE);
@@ -36,7 +37,7 @@ export async function netease(env:Env,action:NeteaseAction,params:Record<string,
  if(action==='qrCreate')form.set('qrimg','true');
  if(action==='search'){form.set('limit','30');form.set('type','1');}
  if(action==='playlists'||action==='tracks')form.set('limit',action==='tracks'?'50':'20');
- if(action==='playback')form.set('level','standard');
+ if(action==='playback'){const level=params.level===undefined?'standard':params.level;if(!isLevel(level))fail('INVALID_INPUT');form.set('level',level);}
  const headers:Record<string,string>={};if(env.NETEASE_ACCESS_CLIENT_ID&&env.NETEASE_ACCESS_CLIENT_SECRET){headers['CF-Access-Client-Id']=env.NETEASE_ACCESS_CLIENT_ID;headers['CF-Access-Client-Secret']=env.NETEASE_ACCESS_CLIENT_SECRET;}
  try{
   const response=await fetch(url.href,{method:'POST',body:form,headers,redirect:'manual',signal:AbortSignal.timeout(8000)});

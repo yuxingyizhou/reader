@@ -6,7 +6,7 @@ import {fail,json} from '../errors';
 import {netease,object,musicId,toTrack,toPlaylist,toPlayback} from './upstream';
 import {beginChallenge,createChallenge,claimPoll,openMusic,saveConnection,disconnectMusic,readConnection} from './vault';
 import {musicConfiguration} from './configuration';
-const inputs:Record<string,string[]>={qr:[],'qr/check':['id'],disconnect:[],search:['q','page'],playlists:['page'],tracks:['id','page'],details:['ids'],lyrics:['id'],playback:['id']};
+const inputs:Record<string,string[]>={qr:[],'qr/check':['id'],disconnect:[],search:['q','page'],playlists:['page'],tracks:['id','page'],details:['ids'],lyrics:['id'],playback:['id','level']};
 function page(value:unknown){if(value===undefined)return 1;if(!Number.isInteger(value)||Number(value)<1||Number(value)>200)fail('INVALID_INPUT');return Number(value);}
 function id(value:unknown){const n=musicId(value);if(!n)fail('INVALID_INPUT');return n;}
 function successful(value:unknown){const r=object(value);if(r.code&&r.code!==200)fail(r.code===301?'MUSIC_RECONNECT_REQUIRED':'MUSIC_UPSTREAM_UNAVAILABLE',r.code===301?409:502);return r;}
@@ -20,7 +20,7 @@ export async function routeMusic(request:Request,env:Env):Promise<Response>{
   if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);
   const configuration=await musicConfiguration(env);
   const actor=await authRuntime(env).resolveActor(request),requiresLogin=!actor||actor.isAnonymous;
-  const connected=configuration.enabled&&!requiresLogin&&!!await env.DB.prepare('SELECT 1 FROM music_connections WHERE user_id=?').bind(actor!.userId).first();return json({...configuration,connected,requiresLogin});
+  const row=configuration.enabled&&!requiresLogin?await env.DB.prepare('SELECT updated_at FROM music_connections WHERE user_id=?').bind(actor!.userId).first<{updated_at:number}>():null;return json({...configuration,connected:!!row,binding:row?String(row.updated_at):undefined,requiresLogin});
  }
  if(!(action in inputs))fail('NOT_FOUND',404);if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);
  const actor=await authRuntime(env).resolveActor(new Request(request.url,{headers:request.headers}));if(!actor)fail('UNAUTHENTICATED',401);if(actor.isAnonymous)fail('MUSIC_ACCOUNT_REQUIRED',403);
@@ -59,7 +59,7 @@ export async function routeMusic(request:Request,env:Env):Promise<Response>{
   return json({lines});
  }
  if(action==='playback'){
-  const requested=id(input.id),r=successful(await netease(env,'playback',{id:requested},connection.cookie)),rows=Array.isArray(r.data)?r.data:[],song=rows.find(row=>musicId(object(row).id)===requested);
+  const requested=id(input.id),r=successful(await netease(env,'playback',{id:requested,level:input.level===undefined?'standard':input.level},connection.cookie)),rows=Array.isArray(r.data)?r.data:[],song=rows.find(row=>musicId(object(row).id)===requested);
   if(rows.length&&!song)fail('MUSIC_PLAYBACK_MISMATCH',502,true);return json(toPlayback(song));
  }
  if(action==='details'){

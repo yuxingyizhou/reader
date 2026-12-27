@@ -18,3 +18,45 @@ it('never resumes the previous song when the newly selected song fails',async()=
 it('keeps explicit pause and mute when an old media error or ended event arrives',async()=>{const audio=fixture(),resolve=vi.fn(async()=>({url:'https://m701.music.126.net/song',trial:false,expiresAt:null})),p=new MusicPlayer(audio as any,resolve,()=>0);await p.play(song,[song,{...song,id:'2'}]);p.pause();audio.dispatchEvent(new Event('error'));audio.dispatchEvent(new Event('ended'));await new Promise(r=>setTimeout(r,0));expect(resolve).toHaveBeenCalledTimes(1);expect(p.state.playing).toBe(false);expect(p.state.currentTrack?.id).toBe('1');p.dispose();});
 it('seeks precisely within the actual audio duration, including a short trial, without resuming paused audio',async()=>{const audio=fixture(),p=new MusicPlayer(audio as any,async()=>({url:'https://m701.music.126.net/song',trial:true,expiresAt:null}),()=>0);await p.play(song);audio.duration=30;p.pause();p.seek(90);expect(audio.currentTime).toBe(30);p.seek(18.7);expect(audio.currentTime).toBe(18.7);expect(p.state.duration).toBe(30);expect(p.state.playing).toBe(false);expect(audio.play).toHaveBeenCalledTimes(1);p.dispose();});
 it('clears the previous timeline while resolving a different song and ignores seeks during loading',async()=>{const audio=fixture(),held=deferred(),p=new MusicPlayer(audio as any,async id=>id==='2'?held.promise:{url:'https://m701.music.126.net/song',trial:true,expiresAt:null},()=>0);await p.play(song);p.seek(50);const pending=p.play({...song,id:'2'});expect(p.state.duration).toBe(0);expect(p.state.trial).toBe(false);p.seek(70);expect(audio.currentTime).not.toBe(70);held.resolve({url:'https://m701.music.126.net/song-b',trial:false,expiresAt:null});await pending;p.dispose();});
+import {defaults,saveMusic,readMusic} from '../../src/lib/music/memory';
+it('restores paused and preserves position through quality changes and decode fallback',async()=>{
+ const audio=fixture(), levels:string[]=[];
+ const p=new MusicPlayer(audio as any,async(_,__,level)=>{
+  levels.push(level);
+  return {url:'https://m701.music.126.net/test',level,trial:false,expiresAt:null};
+ },()=>0);
+ const source={playlist:{id:'2',title:'Study',coverUrl:null,trackCount:1},page:1};
+ p.restore(song,[song],23,source);
+ expect(levels).toEqual([]);
+ await p.resume();
+ audio.dispatchEvent(new Event('loadedmetadata'));
+ expect(audio.currentTime).toBe(23);
+ Object.assign(audio,{error:{code:3}});
+ audio.dispatchEvent(new Event('error'));
+ await vi.waitFor(()=>expect(p.state.actual).toBe('lossless'));
+ p.setQuality('exhigh');
+ await vi.waitFor(()=>expect(p.state.actual).toBe('exhigh'));
+ expect(levels).toEqual(['hires','lossless','exhigh']);
+ expect(p.state.currentTime).toBe(23);
+ p.clear();
+ expect(p.state.source).toBeUndefined();
+ expect(p.state.actual).toBeUndefined();
+ p.dispose();
+});
+it('isolates music memory by account and binding and discards disabled history',()=>{
+ const storage=new Map<string,string>();
+ vi.stubGlobal('localStorage',{getItem:storage.get.bind(storage),setItem:storage.set.bind(storage)});
+ try{
+  const p=new MusicPlayer(fixture() as any,async()=>{throw Error()},()=>0);
+  const track={...song,url:'signed-playback-url'};
+  p.restore(track,[track],17);
+  saveMusic('user1','a',defaults,p.state);
+  expect(storage.get('user1')).not.toContain(track.url);
+  expect(readMusic('user1','a').session?.seconds).toBe(17);
+  expect(readMusic('user2','a').session).toBeUndefined();
+  expect(readMusic('user1','b').session).toBeUndefined();
+  saveMusic('user1','a',{...defaults,remember:false},p.state);
+  expect(readMusic('user1','a').session).toBeUndefined();
+  p.dispose();
+ }finally{vi.unstubAllGlobals()}
+});

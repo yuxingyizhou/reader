@@ -134,15 +134,6 @@
   background: #c7e4ac;
   pointer-events: none;
 }
-.music-panel .music-lyric-mode {
-  font-size: 14px;
-  color: inherit;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--white);
-  padding: 6px;
-  width: auto;
-}
 .music-panel .music-player-bottom {
   flex-wrap: wrap;
 }
@@ -192,4 +183,30 @@
   body:has(.reading-site .active-scene) .music-dock {
     bottom: min(164px, 30vh);
   }
+}
+
+.music-dock.cover-only.has-song{padding:0;width:58px;height:58px;border-radius:50%;border:0;box-shadow:0 4px 16px #16291b40}
+.music-dock.cover-only .dock-row{zoom:1}
+.music-dock.cover-only :is(.music-drag-handle,.music-dock-reset,.music-dock-controls,.dock-copy),.cover-only .dock-record:after{display:none}
+.music-dock.cover-only .music-open{padding:0;border-radius:50%;touch-action:none}
+.music-dock.cover-only .music-open .dock-record{width:58px;height:58px;border:2px solid #fffdf3;overflow:hidden;animation-duration:32s}
+.music-dock.cover-only .dock-record .music-artwork{width:100%;height:100%;place-items:center}
+body.reader-page-visible:not(.reader-focus-active) .music-dock.has-song,body:has(.room-entry) .music-dock.has-song{display:block}
+.music-panel .music-settings-menu{width:min(256px,80vw);padding:8px;border-radius:13px}
+.music-settings-menu :is(button[role=switch],.music-choice){display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px}
+.music-settings-menu .music-choice{justify-content:space-between;border-bottom:1px solid var(--line)}
+.music-choice span{padding:5px 8px;background:#edf1e5;border-radius:7px;font-size:13px}
+.music-settings-menu small{font-size:12px;color:var(--muted)}
+.music-settings-menu button[role=switch]:after{content:'';margin-left:auto;width:36px;height:21px;border-radius:14px;background:radial-gradient(circle at 10.5px,#fff 7px,transparent 8px),#bac1b1}
+.music-settings-menu button[aria-checked=true]:after{background:radial-gradient(circle at 25.5px,#fff 7px,transparent 8px),#58734f}
+.music-settings-menu button[disabled]{opacity:.5}
+.music-settings-menu button[role=switch]+button:not([role]){border-top:1px solid var(--line)}
+.music-levels{position:absolute;right:calc(100% + 9px);top:0;width:168px;display:grid;padding:6px;border-radius:12px;background:var(--white);border:1px solid var(--line);box-shadow:0 8px 25px #28362618}
+.music-levels button:before{content:'';display:inline-block;width:22px}
+.music-levels button[aria-pressed=true]{background:#e9efdf;color:#405a38;font-weight:600}
+.music-levels button[aria-pressed=true]:before{content:'✓'}
+.music-quality{display:inline-block;margin-left:9px;vertical-align:middle;font:600 11px/1.5 var(--sans);padding:1px 5px;color:#805920;border:1px solid #b99758;border-radius:5px;background:#fff7dd}
+@media(max-width:600px),(max-height:490px){
+ .music-panel .music-settings-menu{max-height:calc(85dvh - 70px);overflow:auto;right:-40px}
+ .music-levels{position:static;width:100%;box-shadow:none}
 }

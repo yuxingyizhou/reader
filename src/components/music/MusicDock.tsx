@@ -43,6 +43,7 @@ export default function MusicDock() {
       className={[
         'music-dock',
         track ? 'has-song' : '',
+        track && m.compact ? 'cover-only' : '',
         dock.dragging ? 'is-dragging' : '',
         m.playing ? 'is-playing' : '',
       ].join(' ')}
@@ -60,7 +61,7 @@ export default function MusicDock() {
           <GripVertical size={16} />
         </button>
         <button
-          className="music-open"
+          className="music-open" {...(track&&m.compact?dock.handleProps:{})}
           onClick={() => m.setOpen(!m.open)}
           aria-expanded={m.open}
           aria-label="打开音乐面板"
@@ -109,8 +110,8 @@ export default function MusicDock() {
           </button>
         )}
       </div>
-      {track && m.lyricMode !== 'off' && <Lyrics key={m.epoch + ':' + track.id} id={track.id} />}
-      {track && m.duration > 0 && (
+      {track && !m.compact && m.lyricMode !== 'off' && <Lyrics key={m.epoch + ':' + track.id} id={track.id} />}
+      {track && !m.compact && m.duration > 0 && (
         <div
           className="dock-progress"
           style={{ width: Math.min(100, (m.currentTime * 100) / m.duration) + '%' }}
