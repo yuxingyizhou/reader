@@ -7,4 +7,35 @@ try{const context=await browser.newContext({viewport:{width:1440,height:1000},re
  const gap=await reader.locator('.reader-footer-controls').evaluate(el=>
   document.documentElement.scrollHeight-Math.max(innerHeight,el.getBoundingClientRect().bottom+scrollY));
  assert.ok(gap<=24,'Unexpected blank space below reader controls: '+gap);
+ await reader.getByRole('button',{name:'全屏阅读',exact:true}).click();
+ await page.locator('.room-book-reader.reader-focus').waitFor({timeout:4000});
+ await reader.getByRole('button',{name:'阅读设置',exact:true}).click();
+ const size=reader.getByLabel('阅读字号');
+ await size.selectOption(await size.inputValue()==='20'?'22':'20');
+ const notice=page.getByText('排版已保存到这本书',{exact:true});
+ await notice.waitFor({timeout:4000});
+ const elapsed=notice.evaluate(el=>new Promise(resolve=>{
+  const start=performance.now();
+  const observer=new MutationObserver(()=>{
+   if(!el.isConnected){observer.disconnect();resolve(performance.now()-start)}
+  });
+  observer.observe(el.parentNode,{childList:true});
+ }));
+ const check=await notice.evaluate(el=>{
+  const r=el.getBoundingClientRect();
+  return {dx:r.x+r.width/2-innerWidth/2,dy:r.y+r.height/2-innerHeight/2,height:r.height,pointer:getComputedStyle(el).pointerEvents};
+ });
+ assert.ok(Math.abs(check.dx)<1&&Math.abs(check.dy)<1&&check.height<80,JSON.stringify(check));
+ assert.equal(check.pointer,'none');
+ await reader.getByRole('button',{name:'关闭阅读面板'}).click();
+ const before=await reader.locator('.reader-pagination>span').textContent();
+ await reader.locator('.reader-surface').focus();
+ await page.keyboard.press('ArrowRight');
+ await page.waitForFunction(text=>document.querySelector('.reader-pagination>span')?.textContent!==text,before,{timeout:2000});
+ await notice.waitFor({state:'hidden',timeout:3800});
+ const ms=await elapsed;assert.ok(ms>=2600&&ms<3600,String(ms));
+ console.log('PASS centered fullscreen layout notice',check,ms);
+ await page.mouse.move(10,10);
+ await reader.getByRole('button',{name:'退出全屏',exact:true}).click();
+ await reader.getByRole('button',{name:'全屏阅读',exact:true}).waitFor();
  await reader.locator('.reader-page[data-reader-slot="2"] iframe').evaluate(f=>f.contentDocument.body.focus());await reader.locator('.reader-surface').click({position:{x:450,y:150}});await page.keyboard.press('Control+f');await reader.getByRole('textbox',{name:'搜索书中内容',exact:true}).waitFor();await page.keyboard.press('Escape');await reader.locator('.reader-surface').focus();await page.keyboard.press('Control+b');await reader.getByRole('button',{name:'书签',exact:true}).click();await reader.getByRole('button',{name:'删除书签',exact:true}).waitFor();await reader.getByRole('button',{name:'更多阅读操作',exact:true}).click();await reader.getByRole('button',{name:'我的账户',exact:true}).click();await page.getByRole('link',{name:'管理用户账户',exact:true}).click();await page.getByRole('dialog',{name:'结束直接阅读',exact:true}).waitFor({timeout:6000});assert.equal(new URL(page.url()).pathname,'/read','Admin navigation must first offer the reading exit flow');await page.getByRole('button',{name:'返回阅读',exact:true}).click();await page.screenshot({path:'artifacts/private-direct-reader.png'});console.log('PASS shelf EPUB preview/private upload, direct reader without 3D, scoped search/bookmark shortcuts.');}finally{await browser.close();await server.stop();}

@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import {BookOpen} from 'lucide-react';
-import {useRouter} from 'next/navigation';
+import {useRouter,useSearchParams} from 'next/navigation';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {useReading} from '@/lib/use-reading';
 import {booksApi} from '@/lib/books';
@@ -21,6 +21,12 @@ import Dialog from '../shared/Dialog';
 type Intent={book:string;hash?:string;upload?:string;chooseVersions?:boolean};
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export default function DirectReader(){
+ const query=useSearchParams();
+ // A continuation link can change only the query while staying on /read.
+ const key=JSON.stringify(['book','version','upload','versions'].map(name=>query.get(name)));
+ return <ReadingSession key={key}/>;
+}
+function ReadingSession(){
  const app=useReading({restore:false}),router=useRouter(),[start,setStart]=useState(false),[intent,setIntent]=useState<Intent|null>(null),[book,setBook]=useState<Book|null>(null),[version,setVersion]=useState<{hash?:string;upload?:string}>({}),[loading,setLoading]=useState(true),[error,setError]=useState(''),[auth,setAuth]=useState(false),[exit,setExit]=useState(false),[exiting,setExiting]=useState(false),[note,setNote]=useState(''),[finished,setFinished]=useState(false);
  const leaveGuard=useRef<(()=>Promise<boolean>)|null>(null),target=useRef('/bookshelf'),resume=useRef(false),opened=useRef('');const registerLeave=useCallback((guard:()=>Promise<boolean>)=>{leaveGuard.current=guard;return()=>{if(leaveGuard.current===guard)leaveGuard.current=null;};},[]);
  const userId=app.identity?.profile.id,snapshot=app.reading?.snapshot,visit=snapshot?.visit;
@@ -36,9 +42,13 @@ export default function DirectReader(){
  async function requestExit(path='/bookshelf'){if(exiting||exit)return;if(leaveGuard.current&&!await leaveGuard.current())return;target.current=path;if(!visit){app.clearReading();router.push(path);return;}resume.current=visit.state==='reading';app.setWritingNote(true);setExit(true);setExiting(true);try{if(resume.current)await app.send('rest');}finally{setExiting(false);}}
  async function cancelExit(){if(exiting)return;setExit(false);app.setWritingNote(false);if(resume.current&&app.reading?.snapshot?.visit?.state==='resting')await app.send('resume');}
  async function finish(){if(exiting)return;setExiting(true);try{await app.leave(seconds>=MIN_READING_SECONDS?note:'');setExit(false);setFinished(true);router.push(target.current);}finally{setExiting(false);}}
+ async function openAccount(){
+  if(leaveGuard.current&&!await leaveGuard.current())return;
+  setAuth(true);
+ }
  async function returnToRoom(){if(leaveGuard.current&&!await leaveGuard.current())return;router.push('/');}
  const navigate=(event:React.MouseEvent<HTMLAnchorElement>,path:string)=>{if(snapshot){event.preventDefault();void requestExit(path).catch(()=>{});}};
- return <div className="direct-reader-site" data-mode="reader"><header className="direct-reader-header"><Link href="/" onClick={e=>navigate(e,'/')} className="brand">朝生暮死</Link><ApplicationNav active="reader" onRoom={()=>void returnToRoom()} onNavigate={path=>{if(snapshot)void requestExit(path).catch(()=>{});else router.push(path);}} onAccount={()=>void(async()=>{if(leaveGuard.current&&!await leaveGuard.current())return;setAuth(true);})()}/></header><main className="direct-reader-main">{start&&<ReadingStart/>}{loading&&<p role="status" className="direct-reader-message">正在打开你的书…</p>}{(error||app.error)&&<div className="direct-reader-message" role="alert"><p>{error||app.error}</p><button onClick={()=>{opened.current='';app.setError(null);setIntent(old=>old?{...old}:null);}}>重试</button><Link href="/bookshelf">返回我的书架</Link></div>}{book&&snapshot?.book&&userId&&!finished&&<RoomBookReader onBack={()=>void requestExit('/bookshelf').catch(()=>{})} onAccount={()=>void(async()=>{if(leaveGuard.current&&!await leaveGuard.current())return;setAuth(true);})()} onReturnRoom={()=>void returnToRoom()} key={userId+':'+book.id} userId={userId} book={book} requestedHash={version.hash} chooseVersions={intent?.chooseVersions} autoOpenUploadId={version.upload} state={visit?.state||null} seconds={displaySeconds} connection={app.reading?.connection||'offline'} onRest={()=>app.send('rest')} onResume={()=>app.send('resume')} onExit={()=>void requestExit().catch(()=>{})} registerLeaveGuard={registerLeave} registerDocument={app.registerReaderDocument} pageSound={false}/>} {!start&&!loading&&!snapshot&&!app.takeover&&!error&&!app.error&&<p className="direct-reader-message"><Link href="/bookshelf">回到我的书架，选择一本 EPUB</Link></p>}
+ return <div className="direct-reader-site" data-mode="reader"><header className="direct-reader-header"><Link href="/" onClick={e=>navigate(e,'/')} className="brand">朝生暮死</Link><ApplicationNav active="reader" onRoom={()=>void returnToRoom()} onNavigate={path=>{if(snapshot)void requestExit(path).catch(()=>{});else router.push(path);}} onAccount={openAccount}/></header><main className="direct-reader-main">{start&&<ReadingStart/>}{loading&&<p role="status" className="direct-reader-message">正在打开你的书…</p>}{(error||app.error)&&<div className="direct-reader-message" role="alert"><p>{error||app.error}</p><button onClick={()=>{opened.current='';app.setError(null);setIntent(old=>old?{...old}:null);}}>重试</button><Link href="/bookshelf">返回我的书架</Link></div>}{book&&snapshot?.book&&userId&&!finished&&<RoomBookReader onBack={()=>void requestExit('/bookshelf').catch(()=>{})} onAccount={openAccount} onReturnRoom={()=>void returnToRoom()} key={userId+':'+book.id} userId={userId} book={book} requestedHash={version.hash} chooseVersions={intent?.chooseVersions} autoOpenUploadId={version.upload} state={visit?.state||null} seconds={displaySeconds} connection={app.reading?.connection||'offline'} onRest={()=>app.send('rest')} onResume={()=>app.send('resume')} onExit={()=>void requestExit().catch(()=>{})} registerLeaveGuard={registerLeave} registerDocument={app.registerReaderDocument} pageSound={false}/>} {!start&&!loading&&!snapshot&&!app.takeover&&!error&&!app.error&&<p className="direct-reader-message"><Link href="/bookshelf">回到我的书架，选择一本 EPUB</Link></p>}
  {visit?.state==='prompt'&&!exit&&<Dialog label="阅读确认" onClose={()=>{}}><h2>还在和书相伴吗？</h2><p>已暂停计时。确认后继续；也可以结束这次阅读。</p><button className="button primary" onClick={()=>void app.send('confirm')}>我还在读</button><button className="button secondary" onClick={()=>void requestExit().catch(()=>{})}>先读到这里</button></Dialog>}
  {app.takeover&&book&&<Dialog label="在这里继续阅读" className="resume-reading-dialog" onClose={()=>app.setTakeover(null)}>
   <h2><BookOpen aria-hidden="true" size={26}/>在这里继续读？</h2>

@@ -10,6 +10,13 @@ import {coverImageUrl} from '@/lib/bookshelf/cover-image';
 import type {ShelfItem} from '@/lib/bookshelf/types';
 import type {ReaderRecentItem} from '@/lib/reader/state-types';
 function RecentCover({title,url}:{title:string;url:string|null}){const [failed,setFailed]=useState(false);return <span className="reader-recent-cover" aria-hidden="true"><span className="reader-recent-cover-text">{title}</span>{url&&!failed&&<img src={url} alt="" loading="lazy" onError={()=>setFailed(true)}/>}</span>;}
+export function continueReading(router:{push:(url:string)=>void}){
+ return (item:ReaderRecentItem,chooseVersions=false)=>{
+  const {scope,uploadId}=item;
+  const version=chooseVersions?'&versions=1':uploadId?'&upload='+uploadId:'';
+  router.push(`/read?book=${scope.bookId}&version=${scope.hash}${version}`);
+ };
+}
 export default function RecentReading({userId,revision=0,onContinue,heading=true,covers=[],shelfPreview=false}:{userId:string;revision?:number;onContinue:(item:ReaderRecentItem,chooseVersions?:boolean)=>void;heading?:boolean;covers?:ShelfItem[];shelfPreview?:boolean}){
  const [items,setItems]=useState<ReaderRecentItem[]>([]),[cursor,setCursor]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[refresh,setRefresh]=useState(0),generation=useRef(0),request=useRef<AbortController|null>(null);
  const [checking,setChecking]=useState(''),[unavailable,setUnavailable]=useState('');

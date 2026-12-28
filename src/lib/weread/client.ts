@@ -2,7 +2,18 @@ import {normalizeCandidate} from '../bookshelf/normalize';
 import type {ImportPreviewData} from '../bookshelf/types';
 import type {WereadProgress} from './types';
 const GATEWAY='https://i.weread.qq.com/api/agent/gateway';
-export const SKILL_VERSION='1.0.6';
+export async function requestWeread(fetcher:typeof fetch,apiKey:string,signal:AbortSignal,limit:number,api_name:string,params:Record<string,unknown>){
+ const response=await fetcher(GATEWAY,{
+  method:'POST',redirect:'manual',cache:'no-store',signal,
+  headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},
+  body:JSON.stringify({api_name,skill_version:SKILL_VERSION,...params})
+ });
+ if(response.status===401||response.status===403)throw Error('KEY_REJECTED');
+ if(response.status===429)throw Error('UPSTREAM_RATE_LIMITED');
+ if(!response.ok)throw Error('UPSTREAM_INVALID');
+ return readLimitedJson(response,limit);
+}
+const SKILL_VERSION='1.0.6';
 export async function readLimitedJson(response:Response,limit:number):Promise<any>{
  if(Number(response.headers.get('content-length'))>limit)throw Error('RESPONSE_TOO_LARGE');
  const reader=response.body?.getReader();if(!reader)throw Error('UPSTREAM_INVALID');let size=0;const chunks:Uint8Array[]=[];
@@ -17,9 +28,7 @@ export async function loadWereadProgress(apiKey:string,ids:string[],{fetcher,sig
  const stop=new AbortController(),total=AbortSignal.any([signal,stop.signal,AbortSignal.timeout(25_000)]),items:WereadProgress[]=[],failed:string[]=[];let cursor=0,stopped=false;
  await Promise.all([0,1].map(async()=>{while(cursor<ids.length&&!stopped){const externalId=ids[cursor++];
   try{
-   const r=await fetcher(GATEWAY,{method:'POST',redirect:'manual',cache:'no-store',signal:AbortSignal.any([total,AbortSignal.timeout(8000)]),headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},body:JSON.stringify({api_name:'/book/getprogress',skill_version:SKILL_VERSION,bookId:externalId})});
-   if(r.status===401||r.status===403)throw Error('KEY_REJECTED');if(r.status===429)throw Error('UPSTREAM_RATE_LIMITED');if(!r.ok)throw Error('UPSTREAM_INVALID');
-   const data=await readLimitedJson(r,100_000);if(stopped)return;
+   const data=await requestWeread(fetcher,apiKey,AbortSignal.any([total,AbortSignal.timeout(8000)]),100_000,'/book/getprogress',{bookId:externalId});if(stopped)return;
    // Live gateway readingTime matches ordinary reading totals; recordReadingTime is a separate counter.
    const b=data?.book;if(data?.errcode!=null&&data.errcode!==0||!b||data.bookId!=null&&data.bookId!==externalId||!Number.isInteger(b.progress)||b.progress<0||b.progress>100||!Number.isSafeInteger(b.readingTime)||b.readingTime<0||b.readingTime>10_000_000_000||b.updateTime!=null&&(typeof b.updateTime!=='number'||!Number.isFinite(b.updateTime)||b.updateTime<0))throw Error('UPSTREAM_INVALID');
    items.push({externalId,status:b.progress===100&&date(b.finishTime)?'read':b.progress>0||b.readingTime>0||b.isStartReading===1||b.isStartReading===true?'reading':'want',lastReadAt:date(b.updateTime),seconds:b.readingTime,progress:b.progress});
@@ -37,9 +46,7 @@ function date(seconds:unknown):string|null{if(typeof seconds!=='number'||!Number
 export async function loadWereadPreview(apiKey:string,{fetcher,signal}:{fetcher:typeof fetch;signal:AbortSignal}):Promise<ImportPreviewData>{
  const total=AbortSignal.any([signal,AbortSignal.timeout(20_000)]);
  async function gateway(api_name:string,params:Record<string,unknown>={}){
-  try{const r=await fetcher(GATEWAY,{method:'POST',redirect:'manual',cache:'no-store',signal:AbortSignal.any([total,AbortSignal.timeout(10_000)]),headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},body:JSON.stringify({api_name,skill_version:SKILL_VERSION,...params})});
-   if(r.status===401||r.status===403)throw Error('KEY_REJECTED');if(r.status===429)throw Error('UPSTREAM_RATE_LIMITED');if(!r.ok)throw Error('UPSTREAM_INVALID');
-   const data=await readLimitedJson(r,8_000_000);if(!data||typeof data!=='object'||Array.isArray(data))throw Error('UPSTREAM_INVALID');
+  try{const data=await requestWeread(fetcher,apiKey,AbortSignal.any([total,AbortSignal.timeout(10_000)]),8_000_000,api_name,params);if(!data||typeof data!=='object'||Array.isArray(data))throw Error('UPSTREAM_INVALID');
    // upgrade_info is advisory; validate the accompanying data for each endpoint.
    if(data.errcode!=null&&data.errcode!==0)throw Error('UPSTREAM_INVALID');return data;
   }catch(e){if(total.aborted||e instanceof Error&&['TimeoutError','AbortError'].includes(e.name))throw Error('UPSTREAM_TIMEOUT');throw e;}

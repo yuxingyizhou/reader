@@ -21,6 +21,7 @@ export function useReaderAnnotations(options:Options){
  const closeMenu=useCallback(()=>{menuDoc.current=null;setMenu(null);current.current.interaction.setMenu(false);clearSelections();},[clearSelections]);
  const keepEditor=useCallback(async()=>{await draftWrite.current.catch(()=>{});if(editorRef.current&&failedDraft.current)return false;editorRef.current=null;setEditor(null);current.current.interaction.setEditor(false);return true;},[]);
  const keeper=useRef(keepEditor);keeper.current=keepEditor;
+ const dismiss=useCallback((event:Event)=>{if((event.target as Element)?.closest?.('.reader-annotation-menu,.reader-note-editor'))return;if(current.current.interaction.consumeDismissPointer(event as PointerEvent)){event.preventDefault();event.stopImmediatePropagation();closeMenu();}},[closeMenu]);
  const bind=useRef<(entry:Bound)=>void>(()=>{});
  bind.current=entry=>{
   if(entry.cleanup||!modules.current)return;const {context}=entry,{doc}=context,layer=modules.current.layer.createAnnotationLayer(context);entry.layer=layer;layer.update(current.current.state.annotations);
@@ -41,7 +42,6 @@ export function useReaderAnnotations(options:Options){
   const down=(event:PointerEvent)=>{if(event.button===0&&layer.hitTest(event.clientX,event.clientY))current.current.interaction.setSelection(true);};
   const up=()=>{current.current.interaction.setSelection(selected());};
   const click=(event:MouseEvent)=>{if(event.button!==0||event.defaultPrevented||doc.getSelection()?.toString()||editorRef.current)return;const id=layer.hitTest(event.clientX,event.clientY);if(id){event.preventDefault();event.stopPropagation();openMenu(event,null,id);}};
-  const dismiss=(event:Event)=>{if((event.target as Element)?.closest?.('.reader-annotation-menu,.reader-note-editor'))return;if(current.current.interaction.consumeDismissPointer(event as PointerEvent)){event.preventDefault();event.stopImmediatePropagation();closeMenu();}};
   const escape=(event:KeyboardEvent)=>{if(event.key!=='Escape')return;if(editorRef.current){event.preventDefault();event.stopImmediatePropagation();void keeper.current();}else if(menuDoc.current){event.preventDefault();event.stopImmediatePropagation();closeMenu();}};
   doc.addEventListener('selectionchange',selectionChanged);doc.addEventListener('contextmenu',contextMenu);doc.addEventListener('pointerdown',down,true);doc.addEventListener('pointerup',up);doc.addEventListener('click',click);
   for(const type of ['pointerdown','pointerup','pointercancel','click'])doc.addEventListener(type,dismiss,true);doc.addEventListener('keydown',escape,true);
@@ -56,11 +56,10 @@ export function useReaderAnnotations(options:Options){
  useEffect(()=>{for(const entry of documents.current.values())entry.layer?.update(options.state.annotations);},[options.state.annotations]);
  useEffect(()=>{if(!draftError||!editor)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[draftError,editor]);
  useEffect(()=>{
-  const dismiss=(event:Event)=>{if((event.target as Element)?.closest?.('.reader-annotation-menu,.reader-note-editor'))return;if(current.current.interaction.consumeDismissPointer(event as PointerEvent)){event.preventDefault();event.stopImmediatePropagation();closeMenu();}};
   const key=(event:KeyboardEvent)=>{if(event.key==='Escape'&&(menuDoc.current||editorRef.current)){event.preventDefault();event.stopImmediatePropagation();if(editorRef.current)void keeper.current();else closeMenu();}};
   const moved=()=>{if(menuDoc.current)closeMenu();};for(const type of ['pointerdown','pointerup','pointercancel','click'])document.addEventListener(type,dismiss,true);document.addEventListener('keydown',key,true);window.addEventListener('resize',moved);window.addEventListener('scroll',moved,true);
   return()=>{for(const type of ['pointerdown','pointerup','pointercancel','click'])document.removeEventListener(type,dismiss,true);document.removeEventListener('keydown',key,true);window.removeEventListener('resize',moved);window.removeEventListener('scroll',moved,true);};
- },[closeMenu]);
+ },[closeMenu,dismiss]);
  const edit=(item:ReaderRecord<AnnotationValue>)=>{if(!item.value)return;closeMenu();const value=options.state.draftAnchors[item.id]||{...item.value,note:options.state.drafts[item.id]??item.value.note};setDraftError(false);failedDraft.current=false;editorRef.current={id:item.id,value};setEditor(editorRef.current);options.interaction.setEditor(true);options.onOpenNotes();};
  const save=async(id:string,value:AnnotationValue)=>{const {controller,scope}=current.current;if(!controller||!scope)throw new Error('Not ready');await controller.putAnnotation(id,value.mark==='none'&&!value.note.trim()?null:value);if(current.current.controller!==controller)return;await readerStateStore.saveDraft(scope,id,'');await controller.refreshLocal();if(current.current.controller!==controller)return;setDraftError(false);failedDraft.current=false;editorRef.current=null;setEditor(null);current.current.interaction.setEditor(false);closeMenu();};
  const remove=async(id:string)=>{const {controller,scope}=current.current;if(!controller||!scope)throw new Error('Not ready');await controller.putAnnotation(id,null);if(current.current.controller!==controller)return;await readerStateStore.saveDraft(scope,id,'');await controller.refreshLocal();if(current.current.controller===controller)closeMenu();};

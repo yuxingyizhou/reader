@@ -6,7 +6,7 @@
 .home-room-poster:hover .room-poster{filter:brightness(1.025)}
 .lobby-room-link>.room-poster,.lobby-solo .lobby-room-link>.room-poster{height:300px;background:transparent;filter:none}
 .lobby-room-link:hover>.room-poster{background:transparent}
-.lobby-room-meta{padding-top:12px}.lobby-public{gap:28px}.lobby-own{grid-template-columns:1.1fr 1fr}
+.lobby-room-meta{padding-top:12px}
 .room-entry{max-width:1700px;margin:0 auto;padding:20px 16px 46px;text-align:left}
 .room-entry-heading{display:grid;grid-template-columns:auto minmax(0,1fr) 94px;align-items:center;gap:26px;margin:0 0 24px!important}
 .room-entry-heading h1{font-size:var(--font-heading);font-family:var(--serif);font-weight:500;margin:0;line-height:1.5}

@@ -1,4 +1,4 @@
-import {readLimitedJson,SKILL_VERSION} from './client';
+import {requestWeread} from './client';
 export type LocalAnnualReadingReport={year:number;timeSeconds:number;readDays:number;months:number[];daily:{date:string;seconds:number}[];asOf:string};
 export function shanghaiYear(now=Date.now()):number{return new Date(now+28800000).getUTCFullYear();}
 export type WereadAnnualReport={year:number;source:'weread';fetchedAt:string;totalReadSeconds:number;readDays:number|null;months:(number|null)[];daily:{date:string;seconds:number}[];topBooks:{id:string;title:string;author:string;seconds:number}[];summary:{label:string;value:string}[];categories:{name:string;seconds:number}[];hourly:{hour:number;seconds:number|null}[]};
@@ -20,8 +20,6 @@ export function normalizeWereadAnnual(data:any,year:number,now=Date.now()):Werea
 export async function loadWereadAnnual(apiKey:string,year:number,{fetcher,signal}:{fetcher:typeof fetch;signal:AbortSignal}):Promise<WereadAnnualReport>{
  if(!/^wrk-\S+$/.test(apiKey)||apiKey.length>1024||!Number.isInteger(year)||year<2000||year>shanghaiYear())throw Error('INVALID_INPUT');
  const timeout=AbortSignal.any([signal,AbortSignal.timeout(20000)]);
- try{const r=await fetcher('https://i.weread.qq.com/api/agent/gateway',{method:'POST',redirect:'manual',cache:'no-store',signal:timeout,headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},body:JSON.stringify({api_name:'/readdata/detail',skill_version:SKILL_VERSION,mode:'annually',baseTime:Math.floor(Date.UTC(year,6,1)/1000)})});
-  if(r.status===401||r.status===403)throw Error('KEY_REJECTED');if(r.status===429)throw Error('UPSTREAM_RATE_LIMITED');if(!r.ok)throw Error('UPSTREAM_INVALID');
-  const d=await readLimitedJson(r,1_000_000);if(d?.errcode!=null&&d.errcode!==0)throw Error('UPSTREAM_INVALID');return normalizeWereadAnnual(d,year);
+ try{const d=await requestWeread(fetcher,apiKey,timeout,1_000_000,'/readdata/detail',{mode:'annually',baseTime:Math.floor(Date.UTC(year,6,1)/1000)});if(d?.errcode!=null&&d.errcode!==0)throw Error('UPSTREAM_INVALID');return normalizeWereadAnnual(d,year);
  }catch(e){if(timeout.aborted)throw Error('UPSTREAM_TIMEOUT');if(e instanceof Error&&['KEY_REJECTED','UPSTREAM_RATE_LIMITED','UPGRADE_REQUIRED','UPSTREAM_INVALID','RESPONSE_TOO_LARGE'].includes(e.message))throw e;throw Error('UPSTREAM_INVALID');}
 }

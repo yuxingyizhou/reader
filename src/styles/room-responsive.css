@@ -23,7 +23,7 @@ body:has(.reading-site .active-scene) .music-dock{left:20px;right:auto}
  .reading-site .sound-volume input{width:200px;min-height:32px}
  .reading-site .room-note,.reading-site .mekuru-scene-instruction{font-size:13px}
  .reading-site .room-note{margin:12px 0 16px}
- .reading-site .read-book-link{font-size:15px;margin-top:12px;min-height:44px}
+
 }
 
 /* Touch layout also works with different Android display scaling and rotation. */
@@ -50,7 +50,7 @@ body:has(.reading-site .active-scene) .music-dock{left:20px;right:auto}
  .reading-site .sound-volume button{min-height:44px;font-size:13px;padding-inline:8px}
  .reading-site .sound-volume input{width:180px;min-height:44px}
  .reading-site .room-note{font-size:13px;line-height:1.8;margin:10px 0 14px}
- .reading-site .read-book-link{font-size:15px;min-height:44px;margin-top:6px}
+
  .reading-site .mekuru-scene-instruction{font-size:12px}
  .reading-site .mekuru-seat-label{min-width:40px;min-height:36px;padding:7px 10px;font-size:12px}
  .reading-site .room-book-reader:not(.reader-focus){width:calc(100vw - 32px);margin-top:40px}

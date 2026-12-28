@@ -49,7 +49,6 @@
     "pdfjs-dist": "6.5.438",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-markdown": "10.1.0",
     "resend": "6.30.0",
     "three": "0.186.1"
   },
