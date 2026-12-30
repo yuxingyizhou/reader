@@ -1,7 +1,7 @@
 import type {Env} from '../../env';
 import type {Actor} from '../../protocol';
 import type {OrganizerEdition,OrganizerFact,OrganizerPreviewInput,OrganizerProposal,OrganizerSettings,OrganizerSource,OrganizerTerm,PilotGroup} from '../../../../lib/library/book-organizer';
-import {organizerStarterTerms} from '../../../../lib/library/book-organizer-vocabulary';
+import {organizerStarterTerms,withBookCategories} from '../../../../lib/library/book-organizer-vocabulary';
 import {one,statement} from '../../db';
 import {fail} from '../../errors';
 import {date,keys,record,revision,text} from '../validation';
@@ -47,7 +47,7 @@ export const automation = (db:D1Database,owner:string) => one<OrganizerAutomatio
 function settings(row:Config|null, automated:OrganizerAutomation|null, canPublish:boolean):OrganizerSettings {
  return {
   provider:row?.provider||'deepseek',baseUrl:row?.base_url||DEEPSEEK_BASE,model:row?.model||'deepseek-flash',
-  configured:!!row?.credential,revision:row?.revision||0,terms:row?JSON.parse(row.terms_json):organizerStarterTerms,
+  configured:!!row?.credential,revision:row?.revision||0,terms:row?withBookCategories(JSON.parse(row.terms_json)):organizerStarterTerms,
   autoFill:!!automated?.auto_fill,autoPublish:canPublish&&!!automated?.auto_publish,
   pilotVerified:!!automated?.pilot_verified_at,canPublish
  };
@@ -89,7 +89,7 @@ export async function organizerSettingsChange(env:Env,actor:Actor,input:Record<s
  const same=old?.provider===provider&&old.base_url===baseUrl;
  if(old?.credential&&!same&&!key&&!input.removeKey)fail('ORGANIZER_KEY_REQUIRED',409);
  const credential=key?await seal(env,JSON.stringify(['credential',owner,endpoint]),key):same&&!input.removeKey?old.credential:null;
- const row:Config={provider,base_url:baseUrl,model,credential,terms_json:JSON.stringify(terms(input.terms)),revision:(old?.revision||0)+1};
+ const row:Config={provider,base_url:baseUrl,model,credential,terms_json:JSON.stringify(withBookCategories(terms(input.terms))),revision:(old?.revision||0)+1};
  return {result:settings(row,{auto_fill:Number(autoFill),auto_publish:Number(autoPublish),pilot_verified_at:automated?.pilot_verified_at||null},actor.role==='admin'),statements:[
   statement(`INSERT INTO library_book_organizer(owner_id,provider,base_url,model,credential,terms_json,revision)
    VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner_id) DO UPDATE SET provider=excluded.provider,base_url=excluded.base_url,
@@ -123,7 +123,7 @@ export async function currentBook(db:D1Database,owner:string,id:string,includeHi
 }
 export async function organizerVocabulary(db:D1Database,owner:string){
  const row=await config(db,owner);
- return {revision:row?.revision||0,terms:row?JSON.parse(row.terms_json) as OrganizerTerm[]:organizerStarterTerms};
+ return {revision:row?.revision||0,terms:row?withBookCategories(JSON.parse(row.terms_json)):organizerStarterTerms};
 }
 
 function httpsLink(value:unknown){
@@ -168,7 +168,7 @@ export async function previewOrganizer(env:Env,owner:string,input:OrganizerPrevi
   (group==='isbn'&&!isbn)||(group==='identity'&&(!!book.isbn||!book.author.trim()))||
   (input.chineseTranslation===true&&group!=='isbn')))fail('ORGANIZER_PILOT_SAMPLE',409);
  const row=await config(env.DB,owner),revision=row?.revision||0;
- const vocabulary:OrganizerTerm[] = row?JSON.parse(row.terms_json):organizerStarterTerms;
+ const vocabulary:OrganizerTerm[] = row?withBookCategories(JSON.parse(row.terms_json)):organizerStarterTerms;
  const matched=await matchBook(catalogClient(env,fetcher,cacheOnly),{
   ...book,language:language||book.language,translator:text(input.translator,100)||book.translator,
   publisher:text(input.publisher,120)||book.publisher

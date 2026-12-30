@@ -115,3 +115,30 @@
 @media(max-width:640px){.railControl{display:none}}
 @media(prefers-reduced-motion:reduce){.displayBook:is(:hover,:focus-visible){transform:none;transition:none}}
 :global(html[data-library-theme="dark"]) .display{background:radial-gradient(ellipse at 50% 35%,#344d41,#172820 85%)}
+
+.catalogHeader .heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin:18px 0 0;overflow-wrap:anywhere}
+.catalogHeader .identity{gap:12px;min-width:0}
+.catalogHeader .identity h1{font-size:clamp(22px,2vw,30px);line-height:1.3;margin:0}
+.catalogHeader .heading>p{margin:0;font-size:14px}
+.catalogHeader :is(.portrait,.monogram){width:42px;height:42px;font-size:21px}
+.catalogHeader summary{cursor:pointer}
+.catalogHeader details[open]{flex-basis:100%;white-space:pre-line}
+.page .collection .tabs{margin:10px 0 14px}
+
+.page:has(.catalogHeader){padding-top:0}
+.page:has(.catalogHeader) .masthead{min-height:52px;padding-block:4px}
+.catalogHeader .identity h1{font-family:var(--serif),serif;font-weight:500;letter-spacing:.045em}
+
+.page .catalogHeader{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 20px}
+.page .catalogHeader .tabs{margin:8px 0;min-width:0}
+.page .catalogHeader .heading{margin:12px 0}
+.page .catalogHeader .identity{max-width:100%}
+@media(max-width:640px){
+ .page .catalogHeader .tabs{width:100%;margin:0 0 10px}
+ .page .catalogHeader .heading{gap:8px}
+ .page .catalogHeader .identity h1{font-size:19px}
+}
+
+@media(min-width:1100px){
+ .page:has(.catalogHeader):has(canvas){max-width:1900px;width:96%;box-sizing:border-box}
+}

@@ -36,7 +36,7 @@ export async function executeShelfImport(db:D1Database,actor:Actor,input:ApiRequ
  if(receipt){if(receipt.payload_hash!==payloadHash)fail('SEQ_CONFLICT',409);return JSON.parse(receipt.response) as ImportBatchResult;}
  type Planned={id:string;metadata:ShelfMetadata;identity:string;status:string;source:string;addedAt:number;externalReadAt:number|null};
  type PlannedSource={provider:string;externalId:string;entryId:string;progress:number|null;private:number};
- const detailRows=await read<Record<string,unknown>>(db,{sql:'SELECT * FROM library_entry_details WHERE owner_id=?',params:[actor.userId]}),detailMap=new Map(detailRows.map(r=>[String(r.entry_id),detailsRow(r)])),detailChanges:(LibraryDetails&{id:string})[]=[];
+ const detailRows=await read<Record<string,unknown>>(db,{sql:'SELECT * FROM library_entry_details WHERE owner_id=?',params:[actor.userId]}),detailMap=new Map(detailRows.map(r=>[String(r.entry_id),{...detailsRow(r),category:r.category as string|null}])),detailChanges:(LibraryDetails&{id:string})[]=[];
  const additions:Planned[]=[],updates:Planned[]=[],newSources:PlannedSource[]=[],updatedSources:PlannedSource[]=[],items:ShelfItem[]=[];let skipped=0;
  const seenRows=new Set<string>();
  for(const value of a.p_rows){

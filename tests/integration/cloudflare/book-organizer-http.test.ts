@@ -40,7 +40,7 @@ it('validates evidence, conditionally writes, refreshes an existing publication,
    expect(prompt).not.toContain('授权文案只用于展示');
    expect(prompt).not.toContain('授权说明');
   }
-  const content=input.messages[0].content==='Reply with OK.'?'OK':JSON.stringify({categoryId:'history',tagIds:invalidOutput?['unknown']:['cities']});
+  const content=input.messages[0].content==='Reply with OK.'?'OK':JSON.stringify({categoryId:'category-history',tagIds:invalidOutput?['unknown']:['cities']});
   return Response.json({choices:[{message:{content}}]});
  }});
  try{
@@ -63,20 +63,20 @@ it('validates evidence, conditionally writes, refreshes an existing publication,
   const book=await add(),root='/api/library/organizer/',details='/api/library/entries/'+book.id+'/details';
   const initial=await ok<OrganizerSettings>(await call(root+'settings'));
   expect(initial).toMatchObject({configured:false,autoFill:false,autoPublish:false,pilotVerified:false});
-  expect(initial.terms.filter(term=>term.kind==='category')).toHaveLength(12);
+  expect(initial.terms.filter(term=>term.kind==='category')).toHaveLength(6);
   expect(initial.terms.filter(term=>term.kind==='topic')).toHaveLength(48);
   const settings={provider:'deepseek',model:'deepseek-flash',revision:0,terms,key};
   expect(await ok(await call(root+'settings','PATCH',{...settings,provider:'compatible',baseUrl:'https://unapproved.example/v1'}),400))
    .toMatchObject({error:{code:'ORGANIZER_ENDPOINT'}});
   await ok(await call(root+'settings','PATCH',{...settings,autoFill:true}),409);
   const saved=await ok(await call(root+'settings','PATCH',settings));
-  expect(saved).toMatchObject({configured:true,revision:1,terms});
+  expect(saved).toMatchObject({configured:true,revision:1,terms:expect.arrayContaining([terms[1]])});
   expect(saved).not.toHaveProperty('key');
   expect(await h.db.prepare('SELECT credential FROM library_book_organizer').first('credential')).not.toContain(key);
   expect(await ok(await call(root+'test','POST',{}))).toEqual({ok:true});
 
   const plan=await ok<OrganizerProposal>(await call(root+'generate','POST',{entryId:book.id}));
-  expect(plan).toMatchObject({intro:null,category:terms[0],tags:[terms[1]],edition:{id:'OL123M'}});
+  expect(plan).toMatchObject({intro:null,category:{label:'历史',id:'category-history'},tags:[terms[1]],edition:{id:'OL123M'}});
   invalidOutput=true;
   expect(await ok(await call(root+'generate','POST',{entryId:book.id}),400)).toMatchObject({error:{code:'ORGANIZER_OUTPUT'}});
   invalidOutput=false;
@@ -99,9 +99,9 @@ it('validates evidence, conditionally writes, refreshes an existing publication,
   expect(await ok(await call(publicPath))).toMatchObject({books:[{intro:null,category:null}]});
   const accepted=await ok<{auditId:string}>(await call(root+'apply','POST',{token:proposal.token,intro:true,category:true,tags:true}));
   expect(accepted).toMatchObject({intro:'saved',category:'saved',tags:'saved'});
-  expect(await ok(await call(details))).toMatchObject({category:'历史与传记',tags:['城市']});
+  expect(await ok(await call(details))).toMatchObject({category:'历史',tags:['城市']});
   const publicBook=(await ok<{books:Record<string,unknown>[]}>(await call(publicPath))).books[0];
-  expect(publicBook).toMatchObject({title:book.title,intro:proposal.intro,category:'历史与传记'});
+  expect(publicBook).toMatchObject({title:book.title,intro:proposal.intro,category:'历史'});
   expect(publicBook).not.toHaveProperty('tags');
   await ok(await call('/api/library/jev','PATCH',{apiKey:'fixture-jev',expectedRevision:0,enabled:true,publicEnabled:true}));
   await ok(await call(publicPath+'/recommend','POST',{query:'城的历史'}));
@@ -110,7 +110,7 @@ it('validates evidence, conditionally writes, refreshes an existing publication,
   expect(await ok(await call(root+'receipt?id='+accepted.auditId))).toMatchObject({evidence:{vocabularyRevision:1,sources:expect.arrayContaining([{url:authorization.url,license:'public-display-permitted',credit:authorization.credit,licenseUrl:authorization.licenseUrl}])}});
 
   expect(await ok(await call(root+'withdraw','POST',{id:accepted.auditId,url:authorization.url}))).toEqual({withdrawn:true});
-  expect(await ok(await call(publicPath))).toMatchObject({books:[{intro:null,category:'历史与传记'}]});
+  expect(await ok(await call(publicPath))).toMatchObject({books:[{intro:null,category:'历史'}]});
   expect(await ok(await call(root+'generate','POST',{entryId:book.id,authorization}),409)).toMatchObject({error:{code:'ORGANIZER_SOURCE_WITHDRAWN'}});
   const detail=await ok<{revision:number}>(await call(details));
   await ok(await call(details,'PATCH',{expectedRevision:detail.revision,tags:['用户手填']}));

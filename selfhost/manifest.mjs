@@ -24,5 +24,6 @@ try{
   if(!saved||saved.bytes!==Number(row.bytes)||row.sha256&&saved.sha256!==row.sha256)throw Error('Object mismatch')
  }
  const referenced=new Set(objects.map(row=>hash(row.object_key)))
+ for(const row of objects)if(row.object_key.startsWith('covers/'))referenced.add(hash('covers/thumb/'+hash(row.object_key)))
  console.log(JSON.stringify({tables,files,unreferenced:Object.keys(files).filter(key=>!referenced.has(key)).length}))
 }finally{await db.end()}

@@ -15,9 +15,15 @@ import {registered} from '../reader/reader-file-state';
 import {json,fail} from '../errors';
 import {body,assertOrigin} from '../security';
 import {libraryRead} from './service';
-import {publicLibrary,publicCover} from './publications';
+import {publicLibrary,publicCover,publicCoverStates} from './publications';
 export async function routeLibrary(request:Request,env:Env):Promise<Response>{const u=new URL(request.url),path=u.pathname;
- if(path.startsWith('/api/public/library/')){const recommendation=/^\/api\/public\/library\/([a-f0-9-]{36})\/recommend$/.exec(path);if(recommendation){if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);return json(await coordinator(env).jevRecommend(new Request(request.url,{headers:request.headers}),recommendation[1],await body(request)));}if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);const cover=/^\/api\/public\/library\/([a-f0-9-]{36})\/covers\/(\d+)$/.exec(path);if(cover)return publicCover(env,cover[1],Number(cover[2]));const m=/^\/api\/public\/library\/([a-f0-9-]{36})$/.exec(path);if(!m)fail('NOT_FOUND',404);return json(await publicLibrary(env.DB,m[1]));}
+ if(path.startsWith('/api/public/library/')){const recommendation=/^\/api\/public\/library\/([a-f0-9-]{36})\/recommend$/.exec(path);if(recommendation){if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);assertOrigin(request,env);return json(await coordinator(env).jevRecommend(new Request(request.url,{headers:request.headers}),recommendation[1],await body(request)));}if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);const states=/^\/api\/public\/library\/([a-f0-9-]{36})\/cover-states$/.exec(path);
+ if(states){
+  const indexes=new URL(request.url).searchParams.getAll('id');
+  if(!indexes.length||indexes.length>40||indexes.some(i=>!/^\d{1,8}$/.test(i)))fail('INVALID_INPUT');
+  return json(await publicCoverStates(env.DB,states[1],indexes));
+ }
+ const cover=/^\/api\/public\/library\/([a-f0-9-]{36})\/covers\/(\d+)$/.exec(path);if(cover)return publicCover(env,cover[1],Number(cover[2]),request);const m=/^\/api\/public\/library\/([a-f0-9-]{36})$/.exec(path);if(!m)fail('NOT_FOUND',404);return json(await publicLibrary(env.DB,m[1]));}
  if(path==='/api/library/weread/annual')return routeWereadAnnual(request,env);
  const actor=registered(await authRuntime(env).resolveActor(new Request(request.url,{headers:request.headers})));
  if(request.method!=='GET')assertOrigin(request,env);

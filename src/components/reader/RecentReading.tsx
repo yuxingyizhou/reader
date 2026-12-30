@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {useCover} from '../shared/useCover';
 import Link from 'next/link';
 import {RefreshCw} from 'lucide-react';
 import {readerSyncApi} from '@/lib/reader/sync-api';
@@ -9,7 +10,7 @@ import {subscribeIdentityInvalidation} from '@/lib/auth-client';
 import {coverImageUrl} from '@/lib/bookshelf/cover-image';
 import type {ShelfItem} from '@/lib/bookshelf/types';
 import type {ReaderRecentItem} from '@/lib/reader/state-types';
-function RecentCover({title,url}:{title:string;url:string|null}){const [failed,setFailed]=useState(false);return <span className="reader-recent-cover" aria-hidden="true"><span className="reader-recent-cover-text">{title}</span>{url&&!failed&&<img src={url} alt="" loading="lazy" onError={()=>setFailed(true)}/>}</span>;}
+function RecentCover({title,url}:{title:string;url:string|null}){const image=useCover(url,true);return <span className="reader-recent-cover" aria-hidden="true"><span className="reader-recent-cover-text">{title}</span>{image.src&&<img src={image.src} alt="" loading="lazy" onLoad={image.onLoad} onError={image.onError}/>}</span>;}
 export function continueReading(router:{push:(url:string)=>void}){
  return (item:ReaderRecentItem,chooseVersions=false)=>{
   const {scope,uploadId}=item;

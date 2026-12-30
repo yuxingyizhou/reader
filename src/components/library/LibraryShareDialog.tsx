@@ -12,6 +12,7 @@ const defaultScope:PublicationScope={articles:false,subscriptions:false,reading:
 const options=[
  {key:'articles',label:'公开文章'},
  {key:'subscriptions',label:'公开订阅'},
+ {key:'epubCovers',label:'公开 EPUB 封面',description:'仅展示内嵌封面，电子书文件仍为私有。'},
  {key:'reading',label:'公开阅读记录',description:'五星书籍和每年读完的书目数量。'},
 ] as const;
 
@@ -61,7 +62,7 @@ export default function LibraryShareDialog({onClose,onChanged}:{onClose:()=>void
    <div className={styles.options} aria-label="公开内容范围">
     {options.map(option=><label key={option.key}>
      <span>{option.label}{'description' in option&&<small>{option.description}</small>}</span>
-     <input type="checkbox" role="switch" aria-label={option.label} checked={scope[option.key]} disabled={saving||!!error||legacy}
+     <input type="checkbox" role="switch" aria-label={option.label} checked={!!scope[option.key]} disabled={saving||!!error||legacy}
       onChange={event=>void save(enabled,{...scope,[option.key]:event.target.checked})}/>
     </label>)}
    </div>

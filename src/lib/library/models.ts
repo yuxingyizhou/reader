@@ -11,7 +11,7 @@ export interface LibraryProfile extends PublicLibraryProfile {revision:number}
 export interface LibraryStats {readCount:number;knownReadPages:number;missingPages:number;missingCompletedDate:number;missingRating:number;averageRating:number|null;byYear:{year:number;count:number;pages:number}[];byCategory:{label:string;count:number}[];byAuthor:{label:string;count:number}[];byRating:{rating:number;count:number}[];localSeconds:number;wereadSeconds:number;fiveStarIds:string[];readingIds:string[]}
 export interface LibraryOverview {books:LibraryBook[];counts:{books:number;want:number;reading:number;read:number;articles:number;newsletters:number};stats:LibraryStats;revision:number}
 export type PublicField='rating'|'category'|'tags';
-export interface PublicationScope {articles:boolean;subscriptions:boolean;reading:boolean}
+export interface PublicationScope {epubCovers?:boolean;articles:boolean;subscriptions:boolean;reading:boolean}
 export interface PublicReadingSummary {fiveStarBookIndexes:number[];years:{year:number;count:number}[]}
 export interface LibraryExhibition {id:string;title:string;books:{entryId:string;note:string}[]}
 export interface PublicExhibition {id:string;title:string;books:{bookId:string;note:string}[]}

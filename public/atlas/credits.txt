@@ -1,0 +1,2 @@
+Jiangnan roof profiles and stepped landings adapted from buildings.mjs.
+Jiangnan window lattice adapted from buildings.mjs, see jiangnan-LICENSE.txt.

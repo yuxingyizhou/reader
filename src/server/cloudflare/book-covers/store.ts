@@ -83,7 +83,7 @@ export async function coverStats(env:Env){
 export async function processCoverJobs(env:Env,limit=3,options:Options={}){
  if(!env.READER_FILES)return {processed:0};const now=Date.now();
  const jobs=await read<{entry_id:string}>(env.DB,{sql:"SELECT entry_id FROM book_covers WHERE state='queued' OR (state='failed' AND attempts<3 AND retry_at<=?) OR (state='saving' AND retry_at<=?) ORDER BY updated_at,entry_id LIMIT ?",params:[now,now,Math.max(1,Math.min(10,limit))]});
- for(const job of jobs)await saveCover(env,job.entry_id,options);await drainCoverCleanup(env,5);return {processed:jobs.length};
+ await Promise.all(jobs.map(job=>saveCover(env,job.entry_id,options)));await drainCoverCleanup(env,5);return {processed:jobs.length};
 }
 // R2 对象已写入而数据库指针未提交时，进程可能中断。
 // 带宽限期的分页清理避开进行中的写入，对象键始终唯一。

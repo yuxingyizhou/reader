@@ -15,12 +15,12 @@ const unchecked={intro:false,category:false,tags:false};
 const cleanAuthorization={description:'',url:'',licenseUrl:'',credit:'',confirmed:false};
 const makeRow=(book:OrganizerBookSummary):Row=>({book,language:'',publisher:'',translator:'',editionId:'',fields:unchecked});
 const kindLabels={category:'主类',topic:'主题',genre:'体裁'};
-const listTerms=(terms:OrganizerTerm[])=>terms.map(term=>[term.id,kindLabels[term.kind],term.label,term.definition].join(' | ')).join('\n');
+const listTerms=(terms:OrganizerTerm[])=>terms.filter(term=>term.kind!=='category').map(term=>[term.id,kindLabels[term.kind],term.label,term.definition].join(' | ')).join('\n');
 function parseTerms(value:string):OrganizerTerm[]{
  return value.split(/\r?\n/).filter(line=>line.trim()).map(line=>{
   const [id,kind,label,definition,...rest]=line.split('|').map(part=>part.trim());
-  if(!id||!label||!definition||rest.length||!['主类','主题','体裁'].includes(kind))throw Error('VOCABULARY');
-  return {id,kind:kind==='主类'?'category':kind==='主题'?'topic':'genre',label,definition};
+  if(!id||!label||!definition||rest.length||!['主题','体裁'].includes(kind))throw Error('VOCABULARY');
+  return {id,kind:kind==='主题'?'topic':'genre',label,definition};
  });
 }
 
@@ -61,7 +61,7 @@ export default function BookOrganizer({items,onClose,onChanged}:{items:Organizer
  async function save(removeKey=false){
   if(!settings||busyAny)return;
   let terms:OrganizerTerm[];
-  try{terms=parseTerms(vocabulary);}catch{setError('每行填写 ID | 主类、主题或体裁 | 名称 | 适用定义。');return;}
+  try{terms=parseTerms(vocabulary);}catch{setError('每行填写 ID | 主题或体裁 | 名称 | 适用定义。');return;}
   setBusy(true);setError('');setStatus('');
   const key=apiKey.trim();setApiKey('');
   try{
@@ -174,8 +174,8 @@ export default function BookOrganizer({items,onClose,onChanged}:{items:Organizer
     <label className="field">API Key<input value={apiKey} type="password" autoComplete="new-password" maxLength={1024}
      placeholder={settings.configured?'已配置，留空保留':'填写密钥'} disabled={busy} onChange={event=>setApiKey(event.target.value)}/></label>
    </div>
-   <label className="field">受控词表<textarea value={vocabulary} rows={7} maxLength={30000} spellCheck={false} disabled={busy}
-    placeholder="ID | 主类、主题或体裁 | 名称 | 适用定义" onChange={event=>setVocabulary(event.target.value)}/></label>
+   <label className="field">主题与体裁词表<textarea value={vocabulary} rows={7} maxLength={30000} spellCheck={false} disabled={busy}
+    placeholder="ID | 主题或体裁 | 名称 | 适用定义" onChange={event=>setVocabulary(event.target.value)}/></label>
    <button type="button" className="quiet-link" disabled={busy} onClick={()=>setVocabulary(listTerms(organizerStarterTerms))}>载入首发中文词表</button>
    <fieldset className="organizer-options" disabled={busy}>
     <legend>自动整理</legend>

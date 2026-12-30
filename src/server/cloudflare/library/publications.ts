@@ -1,3 +1,5 @@
+import {storedCategory} from '../../../lib/bookshelf/categories';
+import {serveCover,coverStates} from '../book-covers/images';
 import {sha256Hex} from '../../../lib/digest';
 import {libraryAvatar} from '../../../lib/library/avatar';
 import type {Actor} from '../protocol';
@@ -35,9 +37,10 @@ function retainExhibitBooks(lists:LibraryExhibition[]|undefined,ids:string[]) {
 }
 function scope(input:unknown):PublicationScope {
  const value=record(input);
- keys(value,['articles','subscriptions','reading']);
+ keys(value,['articles','subscriptions','reading','epubCovers']);
+ if(value.epubCovers!==undefined&&typeof value.epubCovers!=='boolean')fail('INVALID_INPUT');
  if(typeof value.articles!=='boolean'||typeof value.subscriptions!=='boolean'||typeof value.reading!=='boolean')fail('INVALID_INPUT');
- return {articles:value.articles,subscriptions:value.subscriptions,reading:value.reading};
+ return {...(value.epubCovers===true?{epubCovers:true}:{}),articles:value.articles,subscriptions:value.subscriptions,reading:value.reading};
 }
 
 function selection(input:unknown,stored=false):PublicationSelection {
@@ -156,7 +159,7 @@ export async function publicationChange(db:D1Database,actor:Actor,action:string,
   actor.userId,crypto.randomUUID(),slug,Number(enabled),result.revision,JSON.stringify(snapshot),JSON.stringify(config),result.publishedAt)};
 }
 // 读取公开快照时重新筛选允许公开的字段，旧快照也走同样的规则。
-export function sanitizePublicLibrary(value:unknown,includeReading=false,includeRating=false):PublicLibrary {const v=record(value);const books=(Array.isArray(v.books)?v.books:[]).map(raw=>{const b=record(raw),out:PublicLibraryBook={title:typeof b.title==='string'?b.title:'',author:typeof b.author==='string'?b.author:''};for(const key of ['intro','isbn','category'] as const)if(typeof b[key]==='string'||b[key]===null)out[key]=b[key] as string|null;for(const key of ['pages','publicationYear'] as const)if(typeof b[key]==='number'||b[key]===null)out[key]=b[key] as number|null;if(includeRating&&(typeof b.rating==='number'||b.rating===null))out.rating=b.rating;if(Array.isArray(b.tags))out.tags=b.tags.filter((t):t is string=>typeof t==='string');return out;});const content=(Array.isArray(v.content)?v.content:[]).map(raw=>{const c=record(raw),out:PublicLibraryContent={kind:c.kind==='newsletter'?'newsletter':'article',title:typeof c.title==='string'?c.title:'',author:typeof c.author==='string'?c.author:null};if(typeof c.category==='string'||c.category===null)out.category=c.category as string|null;if(Array.isArray(c.tags))out.tags=c.tags.filter((t):t is string=>typeof t==='string');return out;});let profile:PublicLibrary['profile'];if(v.profile&&typeof v.profile==='object'){const p=record(v.profile),avatar=libraryAvatar(p.avatar);profile={...(avatar?{avatar}:{}),displayTitle:typeof p.displayTitle==='string'?p.displayTitle:'',bio:typeof p.bio==='string'?p.bio:'',links:Array.isArray(p.links)?p.links.filter((x):x is string=>typeof x==='string'&&/^https?:\/\//.test(x)):[]};}let reading:PublicLibrary['reading'];
+export function sanitizePublicLibrary(value:unknown,includeReading=false,includeRating=false):PublicLibrary {const v=record(value);const books=(Array.isArray(v.books)?v.books:[]).map(raw=>{const b=record(raw),out:PublicLibraryBook={title:typeof b.title==='string'?b.title:'',author:typeof b.author==='string'?b.author:''};for(const key of ['intro','isbn','category'] as const)if(typeof b[key]==='string'||b[key]===null)out[key]=b[key] as string|null;if('category' in out)out.category=storedCategory(out.category);for(const key of ['pages','publicationYear'] as const)if(typeof b[key]==='number'||b[key]===null)out[key]=b[key] as number|null;if(includeRating&&(typeof b.rating==='number'||b.rating===null))out.rating=b.rating;if(Array.isArray(b.tags))out.tags=b.tags.filter((t):t is string=>typeof t==='string');return out;});const content=(Array.isArray(v.content)?v.content:[]).map(raw=>{const c=record(raw),out:PublicLibraryContent={kind:c.kind==='newsletter'?'newsletter':'article',title:typeof c.title==='string'?c.title:'',author:typeof c.author==='string'?c.author:null};if(typeof c.category==='string'||c.category===null)out.category=c.category as string|null;if(Array.isArray(c.tags))out.tags=c.tags.filter((t):t is string=>typeof t==='string');return out;});let profile:PublicLibrary['profile'];if(v.profile&&typeof v.profile==='object'){const p=record(v.profile),avatar=libraryAvatar(p.avatar);profile={...(avatar?{avatar}:{}),displayTitle:typeof p.displayTitle==='string'?p.displayTitle:'',bio:typeof p.bio==='string'?p.bio:'',links:Array.isArray(p.links)?p.links.filter((x):x is string=>typeof x==='string'&&/^https?:\/\//.test(x)):[]};}let reading:PublicLibrary['reading'];
  if(includeReading&&v.reading&&typeof v.reading==='object'){
   const summary=record(v.reading);
   const indexes=Array.isArray(summary.fiveStarBookIndexes)?summary.fiveStarBookIndexes:[];
@@ -193,10 +196,30 @@ export async function publicLibrary(db:D1Database,slug:string):Promise<PublicLib
  }));
  return {...result,publicationRevision:row.revision,recommendationEnabled:!!row.recommendation_enabled,books,...(lists.length?{exhibitions:lists}:{})};
 }
-export async function publicCover(env:import('../env').Env,slug:string,index:number):Promise<Response>{
- if(!env.READER_FILES||!Number.isInteger(index)||index<0||!Number.isSafeInteger(index))fail('NOT_FOUND',404);
- const query="SELECT c.object_key,c.mime,c.generation,p.revision FROM library_publications p JOIN user u ON u.id=p.owner_id JOIN shelf_entries e ON e.id=json_extract(p.selection_json,'$.entryIds['||CAST(? AS INTEGER)||']') AND e.user_id=p.owner_id JOIN book_covers c ON c.entry_id=e.id WHERE p.slug=? AND p.enabled=1 AND COALESCE(u.banned,0)=0 AND e.hidden=0 AND c.state='ready' AND c.epub_embedded=0";
- const r=await one<{object_key:string;mime:string;generation:number;revision:number}>(env.DB,query,[index,slug]);if(!r||!['image/png','image/jpeg','image/webp','image/gif','image/avif'].includes(r.mime))fail('NOT_FOUND',404);
- const object=await env.READER_FILES.get(r.object_key),fresh=await one<{object_key:string;generation:number;revision:number}>(env.DB,query,[index,slug]);if(!object||!fresh||fresh.object_key!==r.object_key||fresh.generation!==r.generation||fresh.revision!==r.revision)fail('NOT_FOUND',404);
- return new Response(object.body,{headers:{'content-type':r.mime,'cache-control':'no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox",'cross-origin-resource-policy':'same-origin'}});
+async function publishedEntries(db:D1Database,slug:string){
+ const row=await one<{owner_id:string;revision:number;selection_json:string}>(db,
+  'SELECT p.owner_id,p.revision,p.selection_json FROM library_publications p JOIN user u ON u.id=p.owner_id WHERE p.slug=? AND p.enabled=1 AND COALESCE(u.banned,0)=0',[slug]);
+ if(!row)fail('NOT_FOUND',404);
+ const config=selection(JSON.parse(row.selection_json),true);
+ return {owner:row.owner_id,revision:row.revision,ids:config.entryIds,embedded:config.scope?.epubCovers===true};
+}
+
+export async function publicCoverStates(db:D1Database,slug:string,indexes:string[]){
+ const pub=await publishedEntries(db,slug);
+ const ids=indexes.map(i=>pub.ids[Number(i)]||'');
+ return coverStates(db,pub.owner,ids,pub.embedded);
+}
+
+export async function publicCover(env:import('../env').Env,slug:string,index:number,request:Request){
+ if(!env.READER_FILES||index<0||!Number.isSafeInteger(index))fail('NOT_FOUND',404);
+ const pub=await publishedEntries(env.DB,slug),id=pub.ids[index];
+ if(!id)fail('NOT_FOUND',404);
+ const current=()=>one<{object_key:string;mime:string;generation:number}>(env.DB,
+  `SELECT c.object_key,c.mime,c.generation FROM library_publications p
+   JOIN user u ON u.id=p.owner_id JOIN shelf_entries e ON e.user_id=p.owner_id
+   JOIN book_covers c ON c.entry_id=e.id
+   WHERE p.slug=? AND p.owner_id=? AND p.revision=? AND p.enabled=1 AND COALESCE(u.banned,0)=0
+   AND e.id=? AND e.hidden=0 AND c.state='ready' AND (c.epub_embedded=0 OR ?=1)`,
+  [slug,pub.owner,pub.revision,id,Number(pub.embedded)]);
+ return serveCover(env.READER_FILES,request,current);
 }

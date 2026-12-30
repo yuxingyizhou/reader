@@ -65,7 +65,9 @@ it('preserves omitted details, clears explicit null and cleans publication on pe
  expect(await h.db.prepare('SELECT owner_id FROM library_publications WHERE owner_id=?').bind(actor.userId).first()).toBeNull();
 });
 it('saves imported book metadata and details in the same idempotent batch, preserving absent values',async()=>{
- const {normalizeCandidate}=await import('../../../src/lib/bookshelf/normalize');const candidate={...normalizeCandidate({title:'扩展导入书',author:'作者',externalId:'detail-import'},'file',0),libraryDetails:{rating:4,pages:320,completedDate:'2025-01-01',tags:['文学']}};
+ // Clearing an existing category records an owner-scoped organizer lock.
+ await h.db.prepare("INSERT OR IGNORE INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,1,0,0)").bind(actor.userId,'Library','library@example.com').run();
+ const {normalizeCandidate}=await import('../../../src/lib/bookshelf/normalize');const candidate={...normalizeCandidate({title:'扩展导入书',author:'作者',externalId:'detail-import'},'file',0),libraryDetails:{rating:4,category:'文学',pages:320,completedDate:'2025-01-01',tags:['文学']}};
  const args={p_request_id:'details-import',p_rows:[{candidate,choice:{rowId:candidate.rowId,action:'new',targetId:null,status:'read'}}]};
  const result=await executeShelf(h.db,actor,{method:'import_shelf_batch',args},15000) as any,id=result.items[0].id;
  expect((await libraryRead(h.db,actor,'details',{id}) as any).pages).toBe(320);
@@ -73,6 +75,10 @@ it('saves imported book metadata and details in the same idempotent batch, prese
  const updated={...candidate,libraryDetails:{pages:null}};
  await executeShelf(h.db,actor,{method:'import_shelf_batch',args:{p_request_id:'details-update',p_rows:[{candidate:updated,choice:{rowId:candidate.rowId,action:'update',targetId:id,status:'read'}}]}},15002);
  const details=await libraryRead(h.db,actor,'details',{id}) as any;expect(details.pages).toBeNull();expect(details.rating).toBe(4);expect(details.tags).toEqual(['文学']);
+ expect(details.category).toBe('文学');
+ const clear={...candidate,libraryDetails:{category:null}};
+ await executeShelf(h.db,actor,{method:'import_shelf_batch',args:{p_request_id:'details-clear',p_rows:[{candidate:clear,choice:{rowId:candidate.rowId,action:'update',targetId:id,status:'read'}}]}},15003);
+ expect(await libraryRead(h.db,actor,'details',{id})).toMatchObject({category:null,rating:4,tags:['文学']});
  const invalid={...candidate,externalId:'invalid-details-import',libraryDetails:{completedDate:'2023-02-29'}};
  await expect(executeShelf(h.db,actor,{method:'import_shelf_batch',args:{p_request_id:'details-invalid',p_rows:[{candidate:invalid,choice:{rowId:invalid.rowId,action:'new',targetId:null,status:'want'}}]}},15003)).rejects.toThrow('INVALID_INPUT');
  expect(await h.db.prepare("SELECT COUNT(*) n FROM shelf_sources WHERE external_id='invalid-details-import'").first('n')).toBe(0);

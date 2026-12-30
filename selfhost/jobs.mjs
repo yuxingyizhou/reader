@@ -45,7 +45,7 @@ export function startJobs(env){
  // Slow image hosts must not hold the digest lock or delay notifications.
  if(process.env.READER_LAB_FIXTURES!=='1'){
   async function covers(){
-   let delay=15000
+   let delay=5000
    try{
     await locked('reader:covers',async()=>{
      if((await processCoverJobs(env,3)).processed)delay=1000

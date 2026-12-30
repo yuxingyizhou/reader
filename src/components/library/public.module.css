@@ -62,3 +62,20 @@
 .page .bookButton:is(:hover,:focus-visible)>:is(img,[data-cover-fallback]){transform:translateY(-4px)}
 @media(max-width:640px){.catalogSearch{gap:5px;padding-inline-start:8px}.catalogSearch button{padding-inline:8px}}
 @media(prefers-reduced-motion:reduce){.page .bookButton:is(:hover,:focus-visible)>:is(img,[data-cover-fallback]){transform:none;transition:none}}
+
+.page .catalogTools{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.page .catalogTools .filters{flex:1 1 560px;min-width:0;margin:0}
+.page .filters .catalogSearch{flex:1 1 180px;min-width:0}
+.page .catalogTools .results{margin:0}
+.page .resultStatus{margin:10px 0 14px;font-size:14px}
+.page .grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:24px 20px}
+.page .bookButton h2{font-size:16px;margin:10px 0 2px;min-height:0}
+.page .bookButton>p{margin:0;font-size:14px;min-height:0;-webkit-line-clamp:1}
+.page .cover[data-cover-fallback]{background:var(--color-surface-subtle);color:var(--color-text);padding:10%;border:1px solid var(--color-border);overflow-wrap:anywhere}
+@media(max-width:1000px){.page .grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:640px){
+ .page .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 10px}
+ .page .bookButton h2{font-size:14px}
+ .page .bookButton>p{font-size:12px}
+ .page .catalogTools .results{width:100%;justify-content:space-between}
+}

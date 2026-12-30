@@ -1,5 +1,7 @@
 import type {OrganizerTerm} from './book-organizer';
 
+import {bookCategories} from '../bookshelf/categories';
+
 const vocabulary = [
  ['literature','文学','小说、诗歌、戏剧及其评论','小说','诗歌','戏剧','文学批评'],
  ['history','历史与传记','历史事件、历史叙事及人物生平','中国史','世界史','口述史','人物生平'],
@@ -15,7 +17,15 @@ const vocabulary = [
  ['geography','地理与旅行','地域、旅行、城市及地方文化','地理','旅行','城市','地方文化']
 ] as const;
 
-export const organizerStarterTerms: OrganizerTerm[] = vocabulary.flatMap(([id,label,definition,...topics]) => [
- {id:'category-'+id,kind:'category',label,definition},
+const ids=['literature','history','other','philosophy','technology','geography'];
+const definitions=['小说、诗歌、戏剧及文学评论','历史事件、历史叙事与人物生平','已确认主题但不属于其他五类的书籍','哲学论证、思想传统和宗教','科学方法、数学、计算机及工程技术','地理、旅行、生命科学与自然环境'];
+export const organizerCategories:OrganizerTerm[]=bookCategories.map((label,i)=>({
+ id:'category-'+ids[i],label,kind:'category',definition:definitions[i]
+}));
+export function withBookCategories(terms:OrganizerTerm[]){
+ const fixed=new Set(organizerCategories.flatMap(t=>[t.label,t.id]));
+ return [...organizerCategories,...terms.filter(t=>t.kind!=='category'&&!fixed.has(t.label)&&!fixed.has(t.id))];
+}
+export const organizerStarterTerms=withBookCategories(vocabulary.flatMap(([id,,, ...topics]) => [
  ...topics.map((topic,index): OrganizerTerm => ({id:'topic-'+id+'-'+(index+1),kind:'topic',label:topic,definition:'以'+topic+'为明确且重要的内容主题'}))
-]);
+]));

@@ -15,7 +15,9 @@ it('runs real authenticated private library routes and rejects cross-origin writ
  const r=await call('/api/rpc','POST',{method:'add_shelf_entry',args:{p_metadata:{title:'公开测试',author:'作者',intro:'私人正文'},p_status:'read'}});id=((await r.json()) as any).data.id;
  expect((await call('/api/library/overview')).status).toBe(200);
  expect((await call(`/api/library/entries/${id}/details`,'PATCH',{expectedRevision:0,rating:5},'https://evil.example')).status).toBe(403);
- expect((await call(`/api/library/entries/${id}/details`,'PATCH',{expectedRevision:0,rating:5})).status).toBe(200);
+ const detailsPath=`/api/library/entries/${id}/details`;
+ expect((await call(detailsPath,'PATCH',{expectedRevision:0,category:'临时分类'})).status).toBe(400);
+ expect((await call(detailsPath,'PATCH',{expectedRevision:0,rating:5,category:null})).status).toBe(200);
  expect((await call('/api/library/search','POST',{query:'test'})).status).toBe(503);
 });
 it('serves published covers only under current live publication, including after revoke and account ban',async()=>{
@@ -24,9 +26,24 @@ it('serves published covers only under current live publication, including after
  await h.db.prepare("UPDATE book_covers SET state='ready',generation=7,object_key='covers/test',mime='image/png' WHERE entry_id=?").bind(id).run();
  const bucket=await h.mf.getR2Bucket('READER_FILES');await bucket.put('covers/test',new Uint8Array([137,80,78,71]));
  const publicData=await (await h.fetch(`http://localhost/api/public/library/${slug}`)).json() as any;expect(publicData.books[0].coverUrl).toBe(`/api/public/library/${slug}/covers/0`);expect(JSON.stringify(publicData)).not.toMatch(/object_key|user_id|entryIds|amber|completedDate|status/);
- const cover=await h.fetch(`http://localhost/api/public/library/${slug}/covers/0`);expect(cover.status).toBe(200);expect(cover.headers.get('cache-control')).toContain('no-store');
+ const cover=await h.fetch(`http://localhost/api/public/library/${slug}/covers/0`);expect(cover.status).toBe(200);expect(cover.headers.get('cache-control')).toContain('no-cache');
+ const cached=()=>h.fetch(`http://localhost/api/public/library/${slug}/covers/0`,{headers:{'if-none-match':cover.headers.get('etag')!}});
+ expect((await cached()).status).toBe(304);
+ const states=async()=> (await h.fetch(`http://localhost/api/public/library/${slug}/cover-states?id=0&id=999`)).json();
+ expect(await states()).toEqual(['ready','missing']);
+ await h.db.prepare('UPDATE book_covers SET epub_embedded=1 WHERE entry_id=?').bind(id).run();
+ expect((await cached()).status).toBe(404);
+ const savedPublication=await h.db.prepare('SELECT selection_json FROM library_publications WHERE slug=?').bind(slug).first<string>('selection_json');
+ const setScope=async(epubCovers:boolean)=>h.db.prepare('UPDATE library_publications SET selection_json=?,revision=revision+1 WHERE slug=?').bind(JSON.stringify({...selection,scope:{articles:false,subscriptions:false,reading:false,epubCovers}}),slug).run();
+ await setScope(true);
+ expect((await cached()).status).toBe(304);
+ await setScope(false);
+ expect((await cached()).status).toBe(404);
+ await h.db.prepare('UPDATE library_publications SET selection_json=?,revision=1 WHERE slug=?').bind(savedPublication,slug).run();
+ await h.db.prepare('UPDATE book_covers SET epub_embedded=0 WHERE entry_id=?').bind(id).run();
  await h.db.prepare('UPDATE user SET banned=1 WHERE id=?').bind(owner).run();expect((await h.fetch(`http://localhost/api/public/library/${slug}/covers/0`)).status).toBe(404);await h.db.prepare('UPDATE user SET banned=0 WHERE id=?').bind(owner).run();
  await call('/api/library/publications','DELETE',{expectedRevision:1});expect((await h.fetch(`http://localhost/api/public/library/${slug}`)).status).toBe(404);expect((await h.fetch(`http://localhost/api/public/library/${slug}/covers/0`)).status).toBe(404);
+ expect((await cached()).status).toBe(404);
 });
 it('stores owner Jev secrets encrypted and guards revisions/origin/deletion',async()=>{
  const before=await (await call('/api/library/jev')).json() as any;expect(before.configured).toBe(false);expect(before.encryptionReady).toBe(true);
