@@ -29,7 +29,9 @@ try{
  await page.getByRole('button',{name:'列表视图',exact:true}).click();
  await expect(page.locator('.library-list-entry')).toBeVisible();
  assert.equal(await page.locator('.book-rating').count(),0,'private list must not render ratings');
- await page.getByRole('button',{name:'书库展示',exact:true}).click();
+ await expect(page.getByRole('link',{name:/公开书库/})).toHaveAttribute('href','/shelf-public?preview=owner');
+ await page.getByRole('button',{name:'书库更多操作'}).click();
+ await page.getByRole('menuitem',{name:'书库展示',exact:true}).click();
  await expect(page.getByRole('heading',{name:'书库展示',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'从结果中随机',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:book.title,exact:true}),image=dialog.getByRole('img',{name:book.title+'封面',exact:true});

@@ -1,4 +1,6 @@
 'use client';
+import dynamic from 'next/dynamic';
+const OwnerTools=dynamic(()=>import('./OwnerTools'),{ssr:false});
 import {useEffect,useRef,useState} from 'react';
 import type {PublicExhibition,PublicJevResult,PublicLibrary,PublicLibraryBook} from '@/lib/library/models';
 import chart from './atlas/chart.module.css';
@@ -10,11 +12,19 @@ import exhibit from './exhibit.module.css';
 
 const sections=[['books','全部藏书'],['exhibitions','主题展览'],['article','文章'],['newsletter','订阅'],['reading','阅读记录']] as const;
 export default function PublicLibraryPage(){
+ const [owner,setOwner]=useState(false),[liveSlug,setSlug]=useState('');
  const [map,setMap]=useState(false),[failed,setFailed]=useState(false);
  const [data,setData]=useState<PublicLibrary|null>(null),[error,setError]=useState(''),[tab,setTab]=useState('books'),[retry,setRetry]=useState(0),[results,setResults]=useState<PublicLibraryBook[]|null>(null),[searching,setSearching]=useState(false),[searchError,setSearchError]=useState('');const request=useRef<AbortController|null>(null),snapshot=useRef(data);snapshot.current=data;
  useEffect(()=>{
   const abort=new AbortController(),slug=new URLSearchParams(location.search).get('slug');
   request.current?.abort();setSearching(false);setResults(null);setData(null);setError('');
+  if(!slug&&new URLSearchParams(location.search).get('preview')==='owner'){
+   void import('@/lib/library/api').then(({libraryApi})=>Promise.all([libraryApi.publication(),libraryApi.ownerPreview()])).then(([pub,preview])=>{
+    if(abort.signal.aborted)return;
+    setOwner(true);setSlug(pub?.enabled?pub.slug:'');setData(preview);
+   }).catch(()=>{if(!abort.signal.aborted)setError('预览仅对馆主开放，请登录后重试。');});
+   return ()=>abort.abort();
+  }
   if(!slug||! /^[a-f0-9-]{36}$/.test(slug)){setError('书库链接无效。');return;}
   void fetch('/api/public/library/'+slug,{signal:abort.signal,cache:'no-store',credentials:'omit'})
    .then(async response=>{if(!response.ok)throw Error(String(response.status));return response.json() as Promise<PublicLibrary>;})
@@ -36,7 +46,9 @@ export default function PublicLibraryPage(){
  useEffect(()=>{
   function restore(){
    const params=new URLSearchParams(location.search),requested=params.get('tab');
-   setMap(params.has('atlas')?params.get('atlas')==='1':!params.has('view')&&!params.has('page')&&!params.has('book')&&navigator.hardwareConcurrency>4);
+   let preference=null;
+   try{preference=localStorage.getItem('reader:atlas');}catch{}
+   setMap(params.has('atlas')?params.get('atlas')==='1':!params.has('view')&&!params.has('page')&&!params.has('book')&&(preference==='1'||(preference!=='0'&&!matchMedia('(max-width: 700px), (prefers-reduced-motion: reduce)').matches))&&!!window.WebGL2RenderingContext);
    setTab(({articles:'article',newsletters:'newsletter'} as Record<string,string>)[requested||'']||requested||'');
    clearTopic();setExhibitionId(params.get('exhibit')||'');setDirectBook(params.get('book')||'');setFeatured(null);
   }
@@ -69,6 +81,7 @@ export default function PublicLibraryPage(){
  }
  function mode(enabled:boolean,replace=false){
   choose('books');setMap(enabled);
+  if(!replace)try{localStorage.setItem('reader:atlas',enabled?'1':'0');}catch{}
   const url=new URL(location.href);url.searchParams.set('atlas',enabled?'1':'0');
   if(!replace&&activeTab==='books'&&map!==enabled)history.pushState(null,'',url);
   else history.replaceState(null,'',url);
@@ -88,7 +101,8 @@ export default function PublicLibraryPage(){
  }
  async function copyBookLink(bookId?:string){
   const url=new URL('/shelf-public',location.origin);
-  url.searchParams.set('slug',new URLSearchParams(location.search).get('slug')||'');
+  if(owner&&!liveSlug){setNotice('仅自己可见，请先发布。');return;}
+  url.searchParams.set('slug',liveSlug||new URLSearchParams(location.search).get('slug')||'');
   if(bookId)url.searchParams.set('book',bookId);
   window.setTimeout(()=>setNotice(''),3000);
   try{await navigator.clipboard.writeText(url.href);setNotice('链接已复制。');}
@@ -100,7 +114,7 @@ export default function PublicLibraryPage(){
  const exhibitions=data?.exhibitions||[];
  const currentExhibition=exhibitions.find(list=>list.id===exhibitionId);
  const linked=byId.get(directBook);
- const detail=featured|| (linked?{book:linked,exhibition:undefined,fromCatalog:false}:null);
+ const detail=featured|| (linked&&!map?{book:linked,exhibition:undefined,fromCatalog:false}:null);
  const selectedId=detail?.book.publicId;
  const route=detail?.exhibition;
  const nextBook=route&&selectedId?byId.get(route.books[route.books.findIndex(item=>item.bookId===selectedId)+1]?.bookId):undefined;
@@ -112,9 +126,10 @@ export default function PublicLibraryPage(){
   document.dispatchEvent(new Event('atlas-search'));
  }
  return <main data-exploring={exploring} className={exploring?undefined:`${styles.page} ${exhibit.page}`} data-mode="library">
+  {owner&&<OwnerTools live={!!liveSlug} refresh={()=>setRetry(i=>i+1)}/>}
   {exploring?<header className={chart.bar}>
-   <a href="/" title={title}>朝生暮死</a>
-   <nav aria-label="公开内容"><button aria-pressed="true" onClick={()=>mode(true)}>探索地图</button><button onClick={()=>mode(false)}>全部藏书</button></nav>
+   <a href="/" title={title}>{title}</a>
+   <nav aria-label="公开内容"><button aria-pressed="true" onClick={()=>mode(true)}>探索地图</button><button onClick={()=>mode(false)}>全部藏书</button>{!!data?.exhibitions?.length&&<button onClick={()=>choose('exhibitions')}>主题展览</button>}</nav>
    <div><button title="搜索" aria-label="搜索" onClick={search}><Search/></button><button title="复制书库链接" aria-label="复制书库链接" onClick={()=>void copyBookLink()}><Share2/></button></div>
   </header>:<header className={exhibit.masthead}><a href="/" className={exhibit.brand}>朝生暮死</a><div className={styles.headerActions}>{data&&<button className="quiet-link" onClick={()=>void copyBookLink()}>复制书库链接</button>}<LibraryAppearance/></div></header>}
   {notice&&!detail&&<p role="status" className={exploring?chart.toast:undefined}>{notice}</p>}
@@ -140,7 +155,7 @@ export default function PublicLibraryPage(){
    {directBook&&!linked&&<p role="alert">这本书已不在公开书库。 <button onClick={closeBook}>返回书库</button></p>}
     <section hidden={activeTab!=='books'}>
      {failed&&<p role="status">地图暂不可用，已切换到目录。</p>}
-    <PublicBookCollection sourceBooks={data.books} copyBook={copyBookLink} atlas={map&&activeTab==='books'&&!failed} onMapError={()=>{setFailed(true);mode(false,true);}} key={retry} books={results||data.books} onOpen={book=>openBook(book,undefined,true)} onFind={showCatalog}
+    <PublicBookCollection onMap={failed?undefined:()=>mode(true)} sourceBooks={data.books} copyBook={copyBookLink} atlas={map&&activeTab==='books'&&!failed} onMapError={()=>{setFailed(true);mode(false,true);}} key={retry} books={results||data.books} onOpen={book=>openBook(book,undefined,true)} onFind={showCatalog}
      topicSearch={data.recommendationEnabled?{active:results!==null,busy:searching,submit:query=>void recommend(query),clear:clearTopic}:undefined}
      searchFeedback={<>
       {searching&&<p role="status">正在按主题查找… <button className="quiet-link" onClick={clearTopic}>取消</button></p>}

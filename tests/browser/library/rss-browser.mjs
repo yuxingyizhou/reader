@@ -280,7 +280,7 @@ try{
  await page.getByRole('link',{name:'管理收藏'}).click();
  await timeline.getByRole('button',{name:'收藏操作'}).click();await timeline.getByRole('menuitem',{name:'取消收藏',exact:true}).click();
  await expect(timeline.getByText('还没有 RSS 收藏。',{exact:true})).toBeVisible();
- await page.getByRole('button',{name:'订阅管理',exact:true}).click();
+ await page.getByRole('button',{name:'订阅',exact:true}).click();
  await page.getByRole('button',{name:'收藏',exact:true}).click();
  await expect(pane.getByText('还没有收藏文章。',{exact:true})).toBeVisible();
  await manage();await sourceMenu('取消订阅');
@@ -389,7 +389,7 @@ try{
  await expect(manager.getByText('已删除 49 个订阅，保留 0 篇收藏。',{exact:true})).toBeVisible();
  assert.equal(rows.length,0);
  await page.keyboard.press('Escape');
- await page.getByRole('button',{name:'书架',exact:true}).click();
+ await page.getByRole('button',{name:'书籍',exact:true}).click();
  await expect(page.getByRole('heading',{name:'继续阅读',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'继续阅读《继续读这本书》'}).click();
  await expect(page.getByText('原版本在此设备不可用。',{exact:false})).toBeVisible();

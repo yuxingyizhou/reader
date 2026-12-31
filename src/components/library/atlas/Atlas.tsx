@@ -9,14 +9,20 @@ import type {View,mount} from './controller';
 import css from './atlas.module.css';
 
 export type Memory={climate?:Climate;view?:View;elapsed:number;paused:boolean;page:number;key?:string;selection?:number};
-export default function Atlas({books,category,select,active,fail,memory}:{
- books:Book[];category:string;select:(name:string,author?:string)=>void;active:boolean;fail:()=>void;memory:Memory;
+export default function Atlas({reading,books,category,select,active,fail,memory}:{
+ reading:boolean;books:Book[];category:string;select:(name:string,author?:string)=>void;active:boolean;fail:()=>void;memory:Memory;
 }){
+ const [tour,setTour]=useState(false),[quality,setQuality]=useState('auto');
  const groups=useMemo(()=>groupBooks(books),[books]),pages=Math.ceil(groups.length/6);
  const [page,setPage]=useState(memory.page),[paused,setPaused]=useState(()=>memory.paused||(!memory.key&&matchMedia('(prefers-reduced-motion: reduce)').matches));
  const [climate,setClimate]=useState<Climate>(memory.climate??{period:'auto',weather:'auto'});
  const [panel,setPanel]=useState(false);
  const [full,setFull]=useState(false),[ready,setReady]=useState(false);
+ useEffect(()=>{try{const prefs=JSON.parse(localStorage.getItem('reader:climate')||'{}');
+  if(Object.hasOwn(periods,prefs.period)&&Object.hasOwn(skies,prefs.weather))setClimate({period:prefs.period,weather:prefs.weather});
+  if(['auto','light','balanced','high'].includes(prefs.quality))setQuality(prefs.quality);
+ }catch{}},[]);
+ useEffect(()=>{if(panel)try{localStorage.setItem('reader:climate',JSON.stringify({...climate,quality}));}catch{}},[panel,climate,quality]);
  const index=groups.findIndex(([name])=>name===(category==='未分类'?'其它':category));
  const current=index<0?Math.min(page,pages-1):Math.floor(index/6);
  const visible=groups.slice(current*6,current*6+6),selected=index<0?-1:index%6;
@@ -24,12 +30,12 @@ export default function Atlas({books,category,select,active,fail,memory}:{
  const canvas=useRef<HTMLCanvasElement>(null),container=useRef<HTMLDivElement>(null);
  const engine=useRef<ReturnType<typeof mount>|null>(null);
  const api=useRef({select,fail});api.current={select,fail};
- const state=useRef({active,climate,selected,paused,elapsed:memory.elapsed,view:memory.view,
+ const state=useRef({quality,reading,active,climate,selected,paused,elapsed:memory.elapsed,view:memory.view,
   pick:(i:number,writer='')=>{const name=JSON.parse(memory.key!)[i];api.current.select(name,writer);},fail:()=>api.current.fail()});
  useEffect(()=>{
-  state.current.active=active;state.current.climate=memory.climate=climate;state.current.selected=selected;state.current.paused=paused;memory.paused=paused;memory.page=current;
+  state.current.quality=quality;state.current.reading=reading;state.current.active=active;state.current.climate=memory.climate=climate;state.current.selected=selected;state.current.paused=paused;memory.paused=paused;memory.page=current;
   engine.current?.invalidate();
- },[selected,paused,current,memory,climate,active,panel]);
+ },[selected,paused,current,memory,climate,active,panel,reading,quality]);
  useEffect(()=>{
   const options=state.current;
   memory.key=key;
@@ -55,12 +61,17 @@ export default function Atlas({books,category,select,active,fail,memory}:{
    document.removeEventListener('fullscreenchange',handle);engine.current?.dispose();engine.current=null;
   };
  },[memory]);
- function reset(){select('');setPage(current);engine.current?.reset();}
+ useEffect(()=>{
+  if(!tour||!active||reading||paused)return;
+  const timer=setInterval(()=>{if(!document.hidden)api.current.select(visible[(selected+1)%visible.length][0]);},10000);
+  return()=>clearInterval(timer);
+ },[tour,active,reading,paused,selected,key]);
+ function reset(){setTour(false);select('');setPage(current);engine.current?.reset();}
  return <div className={css.stage} ref={container}>
-  <canvas onPointerDown={()=>setPanel(false)} ref={canvas} tabIndex={0} aria-label="晴日群岛，左拖环视，右拖平移，滚轮进退，方向键移动，Q 降低 E 升高，双指平移或缩放"/>
+  <canvas onWheel={()=>setTour(false)} onKeyDown={e=>{setTour(false);if(e.key==="Escape")reset();}} onPointerDown={()=>{setTour(false);setPanel(false);}} ref={canvas} tabIndex={0} aria-label="晴日群岛，左拖环视，右拖平移，滚轮进退，方向键移动，Q 降低 E 升高，双指平移或缩放"/>
   {!ready&&<span className={css.wait} role="status">正在绘制群岛…</span>}
   <svg data-lines="" className={css.leaders} aria-hidden="true">{visible.map(([name])=><g key={name}><line/><circle r="4"/></g>)}</svg>
-  {visible.map(([name,list])=><button data-island="" key={name} className={css.pin} onClick={()=>{select(name);}}>
+  {visible.map(([name,list],i)=><button data-island="" key={name} className={css.pin} onClick={()=>{setTour(false);if(selected===i)engine.current?.refocus();select(name);}}>
    <strong>{name}</strong><span>{list.length} 册</span>
   </button>)}
   <div className={css.actions}>
@@ -70,6 +81,8 @@ export default function Atlas({books,category,select,active,fail,memory}:{
    {document.fullscreenEnabled&&<button aria-label={full?'退出全屏':'全屏'} onClick={()=>void (full?document.exitFullscreen():container.current!.parentElement!.requestFullscreen()).catch(()=>{})}>{full?<Minimize/>:<Maximize/>}</button>}
   </div>
   {panel&&<div className={css.climate} onKeyDown={e=>{if(e.key==='Escape')setPanel(false);}}>
+   <label>画质<select value={quality} onChange={e=>setQuality(e.target.value)}>{['自动','流畅','均衡','精致'].map((s,i)=><option key={s} value={['auto','light','balanced','high'][i]}>{s}</option>)}</select></label>
+   <button type="button" onClick={()=>{if(!tour){setPaused(false);select(visible[(selected+1)%visible.length][0]);}setTour(!tour);setPanel(false);}}>{tour?'结束巡游':'群岛巡游'}</button>
    <label>时间<select aria-label="时间" value={climate.period} onChange={e=>setClimate({...climate,period:e.target.value as Period})}>
     {Object.entries(periods).map(([id,label])=><option value={id} key={id}>{label}</option>)}
    </select></label>

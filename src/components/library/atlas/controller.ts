@@ -28,13 +28,14 @@ function layout(n:number){
 }
 
 export function mount(canvas:HTMLCanvasElement,names:string[],labels:HTMLElement[],settings:{
- active:boolean;climate?:Climate;selected:number;paused:boolean;elapsed:number;view?:View;pick:(index:number,author?:string)=>void;fail:()=>void
+ quality?:string;reading?:boolean;active:boolean;climate?:Climate;selected:number;paused:boolean;elapsed:number;view?:View;pick:(index:number,author?:string)=>void;fail:()=>void
 }){
  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'low-power'});
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(44,1,.035,740);
  const sky=new T.Color(),night=new T.Color('#3f648c'),day=new T.Color('#c1ebff');
  const hazeRange=new T.Fog(sky,128,239);scene.background=sky;scene.fog=hazeRange;
- let low=navigator.hardwareConcurrency<=4||innerWidth<750;
+ const compact=navigator.hardwareConcurrency<=4||innerWidth<750;
+ let quality=settings.quality,low=quality==='light'||(quality==='auto'&&compact);
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.99;
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
  const pmrem=new T.PMREMGenerator(renderer),room=new RoomEnvironment(),env=pmrem.fromScene(room,.04);
@@ -155,13 +156,16 @@ export function mount(canvas:HTMLCanvasElement,names:string[],labels:HTMLElement
   w=canvas.clientWidth;h=canvas.clientHeight;
   if(!w||!h)return;
   camera.aspect=w/h;camera.updateProjectionMatrix();frameLimits();
-  if(reframe&&settings.active)focus(last,true);
-  renderer.setPixelRatio(Math.min(devicePixelRatio,low?1:1.5,Math.sqrt((low?1000000:1700000)/(w*h))));renderer.setSize(w,h,false);dirty=true;
+  if(reframe&&settings.active)focus(last,settings.paused);
+  renderer.setPixelRatio(Math.min(devicePixelRatio,low?1:quality==='balanced'?1.1:1.5,Math.sqrt((low?780000:quality==='high'?2200000:1450000)/(w*h))));renderer.setSize(w,h,false);dirty=true;
  }
  const observer=new ResizeObserver(()=>{resize();wake();});observer.observe(canvas);resize();
  if(saved){
   camera.position.set(saved.x,saved.y,saved.z);camera.rotation.set(saved.pitch,saved.yaw,0);
- }else focus(last,true);
+ }else {
+  focus(last,true);
+  if(!settings.paused&&last<0){camera.position.y*=1.09;focus(last,false);}
+ }
  const ray=new T.Raycaster(),pointer=new T.Vector2(),hit=new T.Vector3(),plane=new T.Plane(new T.Vector3(0,1,0),0);
  function find(e:PointerEvent){
   const box=canvas.getBoundingClientRect();
@@ -183,7 +187,10 @@ export function mount(canvas:HTMLCanvasElement,names:string[],labels:HTMLElement
   if(!ray.ray.intersectPlane(plane,hit))return -1;
   return islands.findIndex(({root},i)=>!islands[i].vessel&&Math.hypot(hit.x-root.position.x,(hit.z-root.position.z)/.78)<5.6*scales[i]&&islands[i].offshore?.((hit.x-root.position.x)/scales[i],(hit.z-root.position.z)/scales[i],0)===false);
  }
+ let hoverAt=-100;
  canvas.onpointermove=e=>{
+  if(!e.buttons&&e.timeStamp-hoverAt<50)return;
+  hoverAt=e.timeStamp;
   const index=e.buttons?-1:find(e);
   if(index!==hover){hover=index;dirty=true;wake();canvas.style.cursor=index<0?'grab':'pointer';}
  };
@@ -195,9 +202,12 @@ export function mount(canvas:HTMLCanvasElement,names:string[],labels:HTMLElement
 
  function draw(now:number){
   if(document.hidden||!settings.active){raf=0;prev=0;return;}
+  if(quality!==settings.quality){
+   quality=settings.quality;low=quality==='light'||quality==='auto'&&compact;slow=0;resize();
+  }
   if(settings.paused&&!dirty&&!move){raf=0;return;}
   raf=requestAnimationFrame(animate);
-  if(!w||!h||(!dirty&&!move&&(settings.paused||now-prev<(low?48:31))))return;
+  if(!w||!h||(!dirty&&!move&&(settings.paused||now-prev<(settings.reading?80:low?46:32))))return;
   const dt=prev?Math.min((now-prev)/1000,.2):0;prev=now;
   if(!settings.paused)settings.elapsed+=dt;
   const t=clock.value=settings.elapsed;
@@ -273,7 +283,7 @@ export function mount(canvas:HTMLCanvasElement,names:string[],labels:HTMLElement
   canvas.dataset.calls=String(renderer.info.render.calls);
   canvas.dataset.triangles=String(renderer.info.render.triangles);
   slow=dt>.065?slow+1:Math.max(0,slow-1);
-  if(!low&&slow>=14){low=true;resize();}
+  if(quality==="auto"&&!low&&slow>=14){low=true;resize();}
  }
  function wake(){if(!raf&&!document.hidden)raf=requestAnimationFrame(animate);}
  function animate(now:number){try{draw(now);}catch{cancelAnimationFrame(raf);settings.fail();}}
@@ -294,6 +304,7 @@ export function mount(canvas:HTMLCanvasElement,names:string[],labels:HTMLElement
    frameLimits();focus(last,true);
   },
   invalidate(){dirty=true;wake();},
+  refocus(){focus(last,settings.paused);},
   reset(){last=-1;lastShadow=-10;focus(-1,false);},
   dispose(){
    disposed=true;cancelAnimationFrame(raf);observer.disconnect();document.removeEventListener('visibilitychange',visibility);

@@ -18,6 +18,7 @@ const options=[
 
 export default function LibraryShareDialog({onClose,onChanged}:{onClose:()=>void;onChanged?:()=>void}){
  const [publication,setPublication]=useState<LibraryPublication|null>(null);
+ const [draft,setDraft]=useState(false);
  const [scope,setScope]=useState(defaultScope);
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[retry,setRetry]=useState(0);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -28,7 +29,7 @@ export default function LibraryShareDialog({onClose,onChanged}:{onClose:()=>void
   setLoading(true);setError('');
   void libraryApi.publication().then(value=>{
    if(!active)return;
-   setPublication(value);setScope(value?.selection.scope||defaultScope);
+   setPublication(value);setDraft(!!value?.enabled);setScope(value?.selection.scope||defaultScope);
   }).catch(()=>{if(active)setError('分享设置加载失败。');}).finally(()=>{if(active)setLoading(false);});
   return ()=>{active=false;};
  },[retry]);
@@ -57,15 +58,17 @@ export default function LibraryShareDialog({onClose,onChanged}:{onClose:()=>void
   {loading?<p role="status">正在读取分享设置…</p>:<>
    <label className={styles.master}>
     <span><strong>公开书库</strong><small>开启后公开全部书目和已填写的展示资料。</small></span>
-    <input type="checkbox" role="switch" aria-label="公开书库" checked={enabled} disabled={saving||!!error} onChange={event=>void save(event.target.checked,scope)}/>
+    <input type="checkbox" role="switch" aria-label="公开书库" checked={draft} disabled={saving||!!error} onChange={event=>setDraft(event.target.checked)}/>
    </label>
    <div className={styles.options} aria-label="公开内容范围">
     {options.map(option=><label key={option.key}>
      <span>{option.label}{'description' in option&&<small>{option.description}</small>}</span>
      <input type="checkbox" role="switch" aria-label={option.label} checked={!!scope[option.key]} disabled={saving||!!error||legacy}
-      onChange={event=>void save(enabled,{...scope,[option.key]:event.target.checked})}/>
+      onChange={event=>setScope({...scope,[option.key]:event.target.checked})}/>
     </label>)}
    </div>
+   {(draft!==enabled||options.some(o=>!!scope[o.key]!==!!publication?.selection.scope?.[o.key]))&&<p role="status">{draft?(enabled?'即将更新':'即将公开')+'全部书目和展示资料'+options.filter(o=>scope[o.key]).map(o=>' · '+o.label).join(''):'将关闭访客访问'}</p>}
+   <button className="button primary" disabled={saving||!!error||(legacy&&draft)} onClick={()=>void save(draft,scope)}>{draft?enabled?'保存展示设置':'确认发布':enabled?'确认撤回':'保存设置'}</button>
    {legacy&&<p>当前链接仍使用原有的选书范围。关闭再开启即可公开全部书目。</p>}
    {url&&<div className={styles.links}>
     <a href={url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} aria-hidden="true"/>查看访客页面</a>

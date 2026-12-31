@@ -4,7 +4,7 @@ const upstreamRequests:Record<string,any>[]=[];
 let h:Awaited<ReturnType<typeof createHarness>>,cookie='',slug='',owner='',id='';
 const call=(path:string,method='GET',body?:unknown,origin='http://localhost')=>h.fetch('http://localhost'+path,{method,headers:{cookie,origin,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
 beforeAll(async()=>{
- h=await createHarness({readerEnabled:true,outbound:async request=>{if(new URL(request.url).hostname!=='api.typesafe.ai')return new Response('',{status:404});upstreamRequests.push(await request.json() as any);return Response.json({answers:{recommendation:{type:'choice',probabilities:{b0:0.9,foreign:0.8}}}});}});
+ h=await createHarness({readerEnabled:true,outbound:async request=>{if(new URL(request.url).hostname!=='api.typesafe.ai')return new Response('',{status:404});upstreamRequests.push(await request.json() as any);return Response.json({answers:{b0:{type:'noul',noul:0.9},foreign:{type:'noul',noul:0.8}}});}});
  const email=`${crypto.randomUUID()}@example.test`,password=crypto.randomUUID();
  const bindings=await h.mf.getBindings();
  await h.fetch('http://localhost/api/admin/bootstrap',{method:'POST',headers:{origin:'http://localhost','content-type':'application/json','x-bootstrap-secret':String(bindings.ADMIN_BOOTSTRAP_SECRET)},body:JSON.stringify({email,name:'Library',password})});

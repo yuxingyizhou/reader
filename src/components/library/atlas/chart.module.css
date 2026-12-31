@@ -1,7 +1,7 @@
 main[data-exploring=true]:has(.bar){
  --ink:#29463b;--rule:#b69a63;--paper:#f4efe3;--serif:"Songti SC","STSong","SimSun","Noto Serif SC",serif;
  --color-text:var(--ink);--color-text-muted:#526055;--color-surface:#fcf9ef;--color-border:#d6c9aa;
- position:fixed;inset:0;display:grid;grid-template-rows:68px minmax(0,1fr);margin:0;padding:0;max-width:none;width:100%;height:100dvh;overflow:hidden;
+ position:fixed;inset:0;display:grid;grid-template-rows:56px minmax(0,1fr);margin:0;padding:0;max-width:none;width:100%;height:100dvh;overflow:hidden;
  color:var(--ink);background:var(--paper);color-scheme:light
 }
 .bar,.guide{background:radial-gradient(ellipse at 30% 10%,#fffaf0a6,transparent 65%),var(--paper);color:var(--ink)}
@@ -43,7 +43,7 @@ main[data-exploring=true]:has(.bar){
 .detail>div:first-child{position:sticky;top:0;z-index:1;background:var(--paper);display:flex;justify-content:space-between;padding:16px 0;border-bottom:1px solid var(--rule)}
 .detail button{font-size:14px;gap:6px}
 .detail h2{font-size:24px;white-space:normal;text-align:center;margin:20px 0;overflow-wrap:anywhere}
-.detail>div:last-child{display:block}
+.detail>div:nth-child(3){display:block}
 .detail aside{position:static;width:72%;margin:0 auto 18px}
 .detail aside img{aspect-ratio:auto;max-height:40dvh}
 .detail p{overflow-wrap:anywhere}
@@ -66,3 +66,36 @@ main[data-exploring=true]:has(.bar){
  .list{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(prefers-reduced-motion:reduce){.detail{animation:none}.list button img{transition:none}}
+
+.bar a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(16px,1.7vw,25px);min-width:0}
+.owner{display:flex;align-items:center;justify-content:center;gap:1rem;background:var(--color-surface);font-size:14px;padding:6px}
+.owner button{color:var(--color-text)}
+main[data-exploring=true]:has(.owner){grid-template-rows:auto 56px minmax(0,1fr)}
+
+.guide .handle{display:flex;justify-content:center;gap:8px;min-height:42px;touch-action:none;flex:none}
+.neighbors{display:flex!important;justify-content:space-between;padding:16px 0}
+.neighbors button:disabled{opacity:.4}
+.list>button{content-visibility:auto;contain-intrinsic-size:auto 248px}
+.list>button>div,.detail aside>div{color:var(--ink)!important;text-shadow:none}
+@media(min-width:801px){
+ .split:not([hidden]){grid-template-columns:minmax(0,1fr) clamp(248px,20vw,330px)}
+ .split[data-wide=true]:not([hidden]){grid-template-columns:minmax(0,1fr) clamp(340px,29vw,420px)}
+ .guide{position:relative}
+ .grip{position:absolute;inset:0 auto 0 0;width:8px;cursor:ew-resize;touch-action:none;z-index:3}
+ .identity h1{font-size:clamp(22px,1.85vw,30px)}
+ .list{padding-inline:7%;gap:18px 8%}
+}
+@media(max-width:800px){
+ .bar{grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+ .bar nav{gap:6px}.bar nav button{font-size:14px}
+ .guide[data-expanded=true][data-half=true]{height:52%}
+ .list{grid-template-columns:repeat(3,minmax(0,1fr));padding:10px 5%;gap:12px 5%}
+ .list strong{font-size:14px}.list>button{contain-intrinsic-size:auto 202px}
+ .guide[data-reading=true]{position:fixed;inset:0;height:100dvh;z-index:6}
+ .owner{gap:6px;font-size:12px}
+}
+
+@media(max-width:800px){
+ .split:has(.guide[data-expanded=true][data-half=true]){padding-bottom:0}
+ .split:has(.guide[data-expanded=true][data-half=true])>div:first-child{height:48%}
+}

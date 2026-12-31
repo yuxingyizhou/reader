@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useRef} from 'react';
 import Dialog from '../shared/Dialog';
 import BookOrganizerPilot from './BookOrganizerPilot';
 import {libraryApi} from '@/lib/library/api';
@@ -34,6 +34,7 @@ export default function BookOrganizer({items,onClose,onChanged}:{items:Organizer
  const [activity,setActivity]=useState<OrganizerActivity|null>(null),[receipt,setReceipt]=useState<{id:string;value:OrganizerReceipt}|null>(null);
  const [filter,setFilter]=useState<OrganizerField|'all'>('all'),[query,setQuery]=useState(''),[selectedOnly,setSelectedOnly]=useState(!!items.length);
  const [batch,setBatch]=useState<{total:number;cacheOnly:boolean;examples?:OrganizerBookSummary[]}|null>(null);
+ const stop=useRef(false);
  const busyAny=busy||pilotRunning;
  function loadSettings(){
   return libraryApi.organizerSettings().then(value=>{setSettings(value);setVocabulary(listTerms(value.terms));});
@@ -77,16 +78,18 @@ export default function BookOrganizer({items,onClose,onChanged}:{items:Organizer
   try{await libraryApi.testOrganizer();setStatus('连接测试通过。');}
   catch(cause){setError(organizerMessage(cause));}finally{setBusy(false);}
  }
- async function generate(targets:Row[]){
+ async function generate(targets:Row[],optimize=false){
   if(busyAny||!targets.length)return;
-  setBusy(true);setError('');setStatus('正在核对书目与来源…');
+  setBusy(true);setError('');stop.current=false;setStatus('正在核对书目与来源…');
   try{
-   for(const row of targets){
+   for(const [index,row] of targets.entries()){
+    if(stop.current)break;
+    setStatus('正在核对 '+(index+1)+' / '+targets.length);
     const grant=row.authorization;
     try{
      if(grant?.description&&!grant.confirmed){change(row.book.id,{note:'请先确认简介的储存和公开展示授权。',failed:true});continue;}
      const [preview,{locked}]=await Promise.all([
-      libraryApi.generateBookProposal({entryId:row.book.id,language:row.language.trim()||undefined,publisher:row.publisher.trim()||undefined,
+      libraryApi.generateBookProposal({optimize,entryId:row.book.id,language:row.language.trim()||undefined,publisher:row.publisher.trim()||undefined,
        translator:row.translator.trim()||undefined,editionId:row.editionId.trim()||undefined,
        authorization:grant?.description&&grant.confirmed?{...grant,confirmed:true}:undefined}),
       libraryApi.organizerLocks(row.book.id)
@@ -94,7 +97,7 @@ export default function BookOrganizer({items,onClose,onChanged}:{items:Organizer
      change(row.book.id,{preview,locked,fields:unchecked,note:undefined,failed:false});
     }catch(cause){change(row.book.id,{preview:undefined,fields:unchecked,note:organizerMessage(cause),failed:true});}
    }
-   setStatus('预览结束。');
+   setStatus(stop.current?'已停止后续查询。':'预览结束。');
   }finally{setBusy(false);}
  }
  async function adopt(){
@@ -245,6 +248,7 @@ export default function BookOrganizer({items,onClose,onChanged}:{items:Organizer
   {panel==='preview'&&<>
    <div className="shelf-actions">
     <button type="button" className="button secondary" disabled={busy||!rows.length} onClick={()=>void generate(rows)}>预览建议</button>
+    {busy&&<button type="button" onClick={()=>{stop.current=true;}}>停止后续查询</button>}
     {failed.length>0&&<button type="button" className="quiet-link" disabled={busy} onClick={()=>void generate(failed)}>重试失败项</button>}
    </div>
    {!rows.length&&<p>从书架或整理任务中选择一本书开始。</p>}
@@ -257,6 +261,7 @@ export default function BookOrganizer({items,onClose,onChanged}:{items:Organizer
       <label className="field">译者<input value={row.translator} maxLength={100} disabled={busy} onChange={event=>editPreviewInputs(row.book.id,{translator:event.target.value})}/></label>
       <label className="field">出版社<input value={row.publisher} maxLength={120} disabled={busy} onChange={event=>editPreviewInputs(row.book.id,{publisher:event.target.value})}/></label>
      </div>
+     <button type="button" className="quiet-link" disabled={busy} onClick={()=>void generate([row],true)}>优化简介</button>
      {row.editionId&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void generate([row])}>核对所填版本</button>}
     </details>
     <details><summary>已获授权的简介</summary>
@@ -299,7 +304,7 @@ export default function BookOrganizer({items,onClose,onChanged}:{items:Organizer
        <div className="organizer-compare"><p>{field==='intro'&&preview.current.introSource==='epub'?'EPUB 文件':'当前'}　{displayValue(preview.current[field])||'空'}</p>
         {reason!=='already_filled'&&<p>建议　{protectedField?'已锁定':visible||(reason?organizerMessage(reason):'留待补充')}</p>}</div>
        {!!visible&&!protectedField&&<label><input type="checkbox" checked={row.fields[field]} onChange={event=>
-        change(row.book.id,{fields:{...row.fields,[field]:event.target.checked}})}/> 采纳{fieldNames[field]}</label>}
+        change(row.book.id,{fields:{...row.fields,[field]:event.target.checked}})}/> {field==='intro'&&preview.current.intro?'替换现有':'采纳'}{fieldNames[field]}</label>}
       </fieldset>;
      })}
     </>}

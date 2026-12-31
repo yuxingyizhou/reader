@@ -48,7 +48,9 @@ export async function executeShelf(db:D1Database,actor:Actor,input:ApiRequest,no
   await write(db,[statement('UPDATE shelf_entries SET hidden=? WHERE id=? AND user_id=?',input.method==='hide_shelf_entry'?1:0,e.id,actor.userId)],base);return input.method==='hide_shelf_entry'?null:shelfItem({...e,hidden:0});
  }
  if(input.method==='update_shelf_entry'){
-  const m=metadataInput(a.p_metadata),status=statusInput(a.p_status);checkLinkedMetadata(e,m);await write(db,[statement('UPDATE shelf_entries SET metadata=?,identity_key=?,status=? WHERE id=? AND user_id=?',JSON.stringify(m),shelfIdentity(m),status,e.id,actor.userId)],base);return shelfItem(await ownEntry(db,actor,e.id));
+  const m=metadataInput(a.p_metadata),status=statusInput(a.p_status);checkLinkedMetadata(e,m);
+  const clear=e.epub_intro&&!m.intro&&Object.hasOwn(a.p_metadata as object,'intro');
+  await write(db,[...(clear?[statement("INSERT OR IGNORE INTO library_organizer_field_locks(owner_id,entry_id,field) VALUES(?,?,'intro')",actor.userId,e.id)]:[]),statement('UPDATE shelf_entries SET metadata=?,identity_key=?,status=? WHERE id=? AND user_id=?',JSON.stringify(m),shelfIdentity(m),status,e.id,actor.userId)],base);return shelfItem(await ownEntry(db,actor,e.id));
  }
  if(input.method==='register_private_shelf_book'){
   if(e.hidden)fail('FORBIDDEN',403);if(e.book_id)return ownedReaderBook(db,actor.userId,e.book_id);const m=metadataInput(JSON.parse(e.metadata)),key='private:'+actor.userId+':'+bookIdentity(m.title,m.author),old=await one<Book>(db,'SELECT id,title,author FROM books WHERE identity_key=?',[key]),book=old||{id:crypto.randomUUID(),title:m.title,author:m.author};

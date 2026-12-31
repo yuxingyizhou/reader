@@ -15,10 +15,10 @@ it('validates evidence, conditionally writes, refreshes an existing publication,
   const url=new URL(request.url);
   if(url.hostname==='api.typesafe.ai'){
    modelRecommendations++;
-   const criteria=(await request.json() as any).questions.recommendation.criteria;
-   expect(criteria.b0.intro).toBe('');
-   expect(criteria.b0.title).toBe('城的历史');
-   return Response.json({answers:{recommendation:{type:'choice',probabilities:{b0:1}}}});
+   const criteria=(await request.json() as any).questions;
+   expect(criteria.b0.instructions.intro).toBe('');
+   expect(criteria.b0.instructions.title).toBe('城的历史');
+   return Response.json({answers:{b0:{type:'noul',noul:1}}});
   }
   if(url.hostname==='www.wikidata.org')return Response.json({search:[]});
   if(url.hostname==='openlibrary.org'){

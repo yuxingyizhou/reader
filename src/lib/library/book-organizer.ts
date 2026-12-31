@@ -17,6 +17,7 @@ export type OrganizerSettings = {
 export type OrganizerSettingsPatch = Omit<OrganizerSettings,'configured'|'pilotVerified'|'canPublish'> & {key?: string; removeKey?: boolean};
 export type PilotGroup = 'isbn' | 'identity' | 'review';
 export type OrganizerPreviewInput = {
+ optimize?:boolean;
  entryId: string; language?: string; editionId?: string; translator?: string; publisher?: string;
  authorization?: OrganizerAuthorization; pilotGroup?: PilotGroup; chineseTranslation?: boolean;
 };

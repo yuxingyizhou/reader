@@ -10,10 +10,12 @@ export function navigation(canvas:HTMLCanvasElement,camera:T.PerspectiveCamera,w
  let press:PointerEvent|undefined,flight=false,goalPitch=0,goalYaw=0;
  const abort=new AbortController(),opts={signal:abort.signal};
  camera.rotation.order='YXZ';
+ let pivot:T.Vector3|undefined;
  const height=()=>Math.max(.25,camera.position.y);
 
  function change(){flight=false;wake();}
  function pan(dx:number,dy:number){
+  pivot=undefined;
   const unit=2*height()*Math.tan(camera.fov*Math.PI/360)/canvas.clientHeight;
   camera.translateX(-dx*unit);camera.translateY(dy*unit);
  }
@@ -48,8 +50,10 @@ export function navigation(canvas:HTMLCanvasElement,camera:T.PerspectiveCamera,w
    if(span(p)>1&&span(e)>1)dolly((q.clientX+e.clientX)/2,(q.clientY+e.clientY)/2,span(e)/span(p));
   }else if(e.buttons&6||e.ctrlKey)pan(dx,dy);
   else{
+   const offset=pivot?camera.position.clone().sub(pivot).applyQuaternion(camera.quaternion.clone().invert()):null;
    camera.rotation.y-=T.MathUtils.degToRad(dx*.4);
    camera.rotation.x=T.MathUtils.clamp(camera.rotation.x-T.MathUtils.degToRad(dy*.3),-1.57,1.57);
+   if(pivot&&offset)camera.position.copy(offset.applyQuaternion(camera.quaternion).add(pivot));
   }
   change();
  },opts);
@@ -70,6 +74,7 @@ export function navigation(canvas:HTMLCanvasElement,camera:T.PerspectiveCamera,w
  return {
   follow(dx:number,dz:number){camera.position.x+=dx;camera.position.z+=dz;end.x+=dx;end.z+=dz;},
   focus(x:number,z:number,distance:number,instant:boolean,overview:boolean,portrait=false,centerY?:number){
+   pivot=overview?undefined:new T.Vector3(x,centerY??0,z);
    const vertical=overview&&portrait;
    goalYaw=vertical?-Math.PI/2:0;
    goalPitch=vertical?-1.29:overview?-1.02:-.66;

@@ -39,7 +39,7 @@ export async function importStoredEpubMetadata(env:Env,ownerId:string,uploadId:s
  const [entry]=entries;
  const current=JSON.parse(entry.metadata) as ShelfMetadata;
  const needCover=!['ready','deleted'].includes(entry.cover_state);
- if(current.isbn&&(current.intro||entry.epub_intro)&&!needCover)return;
+ if(current.isbn&&entry.epub_intro&&!needCover)return;
 
  const signal=AbortSignal.timeout(12000);
  const archive=await openReaderZip(new StoredEpubReader(bucket,upload,signal),upload.bytes,signal);
@@ -47,7 +47,7 @@ export async function importStoredEpubMetadata(env:Env,ownerId:string,uploadId:s
   const epub=await readEpubMetadata(archive,signal,needCover,current.isbn);
   if(current.isbn&&epub.isbn&&canonicalIsbn(current.isbn)!==canonicalIsbn(epub.isbn))return;
   const isbn=current.isbn||epub.isbn;
-  const intro=entry.epub_intro||(current.intro?null:epub.intro);
+  const intro=entry.epub_intro||epub.intro;
   const updated={...current,isbn};
   // 上传完成后异步读取书包，写入前确认馆主没有同时改动书目信息。
  const saved=await env.DB.prepare(`UPDATE shelf_entries SET metadata=?,identity_key=?,epub_intro=?

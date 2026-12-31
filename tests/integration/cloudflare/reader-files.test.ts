@@ -30,7 +30,7 @@ it.each(['image','cover-page'])('reads and saves the EPUB %s cover and private d
  const uploaded=await h.fetch('http://localhost/api/reader/uploads/'+id+'/body?entry='+encodeURIComponent(target.entryId),{method:'PUT',headers:{origin:'http://localhost',cookie:alice,'content-type':'application/epub+zip'},body:bytes});
  expect(uploaded.status).toBe(200);
  const shelf=await rpc('get_personal_shelf_entry',{p_entry_id:target.entryId});
- expect(shelf).toMatchObject({title:'元数据样书',author:'确认作者',isbn:'9787208172036',epubIntro:'书内简介。',intro:null});
+ expect(shelf).toMatchObject({title:'元数据样书',author:'确认作者',isbn:'9787208172036',epubIntro:'书内简介。',intro:'书内简介。',introSource:'epub'});
  expect(shelf.localCoverUrl).toMatch(/^\/api\/book-covers\//);
  expect((await call(shelf.localCoverUrl,undefined,bob)).status).toBe(404);
  const image=await call(shelf.localCoverUrl,undefined,alice);
@@ -42,6 +42,12 @@ it.each(['image','cover-page'])('reads and saves the EPUB %s cover and private d
  expect(await preview.json()).toMatchObject({books:[{title:'元数据样书',intro:null}]});
  const organizer=await call('/api/library/organizer/generate',{entryId:target.entryId},alice);
  expect(await organizer.json()).toMatchObject({current:{intro:'书内简介。',introSource:'epub'},intro:null,introReason:'already_filled'});
+ const changeIntro=(intro:string|null)=>rpc('update_shelf_entry',{p_entry_id:target.entryId,p_status:shelf.status,p_metadata:{title:shelf.title,author:shelf.author,isbn:shelf.isbn,intro}});
+ expect(await changeIntro('手填版本')).toMatchObject({intro:'手填版本',epubIntro:'书内简介。'});
+ await changeIntro(null);
+ expect((await rpc('get_personal_shelf_entry',{p_entry_id:target.entryId})).intro).toBeFalsy();
+ expect(await changeIntro(shelf.epubIntro)).toMatchObject({intro:'书内简介。',introSource:'epub'});
+ expect(await (await call('/api/library/publications/preview',config,alice)).json()).toMatchObject({books:[{intro:null}]});
  const existingPublication=await h.db.prepare('SELECT revision FROM library_publications WHERE enabled=1').first<number>('revision');
  const publication=await call('/api/library/publications',{...config,expectedRevision:existingPublication??0,confirmed:true},alice);
  expect(publication.status).toBe(200);

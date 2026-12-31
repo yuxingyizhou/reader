@@ -63,7 +63,10 @@ export async function readEpubMetadata(archive:ReaderArchive,signal:AbortSignal,
  const preferred=canonicalIsbn(preferredIsbn);
  const isbn=isbns.find(value=>preferred&&canonicalIsbn(value)===preferred)||isbns.find(value=>value.length===13)||isbns[0]||null;
  const description=metadata?values(metadata,'description')[0]?.textContent||'':'';
- const intro=trimmed(description.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ').replace(/<[^>]*>/g,' '),4000)||null;
+ const plain=description.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ')
+  .replace(/<\/?(?:p|br|div|li|h[1-6])\b[^>]*>/gi,'\n').replace(/<[^>]*>/g,' ')
+  .replace(/&nbsp;/gi,' ').split(/\r?\n/).map(line=>line.replace(/\s+/g,' ').trim()).filter(Boolean).join('\n\n');
+ const intro=Array.from(plain).slice(0,4000).join('').trim()||null;
  let cover:EpubMetadata['cover']=null;
  if(withCover){
   const manifest=values(root,'manifest')[0];

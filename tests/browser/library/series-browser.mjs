@@ -120,7 +120,7 @@ try{
  const page=await open(context),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(server.base+'/bookshelf');
- await expect(page.getByRole('button',{name:'添加 / 导入书籍'})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'添加书籍'})).toBeEnabled();
  await page.getByRole('button',{name:'专栏',exact:true}).click();
  await expect(page).toHaveURL(/manageTab=series/);
  await page.getByRole('button',{name:'导入专栏'}).click();

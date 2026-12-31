@@ -66,7 +66,7 @@ export async function planOrganizerWrite(env:Env,actor:Pick<Actor,'userId'|'role
  for(const field of organizerFields){
   const value=proposed[field];
   if(!fields[field]||blank(value))continue;
-  if(!valid||(field==='intro'&&withdrawn)||locks.includes(field)||!blank(current[field])){result[field]='conflict';continue;}
+  if(!valid||(field==='intro'&&withdrawn)||locks.includes(field)||(!blank(current[field])&&!(field==='intro'&&proposal.replaceIntro===current.intro))){result[field]='conflict';continue;}
   changes.push({field,before:current[field],after:value});
   result[field]='saved';
  }
@@ -85,7 +85,7 @@ export async function planOrganizerWrite(env:Env,actor:Pick<Actor,'userId'|'role
   }
   if(synchronized.size)statements.push(publicUpdate(owner,published));
  }
- const evidence={edition:proposal.edition,facts:proposal.facts,sources:proposal.sources,match:proposal.match,vocabularyRevision:proposal.revision,policyVersion:1};
+ const evidence={evidenceIds:proposal.evidenceIds,edition:proposal.edition,facts:proposal.facts,sources:proposal.sources,match:proposal.match,vocabularyRevision:proposal.revision,policyVersion:1};
  statements.push(statement('INSERT INTO library_organizer_audits(id,owner_id,entry_id,evidence,created_at) VALUES(?,?,?,?,?)',id,owner,entryId,JSON.stringify(evidence),now));
  for(const {field,before,after} of changes){
   const publicBefore=synchronized.get(field);

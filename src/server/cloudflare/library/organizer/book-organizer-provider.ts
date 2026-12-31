@@ -42,7 +42,9 @@ export async function organizerChat(endpoint:string,key:string,model:string,mess
   const response=await fetcher(endpoint,{
    method:'POST',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20_000),
    headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
-   body:JSON.stringify({model,messages,stream:false}),
+   body:JSON.stringify({model,messages,stream:false,max_tokens:1100,
+    ...(messages.length>1?{response_format:{type:'json_object'}}:{}),
+    ...(endpoint.startsWith("https://api.deepseek.com/")?{thinking:{type:"disabled"}}:{})}),
   });
   const answer=await limitedOrganizerJson(response,96_000) as {choices?:{message?:{content?:unknown}}[]};
   const result=answer?.choices?.[0]?.message?.content;
@@ -54,15 +56,21 @@ export async function organizerChat(endpoint:string,key:string,model:string,mess
  }
 }
 
-export function organizerChoice(raw:string,vocabulary:OrganizerTerm[]){
+export function organizerChoice(raw:string,vocabulary:OrganizerTerm[],evidence:string[]=[]){
  let parsed:unknown;
  try{parsed=JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/gi,''));}catch{throw Error('ORGANIZER_OUTPUT');}
  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('ORGANIZER_OUTPUT');
  const value=parsed as Record<string,unknown>;
- if(Object.keys(value).some(key=>key!=='categoryId'&&key!=='tagIds')||!Array.isArray(value.tagIds)||value.tagIds.length>3||
+ if(Object.keys(value).some(key=>!['categoryId','tagIds','intro','evidenceIds','needsReview'].includes(key))||!Array.isArray(value.tagIds)||value.tagIds.length>5||
   new Set(value.tagIds).size!==value.tagIds.length)throw Error('ORGANIZER_OUTPUT');
  const terms=new Map(vocabulary.map(term=>[term.id,term]));
  if(value.categoryId!==null&&(typeof value.categoryId!=='string'||terms.get(value.categoryId)?.kind!=='category'))throw Error('ORGANIZER_OUTPUT');
  if(value.tagIds.some(id=>typeof id!=='string'||!terms.has(id)||terms.get(id)?.kind==='category'))throw Error('ORGANIZER_OUTPUT');
- return {categoryId:value.categoryId as string|null,tagIds:value.tagIds as string[]};
+ const ids=value.evidenceIds??[];
+ if(!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!evidence.includes(id))||new Set(ids).size!==ids.length||
+   (value.needsReview!==undefined&&typeof value.needsReview!=='boolean'))throw Error('ORGANIZER_OUTPUT');
+ const intro=value.intro;
+ if(intro!=null&&(typeof intro!=='string'||!ids.length||!intro.trim()||Array.from(intro).length>300||/https?:|<[^>]+>/i.test(intro)))throw Error('ORGANIZER_OUTPUT');
+ if(value.needsReview)return {categoryId:null,tagIds:[]};
+ return {...(intro?{intro:intro.trim(),evidenceIds:ids}:{}),categoryId:value.categoryId as string|null,tagIds:value.tagIds as string[]};
 }

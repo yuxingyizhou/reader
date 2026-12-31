@@ -16,8 +16,8 @@ import PublicBookMarquee from './PublicBookMarquee';
 
 /** Accepts only the public book DTO. */
 const initial={query:'',category:'',sort:'default',page:1,spines:false};
-export default function PublicBookCollection({books,sourceBooks=books,copyBook,extraFilters,onEditBook,onOpen,motion=true,sourceFiltered=false,sourceKey,topicSearch,searchFeedback,onFind,atlas,onMapError}:{
- sourceBooks?:PublicLibraryBook[];copyBook?:(id?:string)=>void;books:PublicLibraryBook[];extraFilters?:ReactNode;onEditBook?:(index:number)=>void;onOpen?:(book:PublicLibraryBook)=>void;
+export default function PublicBookCollection({books,sourceBooks=books,copyBook,extraFilters,onEditBook,onOpen,motion=true,sourceFiltered=false,sourceKey,topicSearch,searchFeedback,onFind,atlas,onMap,onMapError}:{
+ onMap?:()=>void;sourceBooks?:PublicLibraryBook[];copyBook?:(id?:string)=>void;books:PublicLibraryBook[];extraFilters?:ReactNode;onEditBook?:(index:number)=>void;onOpen?:(book:PublicLibraryBook)=>void;
  motion?:boolean;sourceFiltered?:boolean;sourceKey?:string;searchFeedback?:ReactNode;
  onFind?:()=>void;atlas?:boolean;onMapError?:()=>void;
  topicSearch?:{active:boolean;busy:boolean;submit:(query:string)=>void;clear:()=>void};
@@ -42,14 +42,14 @@ export default function PublicBookCollection({books,sourceBooks=books,copyBook,e
   restore();window.addEventListener('popstate',restore);
   return()=>window.removeEventListener('popstate',restore);
  },[Boolean(onOpen)]);
- function update(patch:Partial<typeof initial>){
+ function update(patch:Partial<typeof initial>,push=false){
   const next={...view,...patch};setView(next);
   if(!onOpen)return;
   const url=new URL(location.href);
   for(const [key,value] of Object.entries({q:next.query,category:next.category,sort:next.sort==='default'?'':next.sort,page:next.page>1?String(next.page):'',view:next.spines?'spines':''})){
    if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);
   }
-  history.replaceState(null,'',url);
+  if(push)history.pushState(null,'',url);else history.replaceState(null,'',url);
  }
  const open=onOpen||setSelected;
  const categories=onOpen?[...bookCategories,...(sourceBooks.some(book=>!book.category)?['未分类']:[])]:
@@ -71,19 +71,35 @@ export default function PublicBookCollection({books,sourceBooks=books,copyBook,e
   <Search size={19} aria-hidden="true"/>
   <input id={atlas?'atlas-search':'public-catalog-search'} type="search" aria-label="搜索书籍" placeholder={topicSearch?'输入书名、作者或想读的主题':'搜索书名、作者、ISBN、标签'} maxLength={topicSearch?500:120} value={query}
    onChange={event=>{onFind?.();topicSearch?.clear();update({query:event.target.value,page:1});}}/>
-  {topicSearch&&<button type="button" disabled={topicSearch.busy||!term} onClick={()=>{onFind?.();update({page:1});topicSearch.submit(query.trim());}}>按主题找书</button>}
+  {topicSearch&&<button type="button" disabled={topicSearch.busy||!term} onClick={()=>{onFind?.();update({category:"",page:1});topicSearch.submit(query.trim());}}>语义找书</button>}
  </div>:<input type="search" aria-label="搜索书籍" placeholder="书名、作者、ISBN、标签" maxLength={120} value={query} onChange={event=>update({query:event.target.value,page:1})}/>;
  const [expanded,setExpanded]=useState(false);
+ const [width,setWidth]=useState(0);
  const [reading,setReading]=useState<PublicLibraryBook|null>(null);
+ function detail(book:PublicLibraryBook|null){
+  setReading(book);
+  const u=new URL(location.href);
+  if(book?.publicId){u.searchParams.set('book',book.publicId);u.searchParams.set('atlas','1');history.pushState(null,'',u);}
+  else if(u.searchParams.has('book')){u.searchParams.delete('book');history.replaceState(null,'',u);}
+ }
+ useEffect(()=>{
+  if(!atlas)return;
+  function sync(){
+   const params=new URLSearchParams(location.search);
+   const book=sourceBooks.find(b=>!!b.publicId&&b.publicId===params.get('book'));
+   setReading(book??null);setExpanded(!!book||!!params.get('category'));
+  }
+  sync();window.addEventListener('popstate',sync);return()=>window.removeEventListener('popstate',sync);
+ },[atlas,sourceBooks]);
  function select(name:string,author=''){
-  setReading(null);setExpanded(!!name);if(author)topicSearch?.clear();
-  update({category:name,page:1,...(author?{query:author}:{})});
+  detail(null);setExpanded(!!name);if(author)topicSearch?.clear();
+  update({category:name,page:1,...(author?{query:author}:{})},name!==category);
  }
  useEffect(()=>{if(!atlas){setExpanded(false);setReading(null);}},[atlas]);
  return <>
-  {(atlas||visited)&&onMapError&&<div className={chart.split} hidden={!atlas}>
-   <Atlas books={sourceBooks} active={!!atlas} memory={memory.current} category={activeCategory} select={select} fail={onMapError}/>
-   {atlas&&<Guide category={activeCategory} books={filtered} reading={reading} read={setReading} expanded={expanded} expand={setExpanded}
+  {(atlas||visited)&&onMapError&&<div className={chart.split} data-wide={expanded||!!reading} style={width?{gridTemplateColumns:'minmax(0,1fr) '+width+'px'}:undefined} hidden={!atlas}>
+   <Atlas books={matches} reading={!!reading} active={!!atlas} memory={memory.current} category={activeCategory} select={select} fail={onMapError}/>
+   {atlas&&<Guide category={activeCategory} books={filtered} reading={reading} resize={setWidth} read={detail} expanded={expanded} expand={setExpanded}
     searchBox={searchBox} feedback={searchFeedback} copy={copyBook} clear={clear} sort={sort} order={sort=>update({sort,page:1})} query={query}/>}
   </div>}
   {!atlas&&<>
@@ -110,7 +126,7 @@ export default function PublicBookCollection({books,sourceBooks=books,copyBook,e
   {searchFeedback}
     <p ref={results} role="status" tabIndex={-1} className={styles.resultStatus}>共 {filtered.length} 本{pages>1&&` · 第 ${current} 页，第 ${(current-1)*24+1} 至 ${Math.min(current*24,filtered.length)} 本`}</p>
   {spines?<PublicBookMarquee books={visible} motion={motion} onOpen={open}/>:<div className={styles.grid}>
-   {visible.map((book,index)=><article key={book.publicId||index}><button className={styles.bookButton} onClick={event=>{event.currentTarget.focus({preventScroll:true});open(book);}}><PublicCover key={book.title+':'+book.coverUrl} book={book} decorative eager={index<6}/><h2>{book.title}</h2>{book.author&&<p>{book.author}</p>}</button></article>)}
+   {visible.map((book,index)=><article key={book.publicId||index}><button className={styles.bookButton} onClick={event=>{event.currentTarget.focus({preventScroll:true});open(book);}}><PublicCover key={book.title+':'+book.coverUrl} book={book} decorative eager={index<6}/><h2>{book.title}</h2>{book.author&&<p>{book.author}</p>}</button>{topicSearch?.active&&onMap&&<button onClick={()=>{select(mapCategory(book));onMap();}}>{mapCategory(book)} · 在地图中定位</button>}</article>)}
   </div>}
   {!filtered.length&&<p>没有符合条件的书籍。 {(term||activeCategory)&&<button onClick={clear}>清除筛选</button>}</p>}
   {pages>1&&<nav className={styles.pagination} aria-label="书籍分页"><button disabled={current===1} onClick={()=>changePage(current-1)}>上一页</button><span>{current} / {pages}</span><button disabled={current===pages} onClick={()=>changePage(current+1)}>下一页</button></nav>}
