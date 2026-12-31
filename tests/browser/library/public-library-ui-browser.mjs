@@ -13,6 +13,7 @@ const writes=[],errors=[];
 let visitorFailure=0;
 try {
  await mkdir('artifacts/public-library-ui',{recursive:true});
+ let recommendations=0;
  const page=await browser.newPage({viewport:{width:1440,height:1000}});page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/api/**',async route=>{const r=route.request(),path=new URL(r.url()).pathname,body=r.method()==='GET'?null:r.postDataJSON();let data;
  if(r.method()!=='GET')writes.push({path,body});
@@ -31,7 +32,7 @@ try {
  else if(path==='/api/library/publications/exhibitions'){assert.equal(body.expectedRevision,publication.revision);publication={...publication,revision:publication.revision+1,selection:{...publication.selection,exhibitions:body.exhibitions}};data=publication;}
  else if(path==='/api/library/jev'){if(r.method()==='PATCH')jev={...jev,...body,configured:true,revision:jev.revision+1};if(r.method()==='DELETE')jev={...jev,configured:false,enabled:false,publicEnabled:false,revision:jev.revision+1};const {apiKey,expectedRevision,...safeSettings}=jev;data=safeSettings;}
  else if(path==='/api/library/search')data={mode:'live',results:[{entryId:'fixture-book',score:1}]};
- else if(path.startsWith('/api/public/library/')){if(visitorFailure&&!path.endsWith('/recommend'))return route.fulfill({status:visitorFailure,json:{}});if(body?.query==='slow')await new Promise(resolve=>setTimeout(resolve,800));if(body?.query==='failure')return route.fulfill({status:429,json:{error:{code:'RATE_LIMITED'}}});data=path.endsWith('/recommend')?{mode:'live',results:[{index:0,score:1}],publicationRevision:body?.query==='stale'?2:1}:publicData;}
+ else if(path.startsWith('/api/public/library/')){if(path.endsWith('/recommend'))recommendations++;if(visitorFailure&&!path.endsWith('/recommend'))return route.fulfill({status:visitorFailure,json:{}});if(body?.query==='slow')await new Promise(resolve=>setTimeout(resolve,800));if(body?.query==='failure')return route.fulfill({status:429,json:{error:{code:'RATE_LIMITED'}}});data=path.endsWith('/recommend')?{mode:'live',results:[{index:0,score:1}],publicationRevision:body?.query==='stale'?2:1}:publicData;}
  else if(path==='/api/bookshelf/config')data={registrationEnabled:true,mailEnabled:false,wereadImportEnabled:true};
  else return route.fulfill({status:404,json:{error:{code:'FIXTURE_NOT_FOUND'}}});
  await route.fulfill({json:data});});
@@ -89,6 +90,15 @@ try {
  await page.getByText('向书库提问',{exact:true}).click();await page.getByLabel('向书库提问').fill('安静夜晚');await page.getByRole('button',{name:'Jev 推荐',exact:true}).click();await expect(page.getByText('推荐结果',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'书库设置'}).click();await page.getByRole('menuitem',{name:'Jev 设置',exact:true}).click();await config.getByRole('button',{name:'删除密钥',exact:true}).click();await expect(config.getByText('删除密钥将立即关闭本人及访客推荐。确认删除？')).toBeVisible();await config.getByRole('button',{name:'确认删除密钥'}).click();await expect(config.getByText('密钥已删除，推荐已关闭。')).toBeVisible();await page.keyboard.press('Escape');
  await page.goto(base+'/shelf-public?slug=10000000-0000-4000-8000-000000000001');await expect(page.getByRole('heading',{name:'中文夜读',exact:true})).toBeVisible();await page.getByLabel('搜索书籍').fill('从普通家庭看时代变化');await page.getByRole('button',{name:'语义找书',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'主题搜索 · 1 本'})).toBeVisible();await expect(page.getByRole('img',{name:'馆主头像'})).toBeVisible();for(const text of ['琥珀','已读','2026-09-12','管理视图','Jev 设置'])assert.ok(!(await page.locator('body').innerText()).includes(text));
+ const beforeLocate=recommendations;
+ await page.getByRole('button',{name:/在地图中定位/}).click();
+ await expect(page.getByRole('heading',{name:safe.title,exact:true})).toBeVisible();
+ assert.equal(new URL(page.url()).searchParams.get('book'),safe.publicId);
+ await page.goBack();
+ const topic=page.getByRole('status').filter({hasText:'主题搜索 · 1 本'});
+ await expect(topic).toBeVisible();
+ await page.reload();await expect(topic).toBeVisible();
+ assert.equal(recommendations,beforeLocate);
  await page.getByLabel('搜索书籍').fill('slow');await page.getByRole('button',{name:'语义找书',exact:true}).click();await page.getByRole('button',{name:'取消',exact:true}).click();await page.waitForTimeout(900);assert.equal(await page.getByRole('status').filter({hasText:'主题搜索 · 1 本'}).count(),0);
  await page.getByLabel('搜索书籍').fill('stale');await page.getByRole('button',{name:'语义找书',exact:true}).click();await expect(page.getByText('书库已经更新，请重新载入后推荐。',{exact:false})).toBeVisible();
  await page.getByLabel('搜索书籍').fill('failure');await page.getByRole('button',{name:'语义找书',exact:true}).click();await expect(page.getByText('推荐暂不可用，可能已关闭或今日额度已用完。仍可使用书籍搜索。',{exact:false})).toBeVisible();
@@ -149,6 +159,16 @@ try {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.reload();
   await expect(result).toBeVisible();
+  await page.getByRole('button',{name:/^目录藏书 30/}).click();
+  const detail=page.getByRole('dialog',{name:'目录藏书 30'});
+  await expect(detail.getByText('返回藏书目录')).toBeVisible();
+  assert.equal(new URL(page.url()).searchParams.get('book'),publicData.books[29].publicId);
+  await page.reload();await expect(detail).toBeVisible();
+  await page.goBack();await expect(detail).toHaveCount(0);await expect(result).toBeVisible();
+  await page.goForward();await expect(detail).toBeVisible();
+  await detail.getByText('返回藏书目录').click();await expect(result).toBeVisible();
+  await page.getByRole('button',{name:'阅读记录',exact:true}).click();
+  await page.goBack();await expect(result).toBeVisible();
  }
  await page.goto(base+home+'&book='+second.publicId);
  await expect(page.getByRole('dialog',{name:second.title})).toBeVisible();

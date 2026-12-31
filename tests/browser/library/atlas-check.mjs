@@ -38,7 +38,11 @@ export async function checkAtlas(page,shot){
  const input=guide.getByRole('searchbox');
  const list=guide.locator('button:has(strong)').first().locator('..');
  await input.fill('missing-test-xyz');await guide.getByText('没有符合条件的藏书。',{exact:false}).waitFor();
- await input.fill('');await guide.getByLabel('书籍排序').selectOption('title');
+ assert.equal(await guide.getByLabel('分类',{exact:true}).inputValue(),'');
+ assert.deepEqual(await page.locator('[data-island] span').evaluateAll(nodes=>nodes.map(n=>parseInt(n.textContent))),counts.map(([,n])=>n));
+ await page.getByRole('navigation',{name:'群岛导航'}).getByRole('button',{name:'文学',exact:true}).click();
+ assert.equal(await input.inputValue(),'');
+ await guide.getByLabel('书籍排序').selectOption('title');
  await profile('scroll',async()=>{
   await list.hover();for(let i=0;i<6;i++){await page.mouse.wheel(0,185);await wait(130)}
  });
@@ -65,7 +69,7 @@ export async function checkAtlas(page,shot){
  await page.setViewportSize({width:390,height:844});await wait(1400);await shot('390');await checkPins();
  await pin('文学').click();await wait(1500);await shot('mobile-list');
  await list.evaluate(e=>e.scrollTop=300);assert.equal(await list.evaluate(e=>e.scrollTop),await list.evaluate(e=>Math.min(300,e.scrollHeight-e.clientHeight)));
- await guide.locator('button[aria-expanded=true]').click();await wait(250);await shot('mobile-focus');
+ await guide.locator('button[aria-expanded=true]:visible').click();await wait(250);await shot('mobile-focus');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
  assert.ok(await canvas.evaluate(el=>el===window.originalCanvas));
  console.log('atlas checks passed');

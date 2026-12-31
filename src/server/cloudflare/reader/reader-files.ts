@@ -14,7 +14,7 @@ export async function verifyStoredEpub(bucket:R2Bucket,row:UploadRow){
 export async function drainReaderFiles(env:Env,limit=20){if(!env.READER_FILES)return;const jobs=await read<{object_key:string;generation:number}>(env.DB,{sql:'SELECT object_key,generation FROM reader_file_cleanup WHERE available_at<=? ORDER BY created_at LIMIT ?',params:[Date.now(),limit]});for(const job of jobs){try{await env.READER_FILES.delete(job.object_key);await env.DB.prepare('DELETE FROM reader_file_cleanup WHERE object_key=? AND generation=?').bind(job.object_key,job.generation).run();}catch{/* Retain the outbox row for the scheduled retry. */}}}
 export async function sweepReaderFiles(env:Env){if(!env.READER_FILES)return;await coordinator(env).readerFileSweep();await drainReaderFiles(env,50);}
 export async function routeReaderFiles(request:Request,env:Env){
- const actor=registered(await authRuntime(env).resolveActor(new Request(request.url,{headers:request.headers}))),url=new URL(request.url),match=/^\/api\/reader\/uploads(?:\/([a-f0-9-]{36})\/(body|content|delete))?$/.exec(url.pathname);if(!match)fail('NOT_FOUND',404);if(request.method!=='GET')assertOrigin(request,env);if(!env.READER_FILES)fail('READER_STORAGE_UNCONFIGURED',503);
+ const actor=registered(await authRuntime(env).resolveActor(new Request(request.url,{headers:request.headers}))),url=new URL(request.url),match=/^\/api\/reader\/uploads(?:\/([a-f0-9-]{36})\/(body|content|delete|cover))?$/.exec(url.pathname);if(!match)fail('NOT_FOUND',404);if(request.method!=='GET')assertOrigin(request,env);if(!env.READER_FILES)fail('READER_STORAGE_UNCONFIGURED',503);
  const [_,id,action]=match,authRequest=new Request(request.url,{headers:request.headers});
  const entryId=url.searchParams.get('entry');
  if(entryId!==null&&(!entryId||entryId.length>300))fail('INVALID_INPUT');
@@ -30,6 +30,13 @@ export async function routeReaderFiles(request:Request,env:Env){
    return json(reservation,201);
   }
   fail('METHOD_NOT_ALLOWED',405);
+ }
+ if(action==='cover'){
+  if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
+  const owned=await one<{id:string}>(env.DB,"SELECT id FROM reader_uploads WHERE id=? AND owner_id=? AND status='ready'",[id,actor.userId]);
+  if(!owned)fail('NOT_FOUND',404);
+  const result=await importStoredEpubMetadata(env,actor.userId,id,entryId,true);
+  return json({result:result??'unmatched'});
  }
  if(action==='delete'){if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);const input=await body<{confirmation:string}>(request);const result=await coordinator(env).readerFileAction(authRequest,'delete',{id,confirmation:input.confirmation});await drainReaderFiles(env,2);return json(result);}
  if(action==='content'){if(request.method!=='GET')fail('METHOD_NOT_ALLOWED',405);const row=await one<UploadRow>(env.DB,"SELECT * FROM reader_uploads WHERE id=? AND owner_id=? AND status='ready'",[id,actor.userId]);if(!row)fail('NOT_FOUND',404);const object=await env.READER_FILES.get(row.object_key);if(!object)fail('NOT_FOUND',404);return new Response(object.body,{headers:{'content-type':row.filename.toLowerCase().endsWith('.pdf')?'application/pdf':row.filename.toLowerCase().endsWith('.mobi')?'application/x-mobipocket-ebook':'application/epub+zip','content-length':String(row.bytes),'content-disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(row.filename),'cache-control':'private, no-store','x-content-type-options':'nosniff'}});}

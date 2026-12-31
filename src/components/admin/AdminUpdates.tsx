@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {History,ListChecks,RefreshCw,Settings2} from 'lucide-react';
+import Dialog from '../shared/Dialog';
 import styles from './updates.module.css';
 import {apiFetch} from '@/lib/auth-client';
 
@@ -115,6 +116,9 @@ function StoragePreview({locked}:{locked:boolean}){
  </section>;
 }
 export default function AdminUpdates(){
+ const [confirming,confirmRelease]=useState<{action:string;release:Release}>();
+ const [offline,setOffline]=useState(false);
+ const [target,setTarget]=useState<Release>();
  const [status,setStatus]=useState<Status>(),[draft,setDraft]=useState<Settings>();
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[epoch,refresh]=useState(0);
  useEffect(()=>{
@@ -125,20 +129,23 @@ export default function AdminUpdates(){
    try{
     const result=await apiFetch<Status>(path,{signal:controller.signal});
     if(controller.signal.aborted)return;
-    setStatus(result);
+    setOffline(false);setStatus(result);
+    if(result.stage==='idle'&&result.current)setTarget(old=>old&&old.api===result.current.api&&old.web===result.current.web?undefined:old);
+    if(result.stage!=='idle')confirmRelease(undefined);
     if(result.enabled){
      setDraft(old=>old??{channel:result.channel,auto:result.auto,hour:result.hour});
      if(result.stage!=='idle')delay=2000;
     }
-   }catch{if(controller.signal.aborted)return;delay=4000;setStatus(undefined);}
+   }catch{if(controller.signal.aborted)return;delay=4000;setOffline(true);confirmRelease(undefined);}
    if(!controller.signal.aborted)timer=setTimeout(poll,delay);
   }
   void poll();
   return()=>{controller.abort();clearTimeout(timer);};
  },[epoch]);
- async function send(action:string,release?:Release){
+ async function send(action:string,release?:Release,approved=false){
   if(busy)return;
-  if(release&&!window.confirm('切换至 '+release.version+' 将暂停服务，阅读、播放和上传会中断。确认继续？'))return;
+  if(release&&!approved){confirmRelease({action,release});return;}
+  confirmRelease(undefined);setTarget(release);
   setBusy(true);setError('');
   try{
    await apiFetch(path,{method:'POST',body:JSON.stringify({action,...(action==='settings'?draft:{}),api:release?.api,web:release?.web})});
@@ -146,15 +153,30 @@ export default function AdminUpdates(){
   }catch{setError('请求未确认，请查看更新历史后再操作。');}
   finally{setBusy(false);refresh(n=>n+1);}
  }
- if(!status)return <p role="status">正在连接更新服务。停机期间会自动重连。</p>;
+ const connecting=<div className={styles.connection} role="status"><RefreshCw size={24}/>
+  <strong>{target?'正在等待 '+target.version+' 恢复服务':offline?'更新服务暂时无法连接':'正在连接更新服务'}</strong>
+  {offline&&<><span>每 4 秒自动重连，无需重复提交。</span><button className="button secondary" onClick={()=>refresh(n=>n+1)}>立即重试</button></>}
+ </div>;
+ if(!status)return connecting;
  if(!status.enabled)return <p>尚未连接主机更新服务。请按部署指南安装 Reader Updater。</p>;
  if(!draft)return <p>读取设置中…</p>;
  const {current,latest,stage}=status;
- const locked=busy||stage!=='idle';
+ const locked=offline||busy||stage!=='idle';
  const changed=draft.channel!==status.channel||draft.hour!==status.hour||draft.auto!==status.auto;
  const available=latest&&(latest.api!==current.api||latest.web!==current.web);
  const message=stage!=='idle'?labels[stage]||stage:available?'有新版本':latest?'已是最新版本':status.checked?'检查未完成':'尚未检查';
  return <section className={styles.panel}>
+  {confirming&&<Dialog label="确认切换版本" className={styles.confirm} onClose={()=>confirmRelease(undefined)}>
+   <h2>{confirming.action==='rollback'?'回滚版本':'停机更新'}</h2>
+   <p><code>{current.version}</code> → <code>{confirming.release.version}</code></p>
+   <p>服务会短暂停止，阅读、音乐播放和文件上传都会中断。请先保存进度，等待上传完成。</p>
+   <div className={styles.actions}>
+    <button className="button secondary" onClick={()=>confirmRelease(undefined)}>取消</button>
+    <button className="button primary" disabled={locked||changed} onClick={()=>void send(confirming.action,confirming.release,true)}>{confirming.action==='rollback'?'确认回滚':'确认停机更新'}</button>
+   </div>
+  </Dialog>}
+  {offline?connecting:stage!=='idle'&&stage!=='checking'?<div className={styles.connection} role="status"><strong>{message}</strong>{target?.version}</div>:null}
+
   <header className={styles.hero}>
    <div>
     <h2>系统更新</h2>

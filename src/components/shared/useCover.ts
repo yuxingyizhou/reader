@@ -43,11 +43,17 @@ export function useCover(url:string|null|undefined,small:boolean){
   async function refresh(){
    const next=await check(endpoint,id!);
    if(!live)return;
-   setFailure({...current!,state:next,checks:current!.checks+1});
+   setFailure({...current!,state:next==='retrying'&&current!.checks>=5?'failed':next,checks:current!.checks+1});
   }
   timer=setTimeout(refresh,state==='retrying'?12000:Math.min(8000,800*2**current.checks));
   return()=>{live=false;clearTimeout(timer);};
  },[current,endpoint,id,state]);
+ useEffect(()=>{
+  if(state!=='failed')return;
+  const retry=()=>setFailure(undefined);
+  window.addEventListener('online',retry);
+  return ()=>window.removeEventListener('online',retry);
+ },[state]);
  const attempt=current?.attempt??0;
  const visible=!state||state==='ready';
  return {src:visible?src:null,attempt,

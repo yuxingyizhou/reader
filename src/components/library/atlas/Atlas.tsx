@@ -23,7 +23,7 @@ export default function Atlas({reading,books,category,select,active,fail,memory}
   if(['auto','light','balanced','high'].includes(prefs.quality))setQuality(prefs.quality);
  }catch{}},[]);
  useEffect(()=>{if(panel)try{localStorage.setItem('reader:climate',JSON.stringify({...climate,quality}));}catch{}},[panel,climate,quality]);
- const index=groups.findIndex(([name])=>name===(category==='未分类'?'其它':category));
+ const index=groups.findIndex(([name])=>name===category);
  const current=index<0?Math.min(page,pages-1):Math.floor(index/6);
  const visible=groups.slice(current*6,current*6+6),selected=index<0?-1:index%6;
  const key=JSON.stringify(visible.map(([name])=>name));
@@ -31,7 +31,7 @@ export default function Atlas({reading,books,category,select,active,fail,memory}
  const engine=useRef<ReturnType<typeof mount>|null>(null);
  const api=useRef({select,fail});api.current={select,fail};
  const state=useRef({quality,reading,active,climate,selected,paused,elapsed:memory.elapsed,view:memory.view,
-  pick:(i:number,writer='')=>{const name=JSON.parse(memory.key!)[i];api.current.select(name,writer);},fail:()=>api.current.fail()});
+  pick:(i:number,writer='')=>{const name=JSON.parse(memory.key!)[i];if(i<0)engine.current?.reset();api.current.select(name??'',writer);},fail:()=>api.current.fail()});
  useEffect(()=>{
   state.current.quality=quality;state.current.reading=reading;state.current.active=active;state.current.climate=memory.climate=climate;state.current.selected=selected;state.current.paused=paused;memory.paused=paused;memory.page=current;
   engine.current?.invalidate();
@@ -69,11 +69,15 @@ export default function Atlas({reading,books,category,select,active,fail,memory}
  function reset(){setTour(false);select('');setPage(current);engine.current?.reset();}
  return <div className={css.stage} ref={container}>
   <canvas onWheel={()=>setTour(false)} onKeyDown={e=>{setTour(false);if(e.key==="Escape")reset();}} onPointerDown={()=>{setTour(false);setPanel(false);}} ref={canvas} tabIndex={0} aria-label="晴日群岛，左拖环视，右拖平移，滚轮进退，方向键移动，Q 降低 E 升高，双指平移或缩放"/>
-  {!ready&&<span className={css.wait} role="status">正在绘制群岛…</span>}
+  {!ready&&<span className={css.wait} role="status">正在绘制群岛，可先从下方选择分类…</span>}
   <svg data-lines="" className={css.leaders} aria-hidden="true">{visible.map(([name])=><g key={name}><line/><circle r="4"/></g>)}</svg>
-  {visible.map(([name,list],i)=><button data-island="" key={name} className={css.pin} onClick={()=>{setTour(false);if(selected===i)engine.current?.refocus();select(name);}}>
+  {visible.map(([name,list],i)=><button data-island="" data-empty={!list.length} key={name} className={css.pin} onClick={()=>{setTour(false);if(selected===i)engine.current?.refocus();select(name);}}>
    <strong>{name}</strong><span>{list.length} 册</span>
   </button>)}
+  <nav className={css.routes} aria-label="群岛导航">
+   <button aria-pressed={!category} onClick={reset}>全景</button>
+   {visible.map(([name],i)=><button key={name} aria-pressed={name===category} onClick={()=>{setTour(false);if(selected===i)engine.current?.refocus();select(name);}}>{name}</button>)}
+  </nav>
   <div className={css.actions}>
    <button aria-label="时间与天气" title="时间与天气" aria-expanded={panel} onClick={()=>setPanel(!panel)}><CloudSun/></button>
    <button aria-label="复位" title="复位" onClick={reset}><RotateCcw/></button>

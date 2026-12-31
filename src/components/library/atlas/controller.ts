@@ -97,7 +97,7 @@ export function mount(canvas:HTMLCanvasElement,names:string[],labels:HTMLElement
  const saved=settings.view;
  let disposed=false,w=0,h=0,dirty=true,move=false,last=settings.selected,hover=-1,raf=0,prev=0,lastShadow=-10,slow=0;
  const nav=navigation(canvas,camera,()=>{dirty=true;wake();},e=>{
-  const index=find(e);if(index<0)return;
+  const index=find(e);if(index<0){settings.pick(-1);return;}
   const style=design(names[index],index);
   const local=hit.clone().sub(islands[index].root.position).divideScalar(scales[index]);
   const memorial=Math.hypot(local.x+(style===1?1.54:.59),local.z-(style===1?.21:.856))<(style===1 ? .614 : .75)&&local.y>.45;
@@ -147,9 +147,11 @@ export function mount(canvas:HTMLCanvasElement,names:string[],labels:HTMLElement
   const {x,z}=islands[i]?.vessel?.getWorldPosition(new T.Vector3())??box.getCenter(new T.Vector3());
   const portrait=i<0&&names.length>=3&&camera.aspect<.88;
   const pitch=portrait?1.29:i<0?1.02:.66;
+  // Leave room below the projected island bounds for the permanent chart controls.
   const target=new T.Vector3(x,0,z);
+  if(i<0&&!portrait)target.z+=(box.max.z-box.min.z)*.045;
   const distance=Math.max(...(i<0?bounds:[box]).map(b=>fitDistance(b,islands[i]?.vessel?b.getCenter(new T.Vector3()):target,camera,pitch,portrait)));
-  nav.focus(x,z,distance,instant,i<0,portrait,vessel?box.getCenter(new T.Vector3()).y:undefined);dirty=true;wake();
+  nav.focus(x,target.z,distance,instant,i<0,portrait,vessel?box.getCenter(new T.Vector3()).y:undefined);dirty=true;wake();
  }
  function resize(){
   const reframe=!!w&&!!h&&canvas.clientHeight>0&&Math.abs(camera.aspect-canvas.clientWidth/canvas.clientHeight)>.03;
@@ -157,8 +159,18 @@ export function mount(canvas:HTMLCanvasElement,names:string[],labels:HTMLElement
   if(!w||!h)return;
   camera.aspect=w/h;camera.updateProjectionMatrix();frameLimits();
   if(reframe&&settings.active)focus(last,settings.paused);
-  renderer.setPixelRatio(Math.min(devicePixelRatio,low?1:quality==='balanced'?1.1:1.5,Math.sqrt((low?780000:quality==='high'?2200000:1450000)/(w*h))));renderer.setSize(w,h,false);dirty=true;
+  const ratio=Math.min(devicePixelRatio,low?1:quality==='balanced'?1.1:1.5,Math.sqrt((low?600000:quality==='high'?2200000:1450000)/(w*h)));
+  renderer.setDrawingBufferSize(w,h,ratio);
+  dirty=true;
  }
+ // Keep inertial list scrolling responsive without changing the user's pause setting.
+ let quietUntil=0;
+ const split=canvas.parentElement?.parentElement;
+ function onGuideScroll(event:Event){
+  if(event.target instanceof Element&&event.target.closest('aside'))quietUntil=performance.now()+180;
+ }
+ split?.addEventListener('scroll',onGuideScroll,{capture:true,passive:true});
+ split?.addEventListener('wheel',onGuideScroll,{capture:true,passive:true});
  const observer=new ResizeObserver(()=>{resize();wake();});observer.observe(canvas);resize();
  if(saved){
   camera.position.set(saved.x,saved.y,saved.z);camera.rotation.set(saved.pitch,saved.yaw,0);
@@ -207,7 +219,8 @@ export function mount(canvas:HTMLCanvasElement,names:string[],labels:HTMLElement
   }
   if(settings.paused&&!dirty&&!move){raf=0;return;}
   raf=requestAnimationFrame(animate);
-  if(!w||!h||(!dirty&&!move&&(settings.paused||now-prev<(settings.reading?80:low?46:32))))return;
+  if(!dirty&&!move&&now<quietUntil)return;
+  if(!w||!h||(!dirty&&!move&&(settings.paused||now-prev<(settings.reading?100:low?46:32))))return;
   const dt=prev?Math.min((now-prev)/1000,.2):0;prev=now;
   if(!settings.paused)settings.elapsed+=dt;
   const t=clock.value=settings.elapsed;
@@ -283,7 +296,7 @@ export function mount(canvas:HTMLCanvasElement,names:string[],labels:HTMLElement
   canvas.dataset.calls=String(renderer.info.render.calls);
   canvas.dataset.triangles=String(renderer.info.render.triangles);
   slow=dt>.065?slow+1:Math.max(0,slow-1);
-  if(quality==="auto"&&!low&&slow>=14){low=true;resize();}
+  if(quality==="auto"&&!low&&slow>=8){low=true;resize();}
  }
  function wake(){if(!raf&&!document.hidden)raf=requestAnimationFrame(animate);}
  function animate(now:number){try{draw(now);}catch{cancelAnimationFrame(raf);settings.fail();}}
@@ -307,6 +320,8 @@ export function mount(canvas:HTMLCanvasElement,names:string[],labels:HTMLElement
   refocus(){focus(last,settings.paused);},
   reset(){last=-1;lastShadow=-10;focus(-1,false);},
   dispose(){
+   split?.removeEventListener('scroll',onGuideScroll,true);
+   split?.removeEventListener('wheel',onGuideScroll,true);
    disposed=true;cancelAnimationFrame(raf);observer.disconnect();document.removeEventListener('visibilitychange',visibility);
    canvas.removeEventListener('webglcontextlost',lost);
    canvas.onpointermove=canvas.onpointerleave=null;

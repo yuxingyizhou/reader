@@ -84,7 +84,7 @@ function publicContent(item:LibraryContentItem,fields:PublicField[]):PublicLibra
 export async function previewPublication(db:D1Database,actor:Actor,input:unknown):Promise<PublicLibrary>{
  if(record(input).ownerPreview===true){
   const current=await publication(db,actor);
-  const {snapshot}=await scopedPublication(db,actor,current?.selection.scope??{articles:false,subscriptions:false,reading:false},true,true);
+  const {snapshot}=await scopedPublication(db,actor,current?.selection.scope??{articles:false,subscriptions:false,reading:false},true,true,current?.enabled?current.slug:undefined);
   return snapshot;
  }
  const config=selection(input),all=await overview(db,actor),byId=new Map(all.books.map(book=>[book.id,book]));
@@ -95,7 +95,7 @@ export async function previewPublication(db:D1Database,actor:Actor,input:unknown
  return {version:1,...(display?{profile:publicProfile(display)}:{}),books,content};
 }
 
-async function scopedPublication(db:D1Database,actor:Actor,config:PublicationScope,enabled:boolean,preview=false){
+async function scopedPublication(db:D1Database,actor:Actor,config:PublicationScope,enabled:boolean,preview=false,liveSlug?:string){
  const fields:PublicField[]=['category','tags'];
  const selection:PublicationSelection={scope:config,entryIds:[],contentIds:[],fields,includeProfile:true};
  const snapshot:PublicLibrary={version:1,books:[],content:[]};
@@ -108,7 +108,12 @@ async function scopedPublication(db:D1Database,actor:Actor,config:PublicationSco
  selection.contentIds=rows.map(row=>String(row.id));
  if(display.displayTitle||display.bio||display.links.length||display.avatar)snapshot.profile=publicProfile(display);
  snapshot.books=await omitRestrictedIntroductions(db,actor.userId,library.books.map(book=>publicBook(book,fields)),selection.entryIds);
- if(preview)snapshot.books.forEach((book,i)=>{book.coverUrl=library.books[i].localCoverUrl??undefined;});
+ if(preview){
+  await Promise.all(snapshot.books.map(async(book,i)=>{
+   book.coverUrl=library.books[i].localCoverUrl??undefined;
+   book.publicId=(await sha256Hex(JSON.stringify([liveSlug??'preview',selection.entryIds[i]]))).slice(0,32);
+  }));
+ }
  snapshot.content=rows.map(row=>publicContent(contentRow(row),fields));
  if(config.reading){
   snapshot.reading={

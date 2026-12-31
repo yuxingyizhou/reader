@@ -79,3 +79,17 @@
  .page .bookButton>p{font-size:12px}
  .page .catalogTools .results{width:100%;justify-content:space-between}
 }
+
+.selectors,.category{display:flex;align-items:center;gap:8px;min-width:0}
+.category{color:var(--color-text);font-weight:600;white-space:nowrap}
+.category select,.selectors>select{border:1px solid var(--color-border);border-radius:7px;min-height:42px;min-width:0;background:var(--color-surface);color:var(--color-text);font-weight:400;padding:0 8px}
+.catalogSearch strong{white-space:nowrap}
+.page .catalogTools .filters{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.page .catalogTools .results>button{background:#355747;color:white;border-radius:7px;padding-inline:16px;font-weight:600}
+.headerActions>button:first-child{border:1px solid var(--color-border);min-height:40px;padding:0 12px;border-radius:7px;text-decoration:none}
+@media(max-width:680px){
+ .page .filters .catalogSearch{flex-basis:100%}
+ .selectors{width:100%;justify-content:space-between;flex-wrap:wrap}
+ .headerActions{gap:4px}
+ .headerActions>button:first-child{padding:0 6px;font-size:13px}
+}

@@ -9,7 +9,7 @@ export function sharedError(error:unknown){
 }
 export async function inspectEpub(file:File,signal:AbortSignal,withCover=true,preferredIsbn?:string|null){
  if(file.size>30*1024*1024)throw new ReaderError('TOO_LARGE');
- const {openReaderArchive}=await import('./archive');const archive=await openReaderArchive(file,signal);
+ const {openReaderArchive}=await import('./archive');const archive=await openReaderArchive(file,signal,'metadata');
  try{
   const {readEpubMetadata}=await import('./epub-metadata');
   return await readEpubMetadata(archive,signal,withCover,preferredIsbn);

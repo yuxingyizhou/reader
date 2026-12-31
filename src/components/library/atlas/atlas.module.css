@@ -39,3 +39,21 @@
  .stage .pin span{font-size:12px}
  .stage .actions{right:9px;top:9px}
 }
+
+.stage .routes{gap:4px;position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;max-width:calc(100% - 16px);overflow-x:auto;white-space:nowrap;background:#faf4e6;border:1px solid #b69a63;box-shadow:0 3px 10px #00213730;padding:3px;border-radius:6px;scrollbar-width:thin}
+.routes button{font:600 15px var(--serif);color:#29463b;background:none;border:0;padding:8px 12px;cursor:pointer;flex:none}
+.routes button:hover{background:#ece1c8}
+.routes [aria-pressed=true]{background:#29463b;color:#fff9e9}
+.stage button.pin[data-empty=true]:not([data-highlight=true]){opacity:.68}
+.wait{pointer-events:none;max-width:90%;text-align:center}
+@media(min-width:801px){
+ .stage button.pin{min-height:34px;padding:5px 11px;gap:7px}
+ .stage .pin strong{font-size:16px}
+ .stage .pin span{font-size:13px;opacity:.72}
+}
+@media(max-width:800px){.routes button{font-size:13px;padding:8px 5px}}
+
+@media(max-width:800px){
+ .stage .routes{gap:0;width:calc(100% - 12px);max-width:470px;justify-content:space-evenly;bottom:5px}
+ .stage .routes button{font-size:clamp(11px,3.18vw,14px);padding:9px 2px}
+}

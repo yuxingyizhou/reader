@@ -7,7 +7,7 @@ export function fitDistance(bounds:T.Box3,center:T.Vector3,camera:T.PerspectiveC
  for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])for(const z of [bounds.min.z,bounds.max.z]){
   const across=portrait?z-center.z:x-center.x,depth=portrait?center.x-x:z-center.z;
   const elevation=y-center.y;
-  distance=Math.max(distance,elevation*sin+depth*cos+Math.max(Math.abs(across)/camera.aspect,Math.abs(elevation*cos-depth*sin))/tan*1.08);
+  distance=Math.max(distance,elevation*sin+depth*cos+Math.max(Math.abs(across)/camera.aspect,Math.abs(elevation*cos-depth*sin))/tan*(pitch>1?1.04:1.08));
  }
  return distance;
 }
@@ -42,7 +42,7 @@ export function annotations(canvas:HTMLCanvasElement,labels:HTMLElement[],roots:
     for(const j of choices){
      const [dx,dy]=offsets[j];
      const left=Math.round(T.MathUtils.clamp(x+dx*(radius+32)-width/2,7,w-width-7));
-     const top=Math.round(T.MathUtils.clamp(y+dy*(radius*.77+40)-height/2,7,h-height-7));
+     const top=Math.round(T.MathUtils.clamp(y+dy*(radius*.77+40)-height/2,7,Math.max(7,h-height-62)));
      if(used.some(b=>left<b.right+6&&left+width>b.left-6&&top<b.bottom+6&&top+height>b.top-6))continue;
      const ex=left+width/2,ey=top+height/2;
      const length=Math.hypot(ex-x,ey-y);

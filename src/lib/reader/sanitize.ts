@@ -14,6 +14,16 @@ export async function sanitizeReaderHtml(source:string,base:string,resources:Rea
  }
  const clean=DOMPurify.sanitize(source,{WHOLE_DOCUMENT:true,FORBID_TAGS:['script','iframe','object','embed','form','input','button','textarea','select','foreignObject','use','animate','set','audio','video','source','track','base','meta'],FORBID_ATTR:['srcset','ping','action','formaction','target','poster'],ADD_ATTR:['epub:type'],ALLOW_DATA_ATTR:false});
  const doc=new DOMParser().parseFromString(clean,'text/html');
+ // A cover wrapped in SVG still goes through the local image allowlist below.
+ for(const svg of doc.querySelectorAll('svg')){
+  const image=svg.firstElementChild;
+  if(svg.childElementCount!==1||image?.localName!=='image')continue;
+  const href=image.getAttribute('href')||image.getAttribute('xlink:href');
+  if(!href)continue;
+  const img=doc.createElement('img');
+  img.setAttribute('src',href);img.alt=svg.getAttribute('aria-label')||'';
+  svg.replaceWith(img);
+ }
  for(const link of [...doc.querySelectorAll('link')]){if(link.rel==='stylesheet'){const path=resolveReaderPath(base,link.getAttribute('href')||'');if(path){const url=await resources.url(path);if(url)link.href=url;else link.remove();}else link.remove();}else link.remove();}
  for(const element of [...doc.querySelectorAll('*')]){
   for(const attr of [...element.attributes])if(/^on/i.test(attr.name)||['srcdoc','xlink:href','xml:base'].includes(attr.name))element.removeAttribute(attr.name);

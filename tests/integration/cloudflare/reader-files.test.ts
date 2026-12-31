@@ -33,6 +33,11 @@ it.each(['image','cover-page'])('reads and saves the EPUB %s cover and private d
  expect(shelf).toMatchObject({title:'元数据样书',author:'确认作者',isbn:'9787208172036',epubIntro:'书内简介。',intro:'书内简介。',introSource:'epub'});
  expect(shelf.localCoverUrl).toMatch(/^\/api\/book-covers\//);
  expect((await call(shelf.localCoverUrl,undefined,bob)).status).toBe(404);
+ const repair='/api/reader/uploads/'+id+'/cover';
+ expect((await call(repair,{},bob)).status).toBe(404);
+ expect(await (await call(repair,{},alice)).json()).toEqual({result:'existing'});
+ await h.db.prepare("UPDATE book_covers SET state='queued',object_key=NULL WHERE entry_id=?").bind(target.entryId).run();
+ expect(await (await call(repair,{},alice)).json()).toEqual({result:'saved'});
  const image=await call(shelf.localCoverUrl,undefined,alice);
  expect(image.headers.get('content-type')).toBe('image/png');
  expect(new Uint8Array(await image.arrayBuffer())).toEqual(cover);

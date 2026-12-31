@@ -25,7 +25,7 @@ class StoredEpubReader extends Reader<R2Bucket>{
  }
 }
 
-export async function importStoredEpubMetadata(env:Env,ownerId:string,uploadId:string,entryId:string|null){
+export async function importStoredEpubMetadata(env:Env,ownerId:string,uploadId:string,entryId:string|null,coverOnly=false){
  const bucket=env.READER_FILES;
  if(!bucket)return;
  const upload=await one<UploadRow>(env.DB,"SELECT * FROM reader_uploads WHERE id=? AND owner_id=? AND status='ready'",[uploadId,ownerId]);
@@ -39,13 +39,20 @@ export async function importStoredEpubMetadata(env:Env,ownerId:string,uploadId:s
  const [entry]=entries;
  const current=JSON.parse(entry.metadata) as ShelfMetadata;
  const needCover=!['ready','deleted'].includes(entry.cover_state);
+ if(coverOnly&&!needCover)return entry.cover_state==='ready'?'existing':'deleted';
  if(current.isbn&&entry.epub_intro&&!needCover)return;
 
  const signal=AbortSignal.timeout(12000);
- const archive=await openReaderZip(new StoredEpubReader(bucket,upload,signal),upload.bytes,signal);
+ const archive=await openReaderZip(new StoredEpubReader(bucket,upload,signal),upload.bytes,signal,'metadata');
  try{
   const epub=await readEpubMetadata(archive,signal,needCover,current.isbn);
   if(current.isbn&&epub.isbn&&canonicalIsbn(current.isbn)!==canonicalIsbn(epub.isbn))return;
+  if(coverOnly){
+   if(!epub.cover)return 'missing';
+   await saveEmbeddedCover(env,entry.id,uploadId,epub.cover);
+   const row=await one<{state:string}>(env.DB,'SELECT state FROM book_covers WHERE entry_id=?',[entry.id]);
+   return row?.state==='ready'?'saved':'missing';
+  }
   const isbn=current.isbn||epub.isbn;
   const intro=entry.epub_intro||epub.intro;
   const updated={...current,isbn};
