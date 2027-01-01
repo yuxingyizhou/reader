@@ -223,6 +223,26 @@ it('fills a full 133-book export even with an exhausted legacy write counter, an
  expect(updated.filter(b=>b.details.category==='历史'&&b.status==='read'&&b.details.revision===1)).toHaveLength(133);
  expect(categoryRefill(csv,updated).changes).toHaveLength(0);
 });
+it('keeps imported notes private until both permissions are granted, with immediate withdrawal',async()=>{
+ const list=await (await call('/api/library/notes')).json() as any[];
+ const target=list[0].id,path='/api/library/notes?entry='+encodeURIComponent(target);
+ const payload={updated:[{bookmarkId:'private-external-id',markText:'测试短摘',chapterUid:3,range:'0-4'}]};
+ expect((await call(path,'POST',{revision:0,payload},'https://outside.test')).status).toBe(403);
+ const imported=await (await call(path,'POST',{revision:0,payload})).json() as any;
+ expect(imported.notes).toHaveLength(1);
+ expect(imported.notes[0].shared).toBe(false);
+ const edit={id:imported.notes[0].id,comment:'测试心得',shared:true};
+ expect((await call(path,'POST',{revision:1,edit})).status).toBe(200);
+ const current=await h.db.prepare('SELECT slug,revision FROM library_publications WHERE owner_id=?').bind(owner).first<any>();
+ const get=()=>call('/api/public/library/'+current.slug).then(r=>r.text());
+ expect(await get()).not.toContain('测试短摘');
+ const published=await call('/api/library/publications','POST',{enabled:true,scope:{articles:false,subscriptions:false,reading:false,notes:true,bookStatus:true},expectedRevision:current.revision,confirmed:true});
+ expect(published.status).toBe(200);
+ const text=await get();
+ expect(text).toContain('测试短摘');expect(text).not.toContain('private-external-id');
+ expect((await call(path,'POST',{revision:2,edit:{...edit,shared:false}})).status).toBe(200);
+ expect(await get()).not.toContain('测试短摘');
+});
 it('rejects a transaction held across session revocation even without a business-version change',async()=>{
  const {libraryMutate}=await import('../../../src/server/cloudflare/library/service');const session=await h.db.prepare('SELECT id FROM session WHERE userId=? LIMIT 1').bind(owner).first('id') as string;
  let release!:()=>void,reached!:()=>void;const gate=new Promise<void>(r=>release=r),captured=new Promise<void>(r=>reached=r);

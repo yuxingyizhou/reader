@@ -10,6 +10,9 @@ export class LibraryApiError extends Error{
 async function request<T>(path:string,method='GET',data?:unknown,signal?:AbortSignal):Promise<T>{const r=await fetch('/api/library/'+path,{method,credentials:'same-origin',cache:'no-store',headers:data?{'content-type':'application/json'}:undefined,body:data?JSON.stringify(data):undefined,signal});const value=await r.json() as {error?:{code?:string;providerCode?:number|null;providerStatus?:number}};if(!r.ok)throw new LibraryApiError(value.error?.code||'SERVICE_UNAVAILABLE',value.error?.providerCode,value.error?.providerStatus);return value as T;}
 import type {WereadAnnualReport,LocalAnnualReadingReport} from '../weread/annual';
 export const libraryApi={
+ noteTargets:()=>request<import('./models').NoteTarget[]>('notes'),
+ notes:(entry:string,input?:unknown,signal?:AbortSignal)=>request<import('./models').NotePage>('notes?entry='+encodeURIComponent(entry),input?'POST':'GET',input,signal),
+ notebooks:(apiKey:string,signal:AbortSignal)=>request<{books:string[]}>('notes','POST',{mode:'notebooks',apiKey},signal),
  rssOpmlPreview:(opml:string,keepGroups:boolean,signal?:AbortSignal)=>request<RssImportPreview>('rss/opml/preview','POST',{opml,keepGroups},signal),
  rssOpmlImport:(opml:string,keepGroups:boolean)=>request<RssImportResult>('rss/opml','POST',{opml,keepGroups}),
  rssGroups:(signal?:AbortSignal)=>request<{name:string;count:number}[]>('rss/groups','GET',undefined,signal),

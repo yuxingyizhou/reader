@@ -1,7 +1,7 @@
-main[data-exploring=true]:has(.bar){
+main[data-exploring=true]:has(.body){
  --ink:#29463b;--rule:#b69a63;--paper:#f4efe3;--serif:"Songti SC","STSong","SimSun","Noto Serif SC",serif;
  --color-text:var(--ink);--color-text-muted:#526055;--color-surface:#fcf9ef;--color-border:#d6c9aa;
- position:fixed;inset:0;display:grid;grid-template-rows:56px minmax(0,1fr);margin:0;padding:0;max-width:none;width:100%;height:100dvh;overflow:hidden;
+ position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr);margin:0;padding:0;max-width:none;width:100%;height:100dvh;overflow:hidden;
  color:var(--ink);background:var(--paper);color-scheme:light
 }
 .bar,.guide{background:radial-gradient(ellipse at 30% 10%,#fffaf0a6,transparent 65%),var(--paper);color:var(--ink)}
@@ -50,7 +50,7 @@ main[data-exploring=true]:has(.bar){
 .guide .handle{display:none}
 .toast{position:fixed;z-index:5;top:64px;right:20px;padding:12px;background:var(--ink);color:white}
 @media(max-width:800px){
- main[data-exploring=true]:has(.bar){grid-template-rows:56px minmax(0,1fr)}
+ main[data-exploring=true]:has(.body){grid-template-rows:auto minmax(0,1fr)}
  .bar{padding:0 10px;grid-template-columns:auto 1fr auto}
  .bar a{font-size:clamp(15px,4vw,20px);letter-spacing:.03em}
  .bar nav{gap:10px;justify-content:center}
@@ -70,7 +70,7 @@ main[data-exploring=true]:has(.bar){
 .bar a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(16px,1.7vw,25px);min-width:0}
 .owner{display:flex;align-items:center;justify-content:center;gap:1rem;background:var(--color-surface);font-size:14px;padding:6px}
 .owner button{color:var(--color-text)}
-main[data-exploring=true]:has(.owner){grid-template-rows:auto 56px minmax(0,1fr)}
+main[data-exploring=true]:has(.owner){grid-template-rows:auto auto minmax(0,1fr)}
 
 .guide .handle{display:flex;justify-content:center;gap:8px;min-height:42px;touch-action:none;flex:none}
 .neighbors{display:flex!important;justify-content:space-between;padding:16px 0}

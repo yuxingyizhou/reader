@@ -1,3 +1,4 @@
+import {saveNotes} from './notes';
 import type {Env} from '../env';
 import {jevChange} from './jev/jev';
 import type {Actor,Statement} from '../protocol';
@@ -34,6 +35,15 @@ export async function libraryRead(db:D1Database,actor:Actor,action:string,args:R
 }
 export async function libraryMutate(db:D1Database,actor:Actor,action:string,id:string,input:unknown,now:number,enforceSession=false,env?:Env):Promise<unknown>{registered(actor);const base=await version(db,'business'),v=record(input),statements:Statement[]=[];
  if(enforceSession)statements.push(statement('INSERT INTO library_write_auth(owner_id,session_id,checked_at) VALUES(?,?,?)',actor.userId,actor.sessionId,now),statement('DELETE FROM library_write_auth WHERE owner_id=? AND session_id=?',actor.userId,actor.sessionId));
+ if(action==='notes.reserve'){
+  await write(db,[...statements,await rateStatement(db,'notes:'+actor.userId,60,now)],base);
+  return {ok:true};
+ }
+ if(action==='notes.save'){
+  const plan=await saveNotes(db,actor.userId,id,v,now);
+  await write(db,[...statements,plan.change],base);
+  return plan.result;
+ }
  if(action==='category.refill'){
   const plan=await planCategories(db,actor.userId,v,now);
   if(plan.writes.length)await write(db,[...statements,...plan.writes],base);

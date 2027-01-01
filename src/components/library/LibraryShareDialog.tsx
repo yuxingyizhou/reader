@@ -12,6 +12,10 @@ const defaultScope:PublicationScope={articles:false,subscriptions:false,reading:
 const options=[
  {key:'articles',label:'公开文章'},
  {key:'subscriptions',label:'公开订阅'},
+ {key:'bookStatus',label:'公开逐本阅读状态',description:'展示已读、在读、想读及分类统计，不含进度。'},
+ {key:'bookRating',label:'公开逐本评分',description:'展示书籍星级，结合阅读状态生成已读评价。'},
+ {key:'rssStarred',label:'公开 RSS 收藏',description:'仅分享收藏文章的标题、来源、日期和安全原文链接。'},
+ {key:'notes',label:'公开所选摘记',description:'只展示在摘记管理中逐条确认的内容。'},
  {key:'epubCovers',label:'公开 EPUB 封面',description:'仅展示内嵌封面，电子书文件仍为私有。'},
  {key:'reading',label:'公开阅读记录',description:'五星书籍和每年读完的书目数量。'},
 ] as const;

@@ -13,7 +13,7 @@ export async function requestWeread(fetcher:typeof fetch,apiKey:string,signal:Ab
  if(!response.ok)throw Error('UPSTREAM_INVALID');
  return readLimitedJson(response,limit);
 }
-const SKILL_VERSION='1.0.6';
+const SKILL_VERSION='1.0.7';
 export async function readLimitedJson(response:Response,limit:number):Promise<any>{
  if(Number(response.headers.get('content-length'))>limit)throw Error('RESPONSE_TOO_LARGE');
  const reader=response.body?.getReader();if(!reader)throw Error('UPSTREAM_INVALID');let size=0;const chunks:Uint8Array[]=[];

@@ -16,13 +16,10 @@ export function useLibraryRoute(data:PublicLibrary|null){
  useEffect(()=>{
   function restore(){
    const url=new URL(location.href),p=url.searchParams;
-   if(!p.has('atlas')){
-    let preference=null;
-    try{preference=localStorage.getItem('reader:atlas');}catch{}
-    const atlas=!['view','page','book','q','tab'].some(k=>p.has(k))&&(preference==='1'||(preference!=='0'&&!matchMedia('(max-width: 700px), (prefers-reduced-motion: reduce)').matches))&&!!window.WebGL2RenderingContext;
-    p.set('atlas',atlas?'1':'0');
-    history.replaceState({...history.state},'',url);
-   }
+   if(!p.has('atlas'))p.set('atlas','0');
+   if(p.get('view')==='spines')p.delete('view');
+   if(p.has('exhibit')&&!p.has('tab'))p.set('tab','exhibitions');
+   if(url.href!==location.href)history.replaceState({...history.state},'',url);
    setRoute(readRoute());
   }
   restore();window.addEventListener('popstate',restore);

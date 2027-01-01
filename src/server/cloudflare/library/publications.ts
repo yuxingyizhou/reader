@@ -1,5 +1,7 @@
+import {highlights} from './notes';
 import {storedCategory} from '../../../lib/bookshelf/categories';
 import {serveCover,coverStates} from '../book-covers/images';
+import {publicStars,sanitizeStars,sourceKey} from './public-stars';
 import {sha256Hex} from '../../../lib/digest';
 import {libraryAvatar} from '../../../lib/library/avatar';
 import type {Actor} from '../protocol';
@@ -35,12 +37,14 @@ function retainExhibitBooks(lists:LibraryExhibition[]|undefined,ids:string[]) {
  const allowed=new Set(ids);
  return (lists||[]).map(list=>({...list,books:list.books.filter(book=>allowed.has(book.entryId))})).filter(list=>list.books.length>0);
 }
+const additions=['bookStatus','bookRating','rssStarred','notes'] as const;
 function scope(input:unknown):PublicationScope {
  const value=record(input);
- keys(value,['articles','subscriptions','reading','epubCovers']);
+ keys(value,['articles','subscriptions','reading','epubCovers',...additions]);
+ for(const key of additions)if(value[key]!==undefined&&typeof value[key]!=='boolean')fail('INVALID_INPUT');
  if(value.epubCovers!==undefined&&typeof value.epubCovers!=='boolean')fail('INVALID_INPUT');
  if(typeof value.articles!=='boolean'||typeof value.subscriptions!=='boolean'||typeof value.reading!=='boolean')fail('INVALID_INPUT');
- return {...(value.epubCovers===true?{epubCovers:true}:{}),articles:value.articles,subscriptions:value.subscriptions,reading:value.reading};
+ return {...Object.fromEntries(additions.filter(k=>value[k]===true).map(k=>[k,true])),...(value.epubCovers===true?{epubCovers:true}:{}),articles:value.articles,subscriptions:value.subscriptions,reading:value.reading};
 }
 
 function selection(input:unknown,stored=false):PublicationSelection {
@@ -61,7 +65,7 @@ export async function publication(db:D1Database,actor:Actor):Promise<LibraryPubl
  const row=await one<Record<string,unknown>>(db,'SELECT * FROM library_publications WHERE owner_id=?',[actor.userId]);
  if(!row)return null;
  const config=selection(JSON.parse(String(row.selection_json)),true);
- return {slug:String(row.slug),enabled:!!row.enabled,revision:Number(row.revision),snapshot:sanitizePublicLibrary(JSON.parse(String(row.snapshot_json)),config.scope?.reading===true,!config.scope&&config.fields.includes('rating')),selection:config,publishedAt:Number(row.published_at)};
+ return {slug:String(row.slug),enabled:!!row.enabled,revision:Number(row.revision),snapshot:sanitizePublicLibrary(JSON.parse(String(row.snapshot_json)),config.scope?.reading===true,config.scope?.bookRating===true||(!config.scope&&config.fields.includes('rating')),config.scope),selection:config,publishedAt:Number(row.published_at)};
 }
 
 function publicProfile({displayTitle,bio,links,avatar}:import('../../../lib/library/models').PublicLibraryProfile){
@@ -108,16 +112,27 @@ async function scopedPublication(db:D1Database,actor:Actor,config:PublicationSco
  selection.contentIds=rows.map(row=>String(row.id));
  if(display.displayTitle||display.bio||display.links.length||display.avatar)snapshot.profile=publicProfile(display);
  snapshot.books=await omitRestrictedIntroductions(db,actor.userId,library.books.map(book=>publicBook(book,fields)),selection.entryIds);
+ snapshot.books.forEach((book,i)=>{
+  const original=library.books[i],rating=original.details.rating;
+  if(config.bookStatus)book.status=original.status;
+  if(config.bookRating&&rating&&Number.isInteger(rating)&&rating>=1&&rating<=5)book.rating=rating;
+ });
+ if(preview&&config.notes)snapshot.highlights=await highlights(db,actor.userId,selection.entryIds);
+ if(config.rssStarred)snapshot.starred=await publicStars(db,actor);
  if(preview){
   await Promise.all(snapshot.books.map(async(book,i)=>{
    book.coverUrl=library.books[i].localCoverUrl??undefined;
    book.publicId=(await sha256Hex(JSON.stringify([liveSlug??'preview',selection.entryIds[i]]))).slice(0,32);
   }));
  }
- snapshot.content=rows.map(row=>publicContent(contentRow(row),fields));
+ snapshot.content=await Promise.all(rows.map(async row=>{
+  const item=publicContent(contentRow(row),fields);
+  if(config.rssStarred&&item.kind==='newsletter')item.source=await sourceKey(String(row.id));
+  return item;
+ }));
  if(config.reading){
   snapshot.reading={
-   fiveStarBookIndexes:library.books.flatMap((book,index)=>book.details.rating===5?[index]:[]),
+   fiveStarBookIndexes:library.books.flatMap((book,index)=>book.details.rating===5&&(!config.bookStatus||!config.bookRating||book.status==='read')?[index]:[]),
    years:library.stats.byYear.map(({year,count})=>({year,count})),
   };
  }
@@ -170,7 +185,7 @@ export async function publicationChange(db:D1Database,actor:Actor,action:string,
   actor.userId,crypto.randomUUID(),slug,Number(enabled),result.revision,JSON.stringify(snapshot),JSON.stringify(config),result.publishedAt)};
 }
 // 读取公开快照时重新筛选允许公开的字段，旧快照也走同样的规则。
-export function sanitizePublicLibrary(value:unknown,includeReading=false,includeRating=false):PublicLibrary {const v=record(value);const books=(Array.isArray(v.books)?v.books:[]).map(raw=>{const b=record(raw),out:PublicLibraryBook={title:typeof b.title==='string'?b.title:'',author:typeof b.author==='string'?b.author:''};for(const key of ['intro','isbn','category'] as const)if(typeof b[key]==='string'||b[key]===null)out[key]=b[key] as string|null;if('category' in out)out.category=storedCategory(out.category);for(const key of ['pages','publicationYear'] as const)if(typeof b[key]==='number'||b[key]===null)out[key]=b[key] as number|null;if(includeRating&&(typeof b.rating==='number'||b.rating===null))out.rating=b.rating;if(Array.isArray(b.tags))out.tags=b.tags.filter((t):t is string=>typeof t==='string');return out;});const content=(Array.isArray(v.content)?v.content:[]).map(raw=>{const c=record(raw),out:PublicLibraryContent={kind:c.kind==='newsletter'?'newsletter':'article',title:typeof c.title==='string'?c.title:'',author:typeof c.author==='string'?c.author:null};if(typeof c.category==='string'||c.category===null)out.category=c.category as string|null;if(Array.isArray(c.tags))out.tags=c.tags.filter((t):t is string=>typeof t==='string');return out;});let profile:PublicLibrary['profile'];if(v.profile&&typeof v.profile==='object'){const p=record(v.profile),avatar=libraryAvatar(p.avatar);profile={...(avatar?{avatar}:{}),displayTitle:typeof p.displayTitle==='string'?p.displayTitle:'',bio:typeof p.bio==='string'?p.bio:'',links:Array.isArray(p.links)?p.links.filter((x):x is string=>typeof x==='string'&&/^https?:\/\//.test(x)):[]};}let reading:PublicLibrary['reading'];
+export function sanitizePublicLibrary(value:unknown,includeReading=false,includeRating=false,access?:PublicationScope):PublicLibrary {const v=record(value);const books=(Array.isArray(v.books)?v.books:[]).map(raw=>{const b=record(raw),out:PublicLibraryBook={title:typeof b.title==='string'?b.title:'',author:typeof b.author==='string'?b.author:''};for(const key of ['intro','isbn','category'] as const)if(typeof b[key]==='string'||b[key]===null)out[key]=b[key] as string|null;if('category' in out)out.category=storedCategory(out.category);for(const key of ['pages','publicationYear'] as const)if(typeof b[key]==='number'||b[key]===null)out[key]=b[key] as number|null;if(includeRating&&typeof b.rating==='number'&&Number.isInteger(b.rating)&&b.rating>=1&&b.rating<=5)out.rating=b.rating;if(access?.bookStatus&&(b.status==='want'||b.status==='reading'||b.status==='read'))out.status=b.status;if(Array.isArray(b.tags))out.tags=b.tags.filter((t):t is string=>typeof t==='string');return out;});const content=(Array.isArray(v.content)?v.content:[]).map(raw=>{const c=record(raw),out:PublicLibraryContent={kind:c.kind==='newsletter'?'newsletter':'article',title:typeof c.title==='string'?c.title:'',author:typeof c.author==='string'?c.author:null};if(typeof c.category==='string'||c.category===null)out.category=c.category as string|null;if(access?.rssStarred&&typeof c.source==='string'&&/^[a-f0-9]{24}$/.test(c.source))out.source=c.source;if(Array.isArray(c.tags))out.tags=c.tags.filter((t):t is string=>typeof t==='string');return out;});let profile:PublicLibrary['profile'];if(v.profile&&typeof v.profile==='object'){const p=record(v.profile),avatar=libraryAvatar(p.avatar);profile={...(avatar?{avatar}:{}),displayTitle:typeof p.displayTitle==='string'?p.displayTitle:'',bio:typeof p.bio==='string'?p.bio:'',links:Array.isArray(p.links)?p.links.filter((x):x is string=>typeof x==='string'&&/^https?:\/\//.test(x)):[]};}let reading:PublicLibrary['reading'];
  if(includeReading&&v.reading&&typeof v.reading==='object'){
   const summary=record(v.reading);
   const indexes=Array.isArray(summary.fiveStarBookIndexes)?summary.fiveStarBookIndexes:[];
@@ -184,14 +199,15 @@ export function sanitizePublicLibrary(value:unknown,includeReading=false,include
    }),
   };
  }
- return {version:1,...(profile?{profile}:{}),books,content,...(reading?{reading}:{})};
+ return {version:1,...(profile?{profile}:{}),books,content,...(access?.rssStarred?{starred:sanitizeStars(v.starred)}:{}),...(reading?{reading}:{})};
 }
 export async function publicLibrary(db:D1Database,slug:string):Promise<PublicLibrary>{
  const row=await one<{owner_id:string;snapshot_json:string;selection_json:string;revision:number;recommendation_enabled:number}>(db,
   'SELECT p.owner_id,p.snapshot_json,p.selection_json,p.revision,COALESCE(j.enabled=1 AND j.public_enabled=1 AND j.credential IS NOT NULL,0) recommendation_enabled FROM library_publications p JOIN user u ON u.id=p.owner_id LEFT JOIN library_jev_settings j ON j.owner_id=p.owner_id WHERE p.slug=? AND p.enabled=1 AND COALESCE(u.banned,0)=0',[slug]);
  if(!row)fail('NOT_FOUND',404);
  const config=selection(JSON.parse(row.selection_json),true);
- const result=sanitizePublicLibrary(JSON.parse(row.snapshot_json),config.scope?.reading===true,!config.scope&&config.fields.includes('rating'));
+ const result=sanitizePublicLibrary(JSON.parse(row.snapshot_json),config.scope?.reading===true,config.scope?.bookRating===true||(!config.scope&&config.fields.includes('rating')),config.scope);
+ if(config.scope?.notes)result.highlights=await highlights(db,row.owner_id,config.entryIds);
  result.books=await omitRestrictedIntroductions(db,row.owner_id,result.books,config.entryIds);
  const ids=new Map<string,string>();
  const books=await Promise.all(result.books.map(async(book,index)=>{

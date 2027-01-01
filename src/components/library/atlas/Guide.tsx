@@ -70,7 +70,7 @@ export default function Guide({scroll,folded,fold,locate,actions,resize,category
   </section>
   {reading&&<section className={css.detail}>
    <div><button ref={back} onClick={close}><ArrowLeft size={18}/> 返回图鉴</button>
-    {reading.publicId&&<button onClick={()=>copy?.(reading.publicId)}><Link2 size={17}/> 复制此书链接</button>}</div>
+    {reading.publicId&&copy&&<button onClick={()=>copy?.(reading.publicId)}><Link2 size={17}/> 复制此书链接</button>}</div>
 
    <h2>{reading.title}</h2><BookInformation book={reading}/>
    <div className={css.neighbors}>{[-1,1].map(step=>{

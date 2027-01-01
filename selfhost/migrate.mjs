@@ -53,6 +53,14 @@ const triggers={
 
 import {storageSchema} from './rss-storage.mjs'
 export async function extend(c){
+ await c.query(`CREATE TABLE IF NOT EXISTS library_book_notes (
+ entry_id VARCHAR(160) PRIMARY KEY,
+ owner_id VARCHAR(160) NOT NULL,
+ notes_json LONGTEXT NOT NULL,
+ revision INTEGER NOT NULL,
+ updated_at BIGINT NOT NULL,
+ INDEX notes_owner(owner_id), FOREIGN KEY(entry_id) REFERENCES shelf_entries(id) ON DELETE CASCADE
+)`)
  await c.query(`CREATE TABLE IF NOT EXISTS device_documents(
  seq BIGINT PRIMARY KEY AUTO_INCREMENT,owner_id VARCHAR(160) NOT NULL,doc_key VARCHAR(128) NOT NULL,
  payload LONGTEXT NOT NULL,stamp CHAR(64) NOT NULL, UNIQUE(owner_id,doc_key),INDEX(owner_id,seq),

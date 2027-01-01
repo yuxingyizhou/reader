@@ -1,3 +1,5 @@
+import {notesFor,targets,fetchNotes} from './notes';
+import {wereadEnabled} from '../../../lib/weread/config';
 import {jevSettings} from './jev/jev';
 import {routeWereadAnnual} from './weread-annual';
 import {routeRss,routeRssCacheClear,rssFeedCoordinator} from './rss/rss';
@@ -27,6 +29,30 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  if(path==='/api/library/weread/annual')return routeWereadAnnual(request,env);
  const actor=registered(await authRuntime(env).resolveActor(new Request(request.url,{headers:request.headers})));
  if(request.method!=='GET')assertOrigin(request,env);
+ if(path==='/api/library/notes'){
+  const owner=actor.userId,entry=new URL(request.url).searchParams.get('entry');
+  if(request.method==='GET')return json(entry?await notesFor(env.DB,owner,entry):await targets(env.DB,owner));
+  if(request.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
+  const v=record(await body(request,1800000));
+  const session=new Request(request.url,{headers:request.headers});
+  const book=(await targets(env.DB,owner)).find(b=>b.id===entry);
+  if(v.mode==='notebooks'||v.mode==='popular'||v.mode==='sync'){
+   if(!wereadEnabled(env))fail('DISABLED',503);
+   if(typeof v.apiKey!=='string'||!/^wrk-\S{1,1000}$/.test(v.apiKey))fail('INVALID_INPUT');
+   if(!book?.bookId&&v.mode!=='notebooks')fail('NOT_FOUND',404);
+   await coordinator(env).libraryAction(session,'notes.reserve','',{});
+   try{
+    const result=await fetchNotes(v.apiKey,book?.bookId||'',v.mode,request.signal);
+    if(v.mode==='notebooks')return json(result);
+    v.payload=result;v.bookId=book?.bookId;
+   }catch(e){
+    const code=e instanceof Error?e.message:'';
+    fail(code==='KEY_REJECTED'||code==='UPSTREAM_RATE_LIMITED'?code:'UPSTREAM_INVALID',code==='UPSTREAM_RATE_LIMITED'?429:502);
+   }
+  }
+  if(!book)fail('NOT_FOUND',404);
+  return json(await coordinator(env).libraryAction(session,'notes.save',book.id,{payload:v.payload,bookId:v.bookId,edit:v.edit,revision:v.revision}));
+ }
  if(path==='/api/library/rss/feishu'||path==='/api/library/rss/feishu/test')return routeFeishu(request,env,actor);
  if(path==='/api/library/rss/cache/clear')return routeRssCacheClear(request,env,actor.userId);
  if(path==='/api/library/rss')return routeRss(request,env,actor.userId);

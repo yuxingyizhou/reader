@@ -6,13 +6,14 @@ const OwnerTools=dynamic(()=>import('./OwnerTools'),{ssr:false});
 import {useEffect,useRef,useState} from 'react';
 import type {PublicExhibition,PublicJevResult,PublicLibrary,PublicLibraryBook} from '@/lib/library/models';
 import chart from './atlas/chart.module.css';
-import {CalendarDays,Star,Search,Share2} from 'lucide-react';
+import v from './museum.module.css';
+import {Insights,Subscriptions} from './MuseumPanels';
+import {Map as MapIcon,Search,Share2} from 'lucide-react';
 import PublicBookCollection,{PublicBookDetails,PublicCover} from './PublicBookCollection';
 import {LibraryAppearance,LibraryFooter} from './LibraryChrome';
 import styles from './public.module.css';
 import exhibit from './exhibit.module.css';
 
-const sections=[['books','全部藏书'],['exhibitions','主题展览'],['article','文章'],['newsletter','订阅'],['reading','阅读记录']] as const;
 export default function PublicLibraryPage(){
  const [owner,setOwner]=useState(false),[liveSlug,setSlug]=useState('');
  const [failed,setFailed]=useState(false);
@@ -34,15 +35,15 @@ export default function PublicLibraryPage(){
    .catch(error=>{if(!abort.signal.aborted)setError(error.message==='404'?'这个书库尚未公开或已撤回。':'书库暂时载入失败，请重试。');});
   return()=>{abort.abort();request.current?.abort();};
  },[retry]);
- async function recommend(query:string){if(!data||!query.trim())return;request.current?.abort();const abort=new AbortController();request.current=abort;const current=data;setSearching(true);setSearchError('');try{const slug=new URLSearchParams(location.search).get('slug');const r=await fetch('/api/public/library/'+encodeURIComponent(slug||'')+'/recommend',{method:'POST',credentials:'omit',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({query:query.trim()}),signal:abort.signal});if(!r.ok)throw Error(String(r.status));const value=await r.json() as PublicJevResult;if(abort.signal.aborted||snapshot.current!==current)return;if(value.publicationRevision!==current.publicationRevision)throw Error('STALE');navigate({},false,{slug:slug||'',revision:current.publicationRevision,q:new URLSearchParams(location.search).get('q')||'',indexes:value.results.map(x=>x.index)});}catch(e){if(!abort.signal.aborted)setSearchError(e instanceof Error&&e.message==='STALE'?'书库已经更新，请重新载入后推荐。':'推荐暂不可用，可能已关闭或今日额度已用完。仍可使用书籍搜索。');}finally{if(!abort.signal.aborted)setSearching(false);}}
+ async function recommend(query:string){if(!data||!query.trim())return;request.current?.abort();const abort=new AbortController();request.current=abort;const current=data;setSearching(true);setSearchError('');try{const slug=new URLSearchParams(location.search).get('slug');const r=await fetch('/api/public/library/'+encodeURIComponent(slug||'')+'/recommend',{method:'POST',credentials:'omit',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({query:query.trim()}),signal:abort.signal});if(!r.ok)throw Error(String(r.status));const value=await r.json() as PublicJevResult;if(abort.signal.aborted||snapshot.current!==current)return;if(value.publicationRevision!==current.publicationRevision)throw Error('STALE');navigate({searchMode:'jev'},false,{slug:slug||'',revision:current.publicationRevision,q:new URLSearchParams(location.search).get('q')||'',indexes:value.results.map(x=>x.index)});}catch(e){if(!abort.signal.aborted)setSearchError(e instanceof Error&&e.message==='STALE'?'书库已经更新，请重新载入后推荐。':'推荐暂不可用，可能已关闭或今日额度已用完。仍可使用书籍搜索。');}finally{if(!abort.signal.aborted)setSearching(false);}}
  function clearTopic(){
-  if(history.state?.readerTopic)navigate({},false,null);
+  if(history.state?.readerTopic||params.has('searchMode'))navigate({searchMode:null},false,null);
   request.current?.abort();setSearching(false);setSearchError('');
  }
  const scrollByTab=useRef<Record<string,number>>({});
  const [featured,setFeatured]=useState<{book:PublicLibraryBook;exhibition?:PublicExhibition;fromCatalog?:boolean}|null>(null);
  const {params,navigate,results,returnTo}=useLibraryRoute(data);
- const requested=params.get('tab')||'books',tab=({articles:'article',newsletters:'newsletter'} as Record<string,string>)[requested]||requested;
+ const requested=params.get('tab')||'books',tab=({articles:'newsletter',article:'newsletter',newsletters:'newsletter'} as Record<string,string>)[requested]||requested;
  const map=params.get('atlas')==='1'&&!failed,directBook=params.get('book')||'',exhibitionId=params.get('exhibit')||'';
  const [notice,setNotice]=useState('');
  const catalogFocus=useRef(false),exhibitionFocus=useRef(false);
@@ -52,19 +53,29 @@ export default function PublicLibraryPage(){
   window.addEventListener('popstate',cancel);
   return ()=>window.removeEventListener('popstate',cancel);
  },[]);
- const available=sections.filter(([id])=>id==='books'?Boolean(data?.books.length):id==='exhibitions'?!!data?.exhibitions?.length:id==='reading'?!!data?.reading:data?.content.some(item=>item.kind===id));
- const activeTab=available.some(([id])=>id===tab)?tab:available[0]?.[0]||'books';
+ const activeTab=['newsletter','reading','exhibitions'].includes(tab)?tab:'books';
+ const section=activeTab==='books'&&map?'atlas':activeTab;
+ const header=useRef<HTMLElement>(null);
+ useEffect(()=>{
+  const head=header.current;if(!head)return;
+  const observer=new ResizeObserver(()=>head.parentElement?.style.setProperty('--mast',head.offsetHeight+'px'));
+  observer.observe(head);return ()=>observer.disconnect();
+ },[]);
  useEffect(()=>{
   if(catalogFocus.current&&activeTab==='books'){
    catalogFocus.current=false;
    document.getElementById('public-catalog-search')?.focus();
    return;
   }
-  const offset=scrollByTab.current[activeTab];
-  if(offset===undefined)return;
-  const frame=requestAnimationFrame(()=>window.scrollTo(0,offset));
+  if(section==='newsletter'&&['article','articles'].includes(requested)){
+   const frame=requestAnimationFrame(()=>document.getElementById('articles')?.scrollIntoView());
+   return ()=>cancelAnimationFrame(frame);
+  }
+  const offset=scrollByTab.current[section];
+  if(offset===undefined&&section==='books')return;
+  const frame=requestAnimationFrame(()=>window.scrollTo(0,offset||0));
   return ()=>cancelAnimationFrame(frame);
- },[activeTab]);
+ },[section,requested,!!data]);
  useEffect(()=>{
   if(!exhibitionFocus.current||activeTab!=='exhibitions'||!exhibitionHeading.current)return;
   exhibitionFocus.current=false;
@@ -73,13 +84,13 @@ export default function PublicLibraryPage(){
  function choose(next:string){
   if(next===activeTab)return;
   request.current?.abort();setSearching(false);setSearchError('');
-  scrollByTab.current[activeTab]=window.scrollY;
+  scrollByTab.current[section]=window.scrollY;
   navigate({tab:next,book:null});
  }
  function mode(enabled:boolean,replace=false){
   request.current?.abort();setSearching(false);setSearchError('');
-  scrollByTab.current[activeTab]=window.scrollY;
-  if(!replace)try{localStorage.setItem('reader:atlas',enabled?'1':'0');}catch{}
+  scrollByTab.current[section]=window.scrollY;
+  if(!enabled&&exploring&&returnTo&&directBook){history.back();return;}
   navigate({atlas:Number(enabled),tab:'books',book:replace?directBook:null},!replace);
  }
  function showCatalog(){if(activeTab!=='books'){catalogFocus.current=true;mode(false);}}
@@ -95,7 +106,8 @@ export default function PublicLibraryPage(){
  }
  function locateBook(book:PublicLibraryBook){
   if(!book.publicId)return;
-  navigate({atlas:1,tab:'books',book:book.publicId,category:mapCategory(book),page:null,q:null},true,null);
+  scrollByTab.current[section]=window.scrollY;
+  navigate({atlas:1,tab:'books',book:book.publicId,category:mapCategory(book),status:null,rating:null,page:null,q:null,searchMode:null},!directBook,null);
  }
  async function copyBookLink(bookId?:string){
   const url=new URL('/shelf-public',location.origin);
@@ -106,7 +118,7 @@ export default function PublicLibraryPage(){
   try{await navigator.clipboard.writeText(url.href);setNotice('链接已复制。');}
   catch{setNotice('复制失败，请重试。');}
  }
- const items=data?.content.filter(item=>item.kind===activeTab)||[];
+
  const title=data?.profile?.displayTitle||'思想地理 · 晴日群岛';
  const byId=new Map(data?.books.flatMap(book=>book.publicId?[[book.publicId,book] as const]:[])||[]);
  const exhibitions=data?.exhibitions||[];
@@ -120,44 +132,44 @@ export default function PublicLibraryPage(){
  const related=detail?(data?.books||[]).filter(book=>book!==detail.book&&((book.author&&book.author===detail.book.author)||(book.category&&book.category===detail.book.category))).slice(0,3):[];
  function openBook(book:PublicLibraryBook,exhibition?:PublicExhibition,fromCatalog=false){setNotice('');if(book.publicId){navigate({book:book.publicId},!directBook);return;}setFeatured({book,exhibition,fromCatalog});}
  const exploring=Boolean(data?.books.length&&map&&!failed&&activeTab==='books');
- const navigation=data&&!!available.length&&<nav className={exploring?undefined:exhibit.tabs} aria-label="公开内容">
-     {data.books.length>0&&!failed&&<button aria-pressed={activeTab==='books'&&map} onClick={()=>mode(true)}>探索地图</button>}
-     {available.map(([id,name])=><button key={id} aria-pressed={activeTab===id&&(id!=='books'||!map)} onClick={()=>id==='books'?mode(false):choose(id)}>{name}</button>)}</nav>;
+ function filter(values:Record<string,string>){
+  scrollByTab.current[section]=window.scrollY;
+  scrollByTab.current.books=0;catalogFocus.current=true;
+  navigate({tab:'books',atlas:0,book:null,page:null,status:null,rating:null,category:null,q:null,searchMode:null,...values},true,null);
+ }
  function search(){
   if(directBook)navigate({book:null},false);
   document.dispatchEvent(new Event('atlas-search'));
  }
- return <main data-exploring={exploring} className={exploring?undefined:`${styles.page} ${exhibit.page}`} data-mode="library">
+ return <main data-exploring={exploring} className={v.shell} data-mode="library">
   {owner&&<OwnerTools live={!!liveSlug} refresh={()=>setRetry(i=>i+1)}/>}
-  {exploring?<header className={chart.bar}>
-   <a href="/" title={title}>{title}</a>
-   {navigation}
-   <div><button title="搜索" aria-label="搜索" onClick={search}><Search/></button>{(!owner||liveSlug)&&<button title="复制书库链接" aria-label="复制书库链接" onClick={()=>void copyBookLink()}><Share2/></button>}</div>
-  </header>:<header className={exhibit.masthead}><a href="/" className={exhibit.brand}>朝生暮死</a><div className={styles.headerActions}>{data&&(!owner||liveSlug)&&<button className="quiet-link" onClick={()=>void copyBookLink()}>复制书库链接</button>}<LibraryAppearance/></div></header>}
-  {notice&&!detail&&<p role="status" className={exploring?chart.toast:undefined}>{notice}</p>}
-  {!exploring&&<>
-  <section className={exhibit.catalogHeader} aria-labelledby="public-library-title">
-   <div className={exhibit.heading}>
-    <div className={exhibit.identity}>
-     {data?.profile?.avatar?<img className={exhibit.portrait} src={data.profile.avatar} alt="馆主头像" width={76} height={76}/>:
-      <span className={exhibit.monogram} aria-hidden="true">{[...title.trim()][0]||'阅'}</span>}
-     <h1 id="public-library-title">{title}</h1>
-    </div>
-    {!!data?.books.length&&<p>{data.books.length} 本藏书</p>}
-    {data?.profile?.bio&&<details><summary>书库简介</summary><p>{data.profile.bio}</p></details>}
+  <header ref={header} className={v.masthead}>
+   <button className={v.brand} title={title} onClick={()=>{filter({});catalogFocus.current=false;window.scrollTo(0,0);}}>
+    <span className={v.glyph}>{data?.profile?.avatar?<img src={data.profile.avatar} alt="馆主头像"/>:'阅'}</span><span><strong>{title}</strong><small>个人书库 · READER</small></span>
+   </button>
+   <nav className={v.nav} aria-label="公开内容">
+    <button aria-pressed={section==='books'} onClick={()=>mode(false)}>藏书</button>
+    <button aria-pressed={exploring} disabled={!data?.books.length||failed} onClick={()=>mode(true)} className={v.map}><MapIcon/>思想地理 ↗</button>
+    <button aria-pressed={activeTab==='newsletter'} onClick={()=>choose('newsletter')}>订阅</button>
+    <button aria-pressed={activeTab==='reading'} onClick={()=>choose('reading')}>阅读洞察</button>
+    {!!exhibitions.length&&<button aria-pressed={activeTab==='exhibitions'} onClick={()=>choose('exhibitions')}>主题展览</button>}
+   </nav>
+   <div className={v.tools}>
+    {exploring&&<button aria-label="搜索" onClick={search}><Search size={18}/></button>}
+    <LibraryAppearance/>
+    {data&&(!owner||liveSlug)&&<button className={v.share} aria-label="复制书库链接" title="复制书库链接" onClick={()=>void copyBookLink()}><Share2 size={18}/>分享</button>}
    </div>
-   {navigation}
-  </section>
-  {!!data?.profile?.links.length&&<div className={styles.links}>{data.profile.links.map(url=><a key={url} href={url} target="_blank" rel="noopener noreferrer">{new URL(url).hostname}</a>)}</div>}
-  </>}
-  <div id="public-collection" className={exploring?chart.body:exhibit.collection}>
+  </header>
+  {notice&&!detail&&<p role="status" className={v.toast}>{notice}</p>}
+  <div id="public-collection" className={exploring?chart.body:v.container}>
   {error?<p role="alert">{error} {error==='书库暂时载入失败，请重试。'&&<button onClick={()=>setRetry(v=>v+1)}>重试</button>}</p>:!data?<p role="status">正在打开书库…</p>:<>
    {directBook&&!linked&&<p role="alert">这本书已不在公开书库。 <button onClick={closeBook}>返回书库</button></p>}
     <section hidden={activeTab!=='books'}>
      {failed&&<p role="status">地图暂不可用，已切换到目录。</p>}
-    <PublicBookCollection params={params} navigate={navigate} reading={linked??null} closeBook={closeBook} onLocate={failed?undefined:locateBook} sourceBooks={data.books} copyBook={copyBookLink} atlas={map&&activeTab==='books'&&!failed} onMapError={()=>{setFailed(true);mode(false,true);}} key={retry} books={results||data.books} onOpen={book=>openBook(book,undefined,true)} onFind={showCatalog}
+    <PublicBookCollection profile={data.profile} params={params} navigate={navigate} reading={linked??null} closeBook={closeBook} onLocate={failed?undefined:locateBook} sourceBooks={data.books} copyBook={owner&&!liveSlug?undefined:copyBookLink} atlas={map&&activeTab==='books'&&!failed} onMapError={()=>{setFailed(true);mode(false,true);}} key={retry} books={results||data.books} onOpen={book=>openBook(book,undefined,true)} onFind={showCatalog}
      topicSearch={data.recommendationEnabled?{active:results!==null,busy:searching,submit:query=>void recommend(query),clear:clearTopic}:undefined}
      searchFeedback={<>
+      {params.get('searchMode')==='jev'&&!results&&!searching&&<p role="status">主题结果已失效，当前显示关键词匹配。可重新提交问题。</p>}
       {searching&&<p role="status">正在按主题查找… <button className="quiet-link" onClick={clearTopic}>取消</button></p>}
       {searchError&&<p role="alert">{searchError} <button className="quiet-link" onClick={clearTopic}>按关键词查找</button></p>}
       {results&&<p role="status">主题搜索 · {results.length} 本 <button className="quiet-link" onClick={clearTopic}>按关键词查找</button></p>}
@@ -173,38 +185,17 @@ export default function PublicLibraryPage(){
      <span className={exhibit.themeCovers}>{list.books.slice(0,3).map(item=>{const book=byId.get(item.bookId);return book&&<PublicCover key={item.bookId} book={book} decorative/>;})}</span>
      <strong>{list.title}</strong><small>{list.books.length} 本</small>
     </button>)}</div>}
-   </section>:activeTab==='reading'&&data.reading?<PublicReading data={data} onOpen={openBook}/>:
-    activeTab!=='books'&&(items.length?<div className={styles.list}>{items.map((item,index)=><article key={index}><h2>{item.title}</h2><p>{item.author}</p>{item.category&&<p>{item.category}</p>}{!!item.tags?.length&&<p>{item.tags.join(' · ')}</p>}</article>)}</div>:<p>暂无公开{activeTab==='article'?'文章':activeTab==='reading'?'阅读记录':'订阅'}。 {available[0]&&<button onClick={()=>choose(available[0][0])}>返回{available[0][1]}</button>}</p>)}
+   </section>:activeTab==='reading'?<Insights data={data} open={openBook} filter={filter}/>:
+    activeTab==='newsletter'?<Subscriptions data={data} params={params} navigate={navigate}/>:null}
   </>}
   </div>
   {detail&&<PublicBookDetails book={detail.book} onClose={closeBook} note={note} related={related} completionLabel={detail.fromCatalog?(params.get('q')?.trim()?'返回搜索结果':'返回藏书目录'):undefined} onRelated={book=>openBook(book,undefined,detail.fromCatalog)}
    actions={<>
-    {selectedId&&<button className="quiet-link" onClick={()=>void copyBookLink(selectedId)}>复制此书链接</button>}
+    {selectedId&&!failed&&<button className="quiet-link" onClick={()=>locateBook(detail.book)}>在地图中定位</button>}
+    {selectedId&&(!owner||liveSlug)&&<button className="quiet-link" onClick={()=>void copyBookLink(selectedId)}>复制此书链接</button>}
     {route&&(nextBook?<button className="button secondary" onClick={()=>openBook(nextBook,route)}>本展下一本</button>:<button className="button secondary" onClick={()=>{closeBook();}}>返回本展</button>)}
     {notice&&<span role="status">{notice}</span>}
    </>}/>}
   {!exploring&&<LibraryFooter/>}
  </main>;
-}
-
-
-function PublicReading({data,onOpen}:{data:PublicLibrary;onOpen:(book:PublicLibraryBook)=>void}){
- const reading=data.reading;
- if(!reading)return null;
- const stars=reading.fiveStarBookIndexes.map(index=>data.books[index]).filter(Boolean);
- const max=Math.max(1,...reading.years.map(year=>year.count));
- return <div className={exhibit.reading}>
-  <section>
-   <h2><Star size={19} aria-hidden="true"/>五星之选</h2>
-   {stars.length?<div className={exhibit.favorites}>{stars.map((book,index)=><button key={index} onClick={()=>onOpen(book)}>
-    <PublicCover book={book} decorative/><span>{book.title}</span>
-   </button>)}</div>:<p>暂无五星书籍。</p>}
-  </section>
-  <section>
-   <h2><CalendarDays size={19} aria-hidden="true"/>年度阅读</h2>
-   {reading.years.length?<ol className={exhibit.years}>{reading.years.map(({year,count})=><li key={year}>
-    <span>{year}</span><meter min={0} max={max} value={count} aria-hidden="true"/><strong>{count} 本</strong>
-   </li>)}</ol>:<p>暂无可按年汇总的书目。</p>}
-  </section>
- </div>;
 }
