@@ -1,3 +1,4 @@
+import {removeNoteDocuments} from '../library/note-documents';
 import {readerCleanupStatements} from '../reader/reader-file-state';
 import type {Actor} from '../protocol';
 import {bookIdentity} from '../catalog/books';
@@ -41,6 +42,7 @@ export async function deleteShelfEntries(db:D1Database,actor:Actor,value:unknown
   // 清除旧版本留下的讨论正文和匿名身份。
   statement('DELETE FROM discussion_posts WHERE user_id=? AND book_id IN (SELECT value FROM json_each(?))',actor.userId,books),
   statement('DELETE FROM anonymous_identities WHERE user_id=? AND book_id IN (SELECT value FROM json_each(?))',actor.userId,books),
+  ...removeNoteDocuments(db,ids,actor.userId),
   statement('DELETE FROM shelf_entries WHERE user_id=? AND id IN (SELECT value FROM json_each(?))',actor.userId,ids),
   statement('DELETE FROM books WHERE id IN (SELECT book_id FROM private_books WHERE user_id=?) AND id IN (SELECT value FROM json_each(?)) AND NOT EXISTS(SELECT 1 FROM shelf_entries e WHERE e.book_id=books.id)',actor.userId,books),
  ];

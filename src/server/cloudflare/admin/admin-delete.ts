@@ -1,3 +1,4 @@
+import {removeNoteDocuments} from '../library/note-documents';
 import type {Actor,Statement} from '../protocol';
 import {one,read,statement,version} from '../db';
 import {fail} from '../errors';
@@ -29,6 +30,7 @@ export async function deletePublicBook(db:D1Database,actor:Actor,id:string,confi
   ...readerStateCleanupStatements('book',id),
   statement('DELETE FROM weread_book_progress WHERE entry_id IN (SELECT value FROM json_each(?))',ids),
   statement('DELETE FROM shelf_sources WHERE entry_id IN (SELECT value FROM json_each(?))',ids),
+  ...removeNoteDocuments(db,ids),
   statement('DELETE FROM shelf_entries WHERE id IN (SELECT value FROM json_each(?))',ids),
   // Keep retry hashes while removing deleted items from cached import results.
   statement("UPDATE shelf_import_receipts SET response=json_set(response,'$.items',json((SELECT COALESCE(json_group_array(json(item.value)),'[]') FROM json_each(response,'$.items') item WHERE COALESCE(json_extract(item.value,'$.bookId'),'')<>? AND COALESCE(json_extract(item.value,'$.id'),'') NOT IN (SELECT value FROM json_each(?))))) WHERE EXISTS(SELECT 1 FROM json_each(response,'$.items') item WHERE json_extract(item.value,'$.bookId')=? OR json_extract(item.value,'$.id') IN (SELECT value FROM json_each(?)))",id,ids,id,ids),

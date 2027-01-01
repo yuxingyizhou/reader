@@ -302,7 +302,7 @@ export async function deviceSync(request,env){
   const response=await transaction(async c=>{
    await c.execute('SELECT id FROM user WHERE id=? FOR UPDATE',[owner])
    const state=await catalog(c,owner,env.READER_FILES),{docs,sources,marks}=state
-   const previous=new Map((await rows(c,"SELECT * FROM device_documents WHERE owner_id=? AND doc_key NOT LIKE 'entry:%'",owner)).map(r=>[r.doc_key,r]))
+   const previous=new Map((await rows(c,"SELECT * FROM device_documents WHERE owner_id=? AND doc_key NOT LIKE 'entry:%' AND doc_key NOT LIKE 'private:notes:%'",owner)).map(r=>[r.doc_key,r]))
    const write=async(key,value)=>{
     const payload=JSON.stringify(value),stamp=digest(payload)
     const {content,...metadata}=value
@@ -375,7 +375,7 @@ export async function deviceSync(request,env){
     }
     more=page.length>16
    }
-   const page=await rows(c,documents+'WHERE owner_id=? AND seq>? ORDER BY seq LIMIT 33',owner,cursor)
+   const page=await rows(c,documents+"WHERE owner_id=? AND doc_key NOT LIKE 'private:notes:%' AND seq>? ORDER BY seq LIMIT 33",owner,cursor)
    const changes=[],credentials=[]
    let bytes=0
    for(const r of page.slice(0,32)){

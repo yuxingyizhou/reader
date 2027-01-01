@@ -21,16 +21,18 @@
 
 ## 数据迁移与回滚
 
-先备份数据库和当前发布配置。在隔离库验证后再按项目正常流程上线。D1 按顺序应用 cloudflare/migrations/0028_library_notes.sql。自托管 MySQL 在启动迁移 extend 中幂等创建 library_book_notes，按书架条目关联，随条目删除。两条路径都不改原书目、原 slug 或已有发布数据。
+从 main-a4c0dfcba0 升级时，MySQL 沿用既有 device_documents 表，不需要手工建表。摘记使用 private:notes: 专属前缀，更新设备文档和下发增量时均排除该前缀，删除书目时一并清理。旧站点后台可继续检查更新并执行备份、停机、启动和健康检查。安装前保留可恢复的数据库及配置备份。
 
-回退前关闭新范围并更新公开内容，导出保存新表及原发布配置。回退应用时可保留新增表，不会影响原有查询。需要物理回退时先停写并核实备份，移除新表及对应迁移记录，恢复匹配的应用版本与配置。不要直接在生产库删除数据。
+已经手工安装 main-1fdf3fa5fa 并创建 library_book_notes 的实例继续使用该表，不移动数据。该版本的指纹与旧站不同，仍需在服务器手动升级。D1 继续按顺序应用 cloudflare/migrations/0028_library_notes.sql。
+
+回退旧版前关闭新增公开范围、更新快照并暂停设备同步。旧版无法识别新增私有文档，设备同步可能将其标记为删除。应先备份升级后数据，回退时配套还原升级前备份，保留升级后的摘记供再次升级时恢复。后台切换镜像本身不会恢复数据库。
 
 ## 修改文件
 
 - src/components/library 下的 PublicLibraryPage.tsx、PublicBookCollection.tsx、useLibraryRoute.ts、MuseumPanels.tsx、museum.module.css、LibraryShareDialog.tsx、OwnerTools.tsx、NotesDialog.tsx、atlas/Guide.tsx、atlas/chart.module.css
 - src/lib 下的 library/api.ts、library/models.ts、weread/client.ts
 - src/server/cloudflare/library 下的 publications.ts、public-stars.ts、router.ts、service.ts、notes.ts
-- cloudflare/migrations/0028_library_notes.sql、selfhost/migrate.mjs
+- cloudflare/migrations/0028_library_notes.sql、selfhost/migrate.mjs、selfhost/server.mjs、selfhost/device-sync.mjs、selfhost/check-note-compat.mjs、src/server/cloudflare/library/note-documents.ts、src/server/cloudflare/admin/admin-delete.ts、src/server/cloudflare/shelf/shelf-delete.ts
 - tests/browser/library/public-library-ui-browser.mjs、tests/integration/cloudflare/library-http.test.ts、tests/unit/library-notes.test.ts、tests/unit/weread.test.ts
 
 ## 验证与已知缺口
@@ -38,4 +40,4 @@
 - node selfhost/build.mjs、npm run typecheck、npm run build 通过。npm test 第一轮 507 通过、3 跳过。后续单书日期和热门划线等调整后，npm test -- tests/unit/library-notes.test.ts tests/integration/cloudflare/library-http.test.ts tests/unit/weread.test.ts 通过 24 项。两组计数重叠。
 - 使用本地静态构建和 Playwright Edge 运行 tests/browser/library/public-library-ui-browser.mjs。浏览器接口为测试夹具，截图位于 artifacts/public-library-ui/。图片中的书名、头像与统计仅为测试数据。目录在 390、768、1440、1920 宽度下完成分页、详情、刷新、后退、前进和焦点检查。另测了 Jev 结果恢复、旧文章链接、来源筛选、已读跳转、地图直达和返回、馆主摘记入口。HTTP 测试使用隔离的本地 Cloudflare 测试库。
 - 最终摘记弹窗样式调整后重新运行类型检查、前端构建和 Edge 浏览器测试均通过。390px 下展开同步与导入后未出现横向溢出。
-- 未连接真实微信读书账号、生产站点或自托管 MySQL 实库。未验证真实封面网络表现、真实设备帧率、强制 WebGL 失败及持续切换内存。未增加第三方公开书评抓取、自动同步或年度时长公开。单书起读和完成日期只保留在私有摘记中。
+- 兼容版已在隔离的 MySQL 8.4 空库验证私有文档读写、归属隔离、授权及清理。更新器测试 18 项通过，1 项跳过。未连接真实微信读书账号或生产站点。未验证真实封面网络表现、真实设备帧率、强制 WebGL 失败及持续切换内存。未增加第三方公开书评抓取、自动同步或年度时长公开。单书起读和完成日期只保留在私有摘记中。

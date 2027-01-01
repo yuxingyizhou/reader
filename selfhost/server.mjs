@@ -26,6 +26,9 @@ import {files,FixedLengthStream} from './files.mjs'
 
 globalThis.FixedLengthStream=FixedLengthStream
 await migrate()
+// Existing manual V3 installations retain their original storage.
+const [noteTables]=await pool.query("SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='library_book_notes'")
+DB.privateNoteDocuments=noteTables.length===0
 await transaction(creditPriorVisits)
 const {APP_ORIGIN,AUTH_SECRET}=process.env
 const protocol=transport(APP_ORIGIN,process.env.READER_WEB_BIND,process.env.READER_ALLOW_PUBLIC_HTTP==='1')

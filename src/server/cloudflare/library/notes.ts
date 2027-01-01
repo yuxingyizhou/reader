@@ -1,3 +1,5 @@
+import {noteKey,useDocuments} from './note-documents';
+import {sha256Hex} from '../../../lib/digest';
 import {one,read,statement} from '../db';
 import {fail} from '../errors';
 import {record} from './validation';
@@ -12,6 +14,12 @@ export async function targets(db:D1Database,owner:string){
  return Array.from(entries.values());
 }
 export async function notesFor(db:D1Database,owner:string,id:string):Promise<NotePage>{
+ if(useDocuments(db)){
+  const doc=await one<{payload:string}>(db,'SELECT payload FROM device_documents WHERE owner_id=? AND doc_key=?',[owner,await noteKey(id)]);
+  if(!doc)return {notes:[],revision:0};
+  const {revision,notes,started,finished}=JSON.parse(doc.payload);
+  return {revision,notes,started,finished};
+ }
  const row=await one<{notes_json:string;revision:number}>(db,'SELECT notes_json,revision FROM library_book_notes WHERE owner_id=? AND entry_id=?',[owner,id]);
  return row?{...JSON.parse(row.notes_json),revision:row.revision}:{notes:[],revision:0};
 }
@@ -64,13 +72,24 @@ export async function saveNotes(db:D1Database,owner:string,id:string,v:Record<st
  }
  const json=JSON.stringify({notes:page.notes,started:page.started,finished:page.finished});
  if(new TextEncoder().encode(json).length>1800000)fail('RESPONSE_TOO_LARGE',413);
+ if(useDocuments(db)){
+  const result={...page,revision:page.revision+1};
+  const payload=JSON.stringify({...result,entryId:id,updatedAt:now});
+  const key=await noteKey(id),stamp=await sha256Hex(payload);
+  const change=page.revision
+   ?statement('UPDATE device_documents SET payload=?,stamp=? WHERE owner_id=? AND doc_key=?',payload,stamp,owner,key)
+   :statement('INSERT INTO device_documents(owner_id,doc_key,payload,stamp) VALUES(?,?,?,?)',owner,key,payload,stamp);
+  return {result,change};
+ }
  const change=page.revision?statement('UPDATE library_book_notes SET notes_json=?,revision=revision+1,updated_at=? WHERE entry_id=? AND owner_id=?',json,now,id,owner):
   statement('INSERT INTO library_book_notes(entry_id,owner_id,notes_json,revision,updated_at) VALUES(?,?,?,1,?)',id,owner,json,now);
  return {change,result:{...page,revision:page.revision+1}};
 }
 export async function highlights(db:D1Database,owner:string,ids:string[]){
  const positions=new Map(ids.map((id,i)=>[id,i])),out:SharedHighlight[]=[];
- const rows=await read<{entry_id:string;notes_json:string}>(db,statement('SELECT entry_id,notes_json FROM library_book_notes WHERE owner_id=? ORDER BY updated_at DESC',owner));
+ const rows=await read<{entry_id:string;notes_json:string}>(db,statement(useDocuments(db)
+  ?"SELECT JSON_UNQUOTE(JSON_EXTRACT(payload,'$.entryId')) AS entry_id,payload AS notes_json FROM device_documents WHERE owner_id=? AND doc_key LIKE 'private:notes:%' ORDER BY seq DESC"
+  :'SELECT entry_id,notes_json FROM library_book_notes WHERE owner_id=? ORDER BY updated_at DESC',owner));
  for(const row of rows){
   const index=positions.get(row.entry_id);
   if(index===undefined)continue;
