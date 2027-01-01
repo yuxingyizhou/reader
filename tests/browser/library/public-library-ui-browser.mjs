@@ -21,7 +21,7 @@ try {
  if(path==='/api/readyz')data={status:'ready'};
  else if(path==='/api/session')data={user:{id:'ui-owner',email:'fixture@example.test',emailVerified:true,isAnonymous:false,role:'user'},expiresAt:'2030-01-01'};
  else if(path==='/api/rpc'){const {method}=body;data={data:method==='bootstrap_profile'?{profile:{id:'ui-owner',nickname:'测试读者',avatar:'leaf',totalSeconds:0},soloRoomId:'solo'}:method==='my_personal_shelf'?{items:books,total:1,page:1,pages:1,pageSize:24,counts:{all:1,read:1,reading:0,want:0}}:null};}
- else if(path==='/api/library/entries/fixture-book/details'&&r.method()==='PATCH')data={...details,...body};
+ else if(path==='/api/library/category-refill'&&r.method()==='POST')data=[{id:'fixture-book',status:'saved'}];
  else if(path==='/api/library/overview')data={books,counts:{books:1,read:1,reading:0,want:0,articles:0,newsletters:0},stats:{},revision:1};
  else if(path==='/api/library/profile'){
   if(r.method()==='PATCH'){assert.equal(body.expectedRevision,profileData.revision);profileData={displayTitle:body.displayTitle,bio:body.bio,links:body.links,avatar:body.avatar,revision:profileData.revision+1};}
@@ -55,11 +55,11 @@ try {
  await page.getByRole('button',{name:'书单导入',exact:true}).click();
  const upload=category=>page.getByLabel('书单文件').setInputFiles({name:'回填.csv',mimeType:'text/csv',buffer:Buffer.from(Papa.unparse([{...exported[0],category}]))});
  await upload('非法分类');
- await expect(page.getByText(/条问题，未写入/)).toBeVisible();
+ await expect(page.getByText(/条问题，已跳过问题行/)).toBeVisible();
  await upload('文学');
  await page.getByRole('button',{name:'确认只补分类'}).click();
  await expect(page.getByText(/已补全 1 本/)).toBeVisible();
- assert.deepEqual(writes.filter(x=>x.path.endsWith('/details')),[{path:'/api/library/entries/fixture-book/details',body:{category:'文学',expectedRevision:original.revision}}]);
+ assert.deepEqual(writes.filter(x=>x.path.endsWith('/category-refill')),[{path:'/api/library/category-refill',body:{rows:[{id:'fixture-book',category:'文学',expectedRevision:original.revision}]}}]);
  books[0].details=original;
  await page.goto(base+'/bookshelf?experience=showcase');
  await expect(page.getByRole('heading',{name:'中文夜读',exact:true})).toBeVisible();

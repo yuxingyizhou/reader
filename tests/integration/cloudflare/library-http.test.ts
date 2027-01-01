@@ -185,10 +185,13 @@ it('roundtrips a Reader export through category-only updates without changing bo
  const csv=exportShelfCsv([{...before,details:{...before.details,category:'历史'}}]);
  const plan=categoryRefill(csv,books);
  expect(plan.changes).toHaveLength(1);
- await applyRefill(plan,async(entry,patch)=>{
-  expect(entry).toBe(target);
-  expect((await call(path,'PATCH',patch)).status).toBe(200);
- },()=>{},()=>true);
+ const batch=async(rows:unknown[])=>{
+  const response=await call('/api/library/category-refill','POST',{rows});
+  expect(response.status,await response.clone().text()).toBe(200);
+  return response.json() as Promise<import('../../../src/lib/bookshelf/refill-contract').CategoryResult[]>;
+ };
+ await applyRefill(plan,batch,()=>{},()=>true);
+ expect(await batch([{id:target,category:'文学',expectedRevision:before.details.revision},{id:'unknown',category:'历史',expectedRevision:0}])).toEqual([{id:target,status:'existing'},{id:'unknown',status:'missing'}]);
  expect((await call(path,'PATCH',{expectedRevision:before.details.revision,category:'文学'})).status).toBe(409);
  const current=await list();
  expect(current).toHaveLength(books.length);
@@ -196,6 +199,30 @@ it('roundtrips a Reader export through category-only updates without changing bo
  expect(categoryRefill(csv,current).changes).toEqual([]);
 });
 
+it('fills a full 133-book export even with an exhausted legacy write counter, and resumes only missing rows',async()=>{
+ const {categoryRefill,applyRefill}=await import('../../../src/lib/bookshelf/category-refill');
+ const {exportShelfCsv}=await import('../../../src/lib/bookshelf/files');
+ const ids=Array.from({length:133},()=>crypto.randomUUID());
+ await h.db.batch(ids.map((entry,i)=>h.db.prepare("INSERT INTO shelf_entries(id,user_id,metadata,identity_key,status,source,added_at) VALUES(?,?,?,?,'read','manual',1)").bind(entry,owner,JSON.stringify({title:'样本'+i,author:'测试'}),entry)));
+ await h.db.prepare('INSERT OR REPLACE INTO rate_limits(id,count,expires_at) VALUES(?,?,?)').bind('library-write:'+owner,120,Date.now()+60000).run();
+ const list=async()=>((await (await call('/api/library/overview')).json()) as import('../../../src/lib/library/models').LibraryOverview).books.filter(b=>ids.includes(b.id));
+ const books=await list();
+ expect(books).toHaveLength(133);
+ const csv=exportShelfCsv(books.map(b=>({...b,details:{...b.details,category:'历史'}})));
+ const batch=async(rows:unknown[])=>{
+  const response=await call('/api/library/category-refill','POST',{rows});
+  expect(response.status).toBe(200);
+  return response.json() as Promise<import('../../../src/lib/bookshelf/refill-contract').CategoryResult[]>;
+ };
+ const plan=categoryRefill(csv,books);
+ await applyRefill({...plan,changes:plan.changes.slice(0,120)},batch,()=>{},()=>true);
+ const remaining=categoryRefill(csv,await list());
+ expect(remaining.changes).toHaveLength(13);
+ await applyRefill(remaining,batch,()=>{},()=>true);
+ const updated=await list();
+ expect(updated.filter(b=>b.details.category==='历史'&&b.status==='read'&&b.details.revision===1)).toHaveLength(133);
+ expect(categoryRefill(csv,updated).changes).toHaveLength(0);
+});
 it('rejects a transaction held across session revocation even without a business-version change',async()=>{
  const {libraryMutate}=await import('../../../src/server/cloudflare/library/service');const session=await h.db.prepare('SELECT id FROM session WHERE userId=? LIMIT 1').bind(owner).first('id') as string;
  let release!:()=>void,reached!:()=>void;const gate=new Promise<void>(r=>release=r),captured=new Promise<void>(r=>reached=r);

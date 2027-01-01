@@ -31,7 +31,7 @@ export default function WereadLinks({preview,matches,choices,setChoices,onLink,b
   <p>关联后保留本站资料、进度、笔记和计时。同步状态或时长需在「阅读差异」中另行确认。</p>
   <div className="weread-pick">
    <strong>已选 {selected.length} 本</strong>
-   <button disabled={locked} onClick={()=>choose(books.filter(m=>m.candidates.length===1&&!m.duplicateId).slice(0,500),true)}>选择唯一匹配</button>
+   <button disabled={locked} onClick={()=>choose(books.filter(m=>m.candidates.length===1&&!m.duplicateId),true)}>选择唯一匹配</button>
    <button disabled={locked||!selected.length} onClick={()=>choose(books,false)}>清空选择</button>
   </div>
   <div className="weread-link-list">
@@ -59,8 +59,7 @@ export default function WereadLinks({preview,matches,choices,setChoices,onLink,b
    })}
   </div>
   {progress?.pending&&<p role="alert">已确认 {progress.completed} 本，连接中断，请重试。</p>}
-  {selected.length>500&&<p role="alert">每次最多关联 500 本。</p>}
-  <button className="button primary" disabled={busy||!selected.length||selected.length>500} onClick={onLink}>
+  <button className="button primary" disabled={busy||!selected.length} onClick={onLink}>
    {progress?.pending?'重试关联':'仅关联已有书籍（'+selected.length+' 本）'}
   </button>
  </section>;

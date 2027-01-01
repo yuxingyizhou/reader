@@ -13,7 +13,7 @@ export default function ImportPreview({rematch,edit,preview,matches,choices,conf
  const visibleEligible=visible.filter(i=>choices[i.rowId]?.action==='new'&&!i.issues.length),locked=busy||Boolean(progress);
  function mark(ids:string[],value:boolean){setMarked(previous=>{const next=new Set(previous);ids.forEach(id=>value?next.add(id):next.delete(id));return next;});}
  function change(id:string,patch:Partial<ImportChoice>){onChoicesChange({...choices,[id]:{...choices[id],...patch}});if(patch.action!=='new')mark([id],false);}
- function group(action:'new'|'skip',first=false){const next={...choices};preview.items.forEach((i,n)=>{if(!i.issues.length)next[i.rowId]={...next[i.rowId],action:first&&n>=500?'skip':action,targetId:null};});setMarked(new Set());onChoicesChange(next);}
+ function group(action:'new'|'skip'){const next={...choices};preview.items.forEach(i=>{if(!i.issues.length)next[i.rowId]={...next[i.rowId],action,targetId:null};});setMarked(new Set());onChoicesChange(next);}
  const invalid=selected.some(i=>i.issues.length||['update','link'].includes(choices[i.rowId]?.action)&&!choices[i.rowId].targetId);
  if(weRead){
   const pick=(ids:string[],include:boolean)=>{
@@ -46,10 +46,10 @@ export default function ImportPreview({rematch,edit,preview,matches,choices,conf
      {Object.entries(statusLabel).map(([v,l])=><option key={v} value={v}>{l}</option>)}
     </select>
    </article>)}</div>
-   {selected.length>500&&<p role="alert">每次最多导入 500 本。</p>}
+
    {progress&&<p role="status">已确认 {progress.completed} / {progress.total} 本{progress.pending&&!busy?'，连接中断，请重试。':''}</p>}
    {rematch&&<button className="button secondary" disabled={busy} onClick={rematch}>书目已修改，重新匹配并重置导入选项</button>}
-  <button className="button primary" disabled={busy||!!rematch||selected.length>500||!selected.length||invalid||!!unconfirmed}
+  <button className="button primary" disabled={busy||!!rematch||!selected.length||invalid||!!unconfirmed}
     onClick={onCommit}>{progress?.pending?'确认上一批结果并继续':'确认导入新书（'+selected.length+' 本）'}</button>
   </section>;
  }
@@ -58,12 +58,12 @@ export default function ImportPreview({rematch,edit,preview,matches,choices,conf
   <p className="small-copy">已有阅读时间和笔记保留。{preview.items.some(item=>item.provider==='weread')?'外部进度不补记本站阅读时间。':''}</p>
   {preview.warnings.map(w=><p key={w} className="import-warning">{w}</p>)}
 
-  <div className="import-controls"><button disabled={locked} onClick={()=>group('new')}>全部选为新增</button>{preview.items.length>500&&<button disabled={locked} onClick={()=>group('new',true)}>本次选择前 500 本</button>}<button disabled={locked} onClick={()=>group('skip')}>全部跳过</button></div>
+  <div className="import-controls"><button disabled={locked} onClick={()=>group('new')}>全部选为新增</button><button disabled={locked} onClick={()=>group('skip')}>全部跳过</button></div>
   <div className="import-status-tools"><span role="status">状态编辑：已勾选 {markedRows.length} 本</span><button disabled={locked||!eligible.length} onClick={()=>setMarked(new Set(eligible.map(i=>i.rowId)))}>勾选全部新增</button><button disabled={locked||!markedRows.length} onClick={()=>setMarked(new Set())}>清空勾选</button>
    <label>统一修改为 <select aria-label="批量修改阅读状态" defaultValue="" disabled={locked||!markedRows.length} onChange={e=>{if(e.target.value)onConfirmStatus(markedRows.map(i=>i.rowId),e.target.value as ShelfStatus);e.target.value='';}}><option value="">请选择状态</option>{Object.entries(statusLabel).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
   </div>
   <p className="small-copy">勾选用于修改新增书籍的阅读状态；更新或关联已有书籍时，保留原状态。</p>
-  <p role="status">本次选择 {selected.length} / 500 本，未选择 {preview.items.length-selected.length} 本{unconfirmed?' · '+unconfirmed+' 本状态待确认':''}。{preview.invalid?' '+preview.invalid+' 条资料需修正，请重新导入。':''}</p>
+  <p role="status">本次选择 {selected.length} / {preview.items.length} 本，未选择 {preview.items.length-selected.length} 本{unconfirmed?' · '+unconfirmed+' 本状态待确认':''}。{preview.invalid?' '+preview.invalid+' 条资料需修正，请重新导入。':''}</p>
   <div className="import-table-wrap"><table className="import-table"><thead><tr><th><input type="checkbox" aria-label="勾选本页新增书籍" disabled={locked||!visibleEligible.length} checked={Boolean(visibleEligible.length&&visibleEligible.every(i=>marked.has(i.rowId)))} onChange={e=>mark(visibleEligible.map(i=>i.rowId),e.target.checked)}/></th><th>书名 / 作者</th><th>操作</th><th>阅读状态</th><th>已有匹配</th></tr></thead><tbody>{visible.map(i=>{
    const choice=choices[i.rowId],match=matches.find(m=>m.rowId===i.rowId),targets=match?.candidates||[],target=targets.find(t=>t.id===choice.targetId),editable=choice.action==='new'&&!i.issues.length;
    return <tr key={i.rowId}><td><input type="checkbox" aria-label={'修改状态 '+i.rowId} checked={editable&&marked.has(i.rowId)} disabled={locked||!editable} onChange={e=>mark([i.rowId],e.target.checked)}/></td>
@@ -83,6 +83,6 @@ export default function ImportPreview({rematch,edit,preview,matches,choices,conf
   {pages>1&&<nav className="shelf-pagination" aria-label="导入预览分页"><button disabled={busy||page===1} onClick={()=>setPage(page-1)}>上一页</button><span>预览 {page} / {pages} 页 · 每页 50 条</span><button disabled={busy||page===pages} onClick={()=>setPage(page+1)}>下一页</button></nav>}
   {progress&&<p className="import-progress" role="status">已确认 {progress.completed} / {progress.total} 条。新增 {progress.added}，更新 {progress.updated}，跳过 / 关联 {progress.skipped}。{progress.pending?'\n连接中断，使用同一批请求确认结果后继续。':progress.completed===progress.total?'\n导入已完成。':''}</p>}
   {rematch&&<button className="button secondary" disabled={busy} onClick={rematch}>书目已修改，重新匹配并重置导入选项</button>}
-  <button className="button primary" disabled={busy||!!rematch||selected.length>500||!selected.length||invalid||Boolean(unconfirmed)||Boolean(progress&&!progress.pending&&progress.completed===progress.total)} onClick={onCommit}>{busy?'正在处理…':progress?.pending?'确认上一批结果并继续':'确认并导入'}</button>
+  <button className="button primary" disabled={busy||!!rematch||!selected.length||invalid||Boolean(unconfirmed)||Boolean(progress&&!progress.pending&&progress.completed===progress.total)} onClick={onCommit}>{busy?'正在处理…':progress?.pending?'确认上一批结果并继续':'确认并导入'}</button>
  </>;
 }

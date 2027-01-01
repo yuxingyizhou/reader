@@ -22,9 +22,9 @@ it('parses BOM, quoted multiline CSV and Goodreads IDs without coercion',()=>{
  expect(p.items[0]).toMatchObject({title:'带,逗号\n的书',externalId:'000123',status:'want',provider:'goodreads',issues:[]});
  expect(()=>parseShelfFile('title,author\n"unclosed,author','csv')).toThrow('INVALID_CSV');
 });
-it('rejects byte/item overflow, malformed or unknown JSON and validates ISBN/required fields',()=>{
- expect(()=>parseShelfFile('x'.repeat(2000001),'csv')).toThrow('FILE_TOO_LARGE');
- expect(()=>parseShelfFile(JSON.stringify(Array.from({length:501},()=>({title:'书',author:'人'}))),'json')).toThrow('TOO_MANY_ITEMS');
+it('validates malformed or unknown JSON, ISBN and required fields',()=>{
+ expect(parseShelfFile('title,author,intro\n书,人,'+'x'.repeat(2000001),'csv').total).toBe(1);
+ expect(parseShelfFile(JSON.stringify(Array.from({length:501},()=>({title:'书',author:'人'}))),'json').total).toBe(501);
  expect(()=>parseShelfFile('{"unrelated":[]}','json')).toThrow('INVALID_JSON');
  expect(()=>parseShelfFile('[{"title":"书","author":"人","password":"secret"}]','json')).toThrow('UNKNOWN_FIELD');
  expect(normalizeCandidate({title:'书'},'file',0).issues).toContain('请填写作者');

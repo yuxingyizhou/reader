@@ -1,3 +1,4 @@
+import type {CategoryUpdate,CategoryResult} from '../bookshelf/refill-contract';
 import {clientId} from '../client-id';
 import type {LibraryOverview,LibraryDetails,LibraryDetailsPatch,LibraryContentItem,ContentInput,ContentKind,LibraryProfile,PublicationSelection,PublicLibrary,LibraryPublication,PublicationScope,JevSettings,JevSettingsPatch,JevSearchResult} from './models';
 import type {OrganizerSettings,OrganizerSettingsPatch,OrganizerProposal,OrganizerAcceptance,OrganizerPreviewInput,OrganizerFields,OrganizerField,OrganizerActivity,OrganizerBookSummary,OrganizerBatch,OrganizerPilotDecision,OrganizerPilotResult,OrganizerReceipt} from './book-organizer';
@@ -40,6 +41,7 @@ export const libraryApi={
  localAnnual:(year:number,signal?:AbortSignal)=>request<LocalAnnualReadingReport>(`reading/annual?year=${year}`,'GET',undefined,signal),
  overview:(signal?:AbortSignal)=>request<LibraryOverview>('overview','GET',undefined,signal),
  details:(id:string)=>request<LibraryDetails>(`entries/${encodeURIComponent(id)}/details`),
+ refillCategories:(rows:CategoryUpdate[])=>request<CategoryResult[]>('category-refill','POST',{rows}),
  updateDetails:(id:string,patch:LibraryDetailsPatch)=>request<LibraryDetails>(`entries/${encodeURIComponent(id)}/details`,'PATCH',patch),
  content:(kind:ContentKind,page=1,query='',category='',limit=24)=>request<{items:LibraryContentItem[];total:number;page:number;pages:number}>(`content?${new URLSearchParams({kind,page:String(page),query,category,limit:String(limit)})}`),
  async rssSubscriptions(signal:AbortSignal,query='',category=''){

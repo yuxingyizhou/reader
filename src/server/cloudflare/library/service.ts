@@ -9,6 +9,7 @@ import {rateStatement} from '../rate-limits';
 import {canonical} from '../receipts';
 import {record,text} from './validation';
 import {overview,profile,profileChange} from './insights';
+import {planCategories} from './category-refill';
 import {getDetails,detailsStatement} from './metadata';
 import {contentList,contentChange,contentRow} from './content-items';
 import {rssMarkChange,rssSettingsChange} from './rss/rss-state';
@@ -33,6 +34,11 @@ export async function libraryRead(db:D1Database,actor:Actor,action:string,args:R
 }
 export async function libraryMutate(db:D1Database,actor:Actor,action:string,id:string,input:unknown,now:number,enforceSession=false,env?:Env):Promise<unknown>{registered(actor);const base=await version(db,'business'),v=record(input),statements:Statement[]=[];
  if(enforceSession)statements.push(statement('INSERT INTO library_write_auth(owner_id,session_id,checked_at) VALUES(?,?,?)',actor.userId,actor.sessionId,now),statement('DELETE FROM library_write_auth WHERE owner_id=? AND session_id=?',actor.userId,actor.sessionId));
+ if(action==='category.refill'){
+  const plan=await planCategories(db,actor.userId,v,now);
+  if(plan.writes.length)await write(db,[...statements,...plan.writes],base);
+  return plan.results;
+ }
  if(action==='rss.reserve'){await write(db,[...statements,await rateStatement(db,`rss:${actor.userId}`,120,now)],base);return {ok:true};}
  if(action==='annual-reserve'){const reserved=await reserveAnnualSnapshot(db,actor.userId,v);await write(db,[...statements,await rateStatement(db,`library-annual:${actor.userId}`,3,now),reserved.statement],base);return reserved.result;}
  if(action==='annual.save'||action==='annual.delete'){
@@ -52,12 +58,12 @@ export async function libraryMutate(db:D1Database,actor:Actor,action:string,id:s
    action==='organizer.locks'?await setOrganizerLocks(db,actor.userId,v):
    action==='organizer.pilot'?await verifyOrganizerPilot(env,actor.userId,v,now):null;
   if(!change)fail('NOT_FOUND',404);
-  if(change.statements.length)await write(db,[...statements,await rateStatement(db,`library-write:${actor.userId}`,120,now),...change.statements],base);
+  if(change.statements.length)await write(db,[...statements,...change.statements],base);
   return change.result;
  }
  if(action==='rss.delete'){
   const change=await confirmRssDelete(db,actor.userId,v);
-  if(change.statements.length)await write(db,[...statements,await rateStatement(db,`library-write:${actor.userId}`,120,now),...change.statements],base);
+  if(change.statements.length)await write(db,[...statements,...change.statements],base);
   return change.result;
  }
  let receiptId:string|null=null,payload:string|null=null;
@@ -65,7 +71,7 @@ export async function libraryMutate(db:D1Database,actor:Actor,action:string,id:s
  const changed=action==='rss.settings'?rssSettingsChange(actor.userId,v):
   action==='rss.import'?await rssImportChange(db,actor.userId,v,now):
   action==='rss.mark'?await rssMarkChange(db,actor,id,v,now):action.startsWith('jev.')&&env?await jevChange(env,actor,action,v):action==='details'?await detailsStatement(db,actor,id,v,now):action.startsWith('content.')?await contentChange(db,actor,action,id,v,now):action==='profile'?await profileChange(db,actor,v):action.startsWith('publication.')?await publicationChange(db,actor,action,v,now):null;
- if(!changed)fail('NOT_FOUND',404);statements.push(await rateStatement(db,`library-write:${actor.userId}`,120,now),changed.statement);
+ if(!changed)fail('NOT_FOUND',404);statements.push(changed.statement);
  if('avatarStatement' in changed)statements.push(changed.avatarStatement);
  if(receiptId)statements.push(statement('INSERT INTO library_receipts(owner_id,request_id,payload,result) VALUES(?,?,?,?)',actor.userId,receiptId,payload,JSON.stringify(changed.result)));
  await write(db,statements,base);return changed.result;

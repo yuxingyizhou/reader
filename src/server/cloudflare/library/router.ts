@@ -99,6 +99,7 @@ export async function routeLibrary(request:Request,env:Env):Promise<Response>{co
  const match=/^\/api\/library\/entries\/([^/]+)\/details$/.exec(path),cm=/^\/api\/library\/content\/([^/]+)$/.exec(path);
  let action='',id='';const method=request.method;
  if(match){action='details';id=decodeURIComponent(match[1]);if(!['GET','PATCH'].includes(method))fail('METHOD_NOT_ALLOWED',405);}
+ else if(path==='/api/library/category-refill'&&method==='POST')action='category.refill';
  else if(cm){id=decodeURIComponent(cm[1]);action=method==='PATCH'?'content.update':method==='DELETE'?'content.delete':'';}
  else if(path==='/api/library/overview'&&method==='GET')action='overview';
  else if(path==='/api/library/reading/annual'&&method==='GET')action='reading.annual';

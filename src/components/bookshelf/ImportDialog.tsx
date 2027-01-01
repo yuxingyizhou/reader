@@ -8,8 +8,8 @@ import {apiFetch,getSession,subscribeIdentity} from '@/lib/auth-client';
 import {shelfApi,shelfError} from '@/lib/bookshelf/api';
 import {normalizeCandidate} from '@/lib/bookshelf/normalize';
 import {libraryApi} from '@/lib/library/api';
-import {categoryRefill,applyRefill,type Refill} from '@/lib/bookshelf/category-refill';
-import {parseShelfFile,FILE_LIMIT} from '@/lib/bookshelf/files';
+import {categoryRefill,applyRefill,initialProgress,type Refill} from '@/lib/bookshelf/category-refill';
+import {parseShelfFile} from '@/lib/bookshelf/files';
 import {initialImportChoice,runShelfImport} from '@/lib/bookshelf/import-runner';
 import type {ImportPreviewData,ImportChoice,ImportMatch,ImportBatchRow,ImportProgress,ShelfStatus} from '@/lib/bookshelf/types';
 import Dialog from '../shared/Dialog';
@@ -27,7 +27,9 @@ export default function ImportDialog({userId,onClose,onImported}:{userId:string;
  const [library,setLibrary]=useState<OpenLibraryFields&{coverUrl?:string|null;sourceUrl?:string|null}>({});
  const [fileMode,setFileMode]=useState('auto');
  const [refill,setRefill]=useState<Refill|null>(null);
- const [done,setDone]=useState(0),[stopped,setStopped]=useState(false);
+ const [outcome,setOutcome]=useState(initialProgress),[finished,setFinished]=useState(false);
+ const refillText=useRef('');
+ const remaining=refill?refill.changes.length-outcome.saved-outcome.existing-outcome.failed.length:0;
  const [more,setMore]=useState(false);
  const [tab,setTab]=useState<'manual'|'isbn'|'epub'|'file'|'weread'>('isbn'),[key,setKey]=useState(''),[title,setTitle]=useState(''),[author,setAuthor]=useState(''),[isbn,setIsbn]=useState(''),[status,setStatus]=useState<ShelfStatus>('want');
  const [rematch,setRematch]=useState(false);
@@ -46,7 +48,7 @@ export default function ImportDialog({userId,onClose,onImported}:{userId:string;
   return()=>{live.current=false;ctrl.current.abort();rows.current=null;sub();};},[userId]);
  function close(){ctrl.current.abort();live.current=false;setKey('');setPreview(null);setChoices({});setMatches([]);rows.current=null;onClose();}
  async function prepare(p:ImportPreviewData,secret?:string){const all:ImportMatch[]=[];for(let i=0;i<p.items.length;i+=500){if(!valid())return;const validRows=p.items.slice(i,i+500).filter(x=>!x.issues.length);if(validRows.length)all.push(...await shelfApi.match(validRows));}if(!valid())return;
-  const next:Record<string,ImportChoice>={};for(const i of p.items){const m=all.find(x=>x.rowId===i.rowId);next[i.rowId]=initialImportChoice(i,m,p.items.length>500);}
+  const next:Record<string,ImportChoice>={},byRow=new Map(all.map(m=>[m.rowId,m]));for(const i of p.items)next[i.rowId]=initialImportChoice(i,byRow.get(i.rowId),false);
   if(secret){
    const targets=p.items.flatMap(i=>{
     const match=all.find(m=>m.rowId===i.rowId);
@@ -54,8 +56,8 @@ export default function ImportDialog({userId,onClose,onImported}:{userId:string;
     return entryId&&!i.issues.length?[{entryId,externalId:i.externalId}]:[];
    });
    const batches:WereadSyncPreview[]=[];
-   let failed=Math.max(0,targets.length-500),checked=0;
-   for(const group of planWereadBatches(targets.slice(0,500))){
+   let failed=0,checked=0;
+   for(const group of planWereadBatches(targets)){
     if(!valid())return;
     setSyncNote('正在核对微信阅读记录 '+checked+' / '+targets.length);
     try{
@@ -63,7 +65,7 @@ export default function ImportDialog({userId,onClose,onImported}:{userId:string;
      if(preview.rows.length)batches.push(preview);
      failed+=preview.failed.length;
      checked+=group.length;
-    }catch{failed=targets.length-checked+failed-Math.max(0,targets.length-500);break;}
+    }catch{failed=targets.length-checked+failed;break;}
    }
    if(!valid())return;
    setChanges(batches);
@@ -72,28 +74,37 @@ export default function ImportDialog({userId,onClose,onImported}:{userId:string;
   }
   setRematch(false);setPreview(p);setMatches(all);setChoices(next);setConfirmed(new Set(p.items.filter(x=>x.status).map(x=>x.rowId)));setProgress(null);rows.current=null;
  }
- function explain(e:unknown){const s=String(e);if(s.includes('FILE_TOO_LARGE'))return '文件超过 2 MB，请拆分后导入。';if(s.includes('TOO_MANY_ITEMS'))return '文件最多 500 本，请拆分；没有截断书目。';if(/INVALID_CSV|INVALID_JSON|UNKNOWN_FIELD|EMPTY_FILE/.test(s))return '文件内容或列格式不正确，请按模板填写 CSV 或 JSON。';return shelfError(e);}
+ function explain(e:unknown){const s=String(e);if(/INVALID_CSV|INVALID_JSON|UNKNOWN_FIELD|EMPTY_FILE/.test(s))return '文件内容或列格式不正确，请按模板填写 CSV 或 JSON。';return shelfError(e);}
  async function run(f:()=>Promise<void>){if(busy)return;setBusy(true);setError('');try{await f();}catch(e){if(valid())setError(explain(e));}finally{if(valid())setBusy(false);}}
  async function file(f:File){
-  setRefill(null);setDone(0);setStopped(false);
-  if(f.size>FILE_LIMIT*10){setError('分类回填文件不能超过 20 MB。');return;}
+  setRefill(null);setOutcome(initialProgress());setFinished(false);refillText.current='';
   const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());
   if(!valid())return;
   const json=f.name.toLowerCase().endsWith('.json');
   const header=text.split(/\r?\n/,1)[0];
   if(fileMode==='category'||(fileMode==='auto'&&!json&&(/readerEntryId/.test(header)||['openLibraryEditionId','startedDate','category'].every(c=>header.includes(c))))){
    const overview=await libraryApi.overview(ctrl.current.signal);
-   if(valid())setRefill(categoryRefill(text,overview.books));
+   if(valid()){refillText.current=text;setRefill(categoryRefill(text,overview.books));}
    return;
   }
   await prepare(parseShelfFile(text,json?'json':'csv'));
  }
  async function confirmRefill(){
-  if(!refill||refill.errors.length||done||stopped)return;
+  if(!refill||!refill.changes.length)return;
+  let plan=refill;
+  if(finished){
+   const latest=await libraryApi.overview(ctrl.current.signal);
+   if(!valid())return;
+   plan=categoryRefill(refillText.current,latest.books);
+   setRefill(plan);setOutcome(initialProgress());
+  }
+  setFinished(false);
   try{
-   await applyRefill(refill,libraryApi.updateDetails,setDone,valid);
-  }catch{if(valid())setStopped(true);}
-  finally{if(valid())onImported();}
+   await applyRefill(plan,libraryApi.refillCategories,setOutcome,valid);
+  }catch(e){
+   if(valid())setError(e instanceof Error&&e.message==='RATE_LIMITED'?'服务仍在限流，请稍后重试剩余书籍。':'请检查登录状态后重试。');
+  }
+  finally{if(valid()){setFinished(true);onImported();}}
  }
  async function weread(){let secret=key.trim();setKey('');try{const session=await getSession();if(!session||session.user.id!==userId||!valid())return;
   const r=await fetch('/api/bookshelf/weread/preview',{method:'POST',credentials:'same-origin',cache:'no-store',signal:ctrl.current.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({apiKey:secret})});const d=await r.json() as {error?:{message:string};preview:ImportPreviewData};if(!valid())return;if(!r.ok){setError(d.error?.message||'微信书架暂时不可用。');return;}await prepare(d.preview,secret);
@@ -169,7 +180,7 @@ export default function ImportDialog({userId,onClose,onImported}:{userId:string;
  {tab==='isbn'&&<IsbnBatchImport onBusyChange={setBusy} onPreview={p=>run(()=>prepare(p))}/>}
  {tab==='epub'&&(formal?<><UploadEpub onUploaded={onImported}/><button className="text-button" onClick={close}>完成</button></>:<p className="small-copy">请先登录邮箱账户，再将 EPUB 保存到自己的书架。访客仍可在阅读时选择本地文件。</p>)}
  {tab==='manual'&&<form onSubmit={e=>{e.preventDefault();void run(async()=>{const item=normalizeCandidate({...library,title,author,isbn,status},'manual',0);await prepare({items:[item],total:1,invalid:item.issues.length?1:0,detected:{ebooks:1,albums:0,articleCollection:false},warnings:[]});});}}><label className="field">书名<input required maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/></label><label className="field">作者<input required maxLength={100} value={author} onChange={e=>setAuthor(e.target.value)}/></label><label className="field">ISBN（可选）<input value={isbn} onChange={e=>{setIsbn(e.target.value);setLibrary({});}}/></label><IsbnLookup isbn={isbn} disabled={busy} onApply={result=>{const m=applyOpenLibraryMetadata({...library,title,author,isbn:isbn||null,coverUrl:library.coverUrl||null,intro:null,sourceUrl:library.sourceUrl||null} as ShelfMetadata,result,false);setTitle(m.title);setAuthor(m.author);setIsbn(m.isbn||'');setLibrary({openLibraryCoverId:m.openLibraryCoverId,openLibraryEditionId:m.openLibraryEditionId,openLibraryWorkId:m.openLibraryWorkId,coverUrl:m.coverUrl,sourceUrl:m.sourceUrl});}}/><label className="field">阅读状态<select value={status} onChange={e=>setStatus(e.target.value as ShelfStatus)}>{Object.entries(statusLabel).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><button className="button primary" disabled={busy}>预览书目</button></form>}
- {tab==='file'&&<><p>普通书单支持 UTF-8 CSV / JSON，最多 2 MB、500 本。分类回填支持 20 MB 以内的 UTF-8 CSV。</p><a href="/templates/bookshelf.csv" download>下载 CSV 模板</a>
+ {tab==='file'&&<><p>普通书单支持 UTF-8 CSV / JSON，分类回填支持 UTF-8 CSV。按实际书目数量自动分批处理。</p><a href="/templates/bookshelf.csv" download>下载 CSV 模板</a>
  <label className="field">导入方式<select disabled={busy} value={fileMode} onChange={e=>{setRefill(null);setFileMode(e.target.value);}}>
   <option value="auto">自动识别本站书目</option>
   <option value="category">只补分类（不新增书籍）</option>
@@ -178,14 +189,16 @@ export default function ImportDialog({userId,onClose,onImported}:{userId:string;
  <p>本站导出的书目默认只补分类。请只改 category 列，保留表头和原有行。空白和已有分类会跳过。</p><label className="field">书单文件<input type="file" aria-label="书单文件" accept=".csv,.json" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void run(()=>file(f));}}/></label>
  {refill&&<section aria-label="分类回填预览">
   <h3>只补分类</h3>
-  <p>待补 {refill.changes.length} 本 · 留空 {refill.blank} 本 · 已有分类 {refill.existing} 本</p>
-  {!!refill.errors.length?<div role="alert">发现 {refill.errors.length} 条问题，未写入。请修改后重新选择文件。
-    {refill.errors.slice(0,8).map(e=><p key={e}>{e}</p>)}</div>:<>
-   <ol style={{maxHeight:'28vh',overflowY:'auto'}}>{refill.changes.map(c=><li key={c.id}>{c.title} → {c.category}</li>)}</ol>
-   {stopped?<p role="alert">已停止，已确认 {done} 本。请重新选择文件核对，已补的分类会自动跳过。</p>:
-    done===refill.changes.length?<p role="status">{done?'已补全 '+done+' 本。请核对书库预览，按需更新公开快照。':'没有需要补全的分类。'}</p>:
-    <button className="button primary" disabled={busy} onClick={()=>void run(confirmRefill)}>{busy?'已补 '+done+' 本':'确认只补分类'}</button>}
-  </>}
+  <p>待处理 {remaining} 本 · 留空 {refill.blank} 本 · 已有分类 {refill.existing+outcome.existing} 本</p>
+  {!!refill.errors.length&&<details open><summary>发现 {refill.errors.length} 条问题，已跳过问题行</summary>
+   <div style={{maxHeight:'18vh',overflowY:'auto'}}>{refill.errors.map(e=><p key={e}>{e}</p>)}</div></details>}
+  {!finished&&!!refill.changes.length&&<ol style={{maxHeight:'28vh',overflowY:'auto'}}>{refill.changes.map(c=><li key={c.id}>{c.title} → {c.category}</li>)}</ol>}
+  {(busy||finished)&&<p role="status">已补全 {outcome.saved} 本 · 未确认 {outcome.failed.length} 本
+   {outcome.waiting?' · 服务限流，约一分钟后自动继续':finished&&outcome.saved?'。请核对书库预览，按需更新公开快照。':''}</p>}
+  {!!outcome.failed.length&&<details open><summary>未确认的书籍</summary>
+   <div style={{maxHeight:'24vh',overflowY:'auto'}}>{outcome.failed.map((e,n)=><p key={n}>{e}</p>)}</div></details>}
+  {!refill.changes.length?<p>没有需要补全的分类。</p>:
+   (!finished||remaining>0||outcome.failed.length>0)&&<button className="button primary" disabled={busy} onClick={()=>void run(confirmRefill)}>{busy?'正在补全…':finished?'重新核对并重试剩余书籍':'确认只补分类'}</button>}
  </section>}</>}
  {tab==='weread'&&<><p>仅预览电子书。个人 Key 在请求后清空，不保存。请通过 HTTPS 提交，避免明文传输。</p><p><a href="https://weread.qq.com/r/weread-skills" target="_blank" rel="noopener noreferrer">在微信读书获取个人 Key ↗</a></p>{!formal&&<p className="import-warning">请先登录正式账户，再导入微信书架。</p>}{!enabled&&<p className="import-warning">管理员尚未开启微信导入，可以先使用文件或手工添加。</p>}<label className="field">个人 API Key<WereadKey className="import-key" value={key} onChange={e=>setKey(e.target.value)}/></label><button className="button primary" disabled={busy||!formal||!enabled||!/^wrk-\S+$/.test(key.trim())} onClick={()=>void run(weread)}>预览微信电子书</button></>}
  </>:(!weRead||view==='new'&&fresh.length>0)&&<ImportPreview rematch={rematch?()=>void run(()=>prepare(preview)):undefined} edit={item=>{

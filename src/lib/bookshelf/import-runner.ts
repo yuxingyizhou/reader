@@ -12,7 +12,6 @@ export function initialImportChoice(item:ImportCandidate,match:ImportMatch|undef
 }
 
 export async function runShelfImport(rows:ImportBatchRow[],pending:PendingImport|null,send:(id:string,rows:ImportBatchRow[])=>Promise<ImportBatchResult>,signal:AbortSignal,onProgress:(p:ImportProgress)=>void):Promise<ImportProgress>{
- if(rows.length>500)throw Error('TOO_MANY_ITEMS');
  let p:ImportProgress={...(pending?.prior||{added:0,updated:0,skipped:0}),completed:pending?.offset||0,total:rows.length,pending};
  while(p.completed<rows.length&&!signal.aborted){
   const count=planImportBatch(rows.slice(p.completed)).count;
