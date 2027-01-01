@@ -173,6 +173,29 @@ it('keeps a profile avatar private until republished and removes it on the next 
  expect((await guest()).profile?.avatar).toBeUndefined();
 });
 
+it('roundtrips a Reader export through category-only updates without changing book or reading data',async()=>{
+ const {exportShelfCsv}=await import('../../../src/lib/bookshelf/files');
+ const {categoryRefill,applyRefill}=await import('../../../src/lib/bookshelf/category-refill');
+ const created=await call('/api/rpc','POST',{method:'add_shelf_entry',args:{p_metadata:{title:'分类回填样本',author:'作者'},p_status:'read'}});
+ const target=((await created.json()) as any).data.id;
+ const path='/api/library/entries/'+target+'/details';
+ expect((await call(path,'PATCH',{expectedRevision:0,tags:['原有标签'],rating:4,completedDate:'2025-03-03'})).status).toBe(200);
+ const list=async()=>((await (await call('/api/library/overview')).json()) as import('../../../src/lib/library/models').LibraryOverview).books;
+ const books=await list(),before=books.find(b=>b.id===target)!;
+ const csv=exportShelfCsv([{...before,details:{...before.details,category:'历史'}}]);
+ const plan=categoryRefill(csv,books);
+ expect(plan.changes).toHaveLength(1);
+ await applyRefill(plan,async(entry,patch)=>{
+  expect(entry).toBe(target);
+  expect((await call(path,'PATCH',patch)).status).toBe(200);
+ },()=>{},()=>true);
+ expect((await call(path,'PATCH',{expectedRevision:before.details.revision,category:'文学'})).status).toBe(409);
+ const current=await list();
+ expect(current).toHaveLength(books.length);
+ expect(current.find(b=>b.id===target)).toMatchObject({...before,details:{category:'历史',rating:4,tags:['原有标签'],completedDate:'2025-03-03'}});
+ expect(categoryRefill(csv,current).changes).toEqual([]);
+});
+
 it('rejects a transaction held across session revocation even without a business-version change',async()=>{
  const {libraryMutate}=await import('../../../src/server/cloudflare/library/service');const session=await h.db.prepare('SELECT id FROM session WHERE userId=? LIMIT 1').bind(owner).first('id') as string;
  let release!:()=>void,reached!:()=>void;const gate=new Promise<void>(r=>release=r),captured=new Promise<void>(r=>reached=r);

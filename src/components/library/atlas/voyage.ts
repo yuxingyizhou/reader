@@ -155,9 +155,28 @@ function circuit(home:T.Vector3,clear:Water,strait:boolean){
  }
  return [];
 }
+// Vary the track inside the original circuit, preserving both moorings and
+// their tangents. The other boats reserve this entire lateral allowance.
+const drift=2.8;
+export function varyCircuit(base:T.Vector3[],clear:Water,random=Math.random){
+ const box=new T.Box3().setFromPoints(base);
+ for(const amplitude of [drift,drift/2,drift/4]){
+  const phase=random()*2*Math.PI,frequency=2+random()*3;
+  const path=base.map((point,i)=>{
+   const t=i/192;
+   const offset=amplitude*Math.sin(Math.PI*t)**2*Math.sin(phase+frequency*Math.PI*t);
+   const dir=base[(i+1)%384].clone().sub(base[(i+383)%384]).normalize();
+   return point.clone().add(new T.Vector3(-dir.z*offset,0,dir.x*offset)).clamp(box.min,box.max);
+  });
+  // Reject a displaced segment that folds back at a tight bend.
+  if(path.every((p,i)=>clear(p.x,p.z)&&(!i||
+   p.clone().sub(path[i-1]).dot(base[i].clone().sub(base[i-1]))>0)))return path;
+ }
+ return base;
+}
 function sailLeg(path:T.Vector3[],leg:number){
  const start=leg%2*192,len=path[0].distanceTo(path[1])*192;
- const steps=Math.ceil(len/(2.45*interval))+10;
+ const steps=Math.ceil(len/((2.05+Math.random()*.75)*interval))+10;
  return Array.from({length:steps+1},(_,j)=>{
   const t=j/steps,s=start+192*(t-Math.sin(t*2*Math.PI)/(2*Math.PI));
   const i=Math.floor(s)%384,a=path[i],b=path[i+1],u=s%1;
@@ -196,7 +215,7 @@ export function fleet(scene:T.Object3D,islands:ReturnType<typeof island>[],m:Pal
   limits.min.y=-root.scale.x;
   envelopes.set(root,limits);
   for(let i=0;i<points.length;i+=8){
-   reserved.push(new T.Box3().setFromPoints(points.slice(i,i+9)).expandByScalar(radius+.65));
+   reserved.push(new T.Box3().setFromPoints(points.slice(i,i+9)).expandByScalar(radius+drift+.65));
   }
  }
  function safe(x:number,z:number,r:number){
@@ -259,10 +278,11 @@ export function fleet(scene:T.Object3D,islands:ReturnType<typeof island>[],m:Pal
   const path=routes.get(s.boat);
   if(path){
    if(!path.length){s.delay=30;return;}
-   s.frames=sailLeg(path,s.visits++);
+   const track=varyCircuit(path,(x,z)=>clearShore(x,z,s.radius+1));
+   s.frames=sailLeg(track,s.visits++);
    const end=s.frames[s.frames.length-1];
    s.last=s.stop;s.stop={x:end.x,z:end.z,port:true};
-   s.age=0;s.delay=(s.frames.length-1)*interval+9;
+   s.age=0;s.delay=(s.frames.length-1)*interval+5+Math.random()*10;
    return;
   }
   const start=s.frames[s.frames.length-1],water=channel(s.radius);
